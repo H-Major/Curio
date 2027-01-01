@@ -324,7 +324,7 @@ class OpenCodeAcpProvider(AgentProvider):
         while True:
             candidate = Target(self.target.owner, self.harness_id)
             await candidate.select(binary)
-            if managed and ("opencode", managed.package.version) in self.catalog.denied:
+            if managed:
                 return binary, managed.package.version
             try:
                 version = await Runtime(
@@ -338,7 +338,7 @@ class OpenCodeAcpProvider(AgentProvider):
                 if exc.code != "OPENCODE_VERSION":
                     raise
                 seen.add(binary)
-                if automatic and not managed:
+                if automatic:
                     other = locate(self.root, skip=seen)
                     if other:
                         binary = other
@@ -393,8 +393,6 @@ class OpenCodeAcpProvider(AgentProvider):
             binary, version = await self.cli_version(
                 binary, managed, automatic=not chosen
             )
-        if managed:
-            require(managed.package.version == version, "INSTALL_INTEGRITY", 503)
         if path is not None:
             require(
                 ("opencode", version) not in self.catalog.denied, "VERSION_REVOKED", 422

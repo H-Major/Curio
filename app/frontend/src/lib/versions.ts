@@ -37,7 +37,6 @@ export const versionMessages: Record<string, string> = {
   VERSION_STALE: '获取的版本信息较旧，已保留当前记录。',
   VERSION_EXTERNAL: '这个程序由你自己安装管理，请通过原来的方式更新后再点「重新检测」。',
   VERSION_BUSY: '正在安装或更新其他程序，请等完成或取消后再试。',
-  INSTALL_VERSION_MISMATCH: '安装后的程序版本与预期不符，已停止安装，请重新检查更新。',
   INSTALL_REFRESH: '新版本已装好，但暂时没能刷新状态，请点「重新检测」。',
   INSTALL_FAILED: '安装未完成，请重试或改用本机已安装的程序。',
   VERSION_REVOKED: '这个版本已停用，不能继续使用。',

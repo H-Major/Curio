@@ -297,7 +297,10 @@ async def inspect(
             or path.parent.name.lower() == "resources"
         ):
             await verify_desktop(path)
-        version = await probe.check_cli(path)
+        if managed:
+            version = await probe.check_cli(path, managed_version=managed.package.version)
+        else:
+            version = await probe.check_cli(path)
     else:
         if catalog and path.suffix.lower() in {".js", ".mjs"}:
             entries = {
@@ -310,13 +313,11 @@ async def inspect(
             version, node = await probe.check_adapter(path, entries)
         else:
             version, node = await probe.check_adapter(path)
-    if managed:
-        require(version == managed.package.version, "INSTALL_VERSION_MISMATCH", 503)
     found = Program(
         entry,
         path,
         source,
-        version,
+        managed.package.version if managed else version,
         identity,
         node,
         fingerprint(node) if node else "",
@@ -379,7 +380,6 @@ def failure(exc: Exception, pin: Pin | None = None) -> Component:
         c.status, c.error = "timeout", "PROGRAM_TIMEOUT"
     elif isinstance(exc, Fault) and exc.code in {
         "INSTALL_INTEGRITY",
-        "INSTALL_VERSION_MISMATCH",
         "PROGRAM_CHANGED",
     }:
         c.status, c.error = "changed", exc.code

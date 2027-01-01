@@ -17,7 +17,6 @@ function failure(code: string | null) {
   if (!props.canCheckUpdates) {
     if (code === 'INSTALL_MISSING') return '安装包已下架，请稍后重试。';
     if (code === 'INSTALL_INCOMPATIBLE') return '当前版本不兼容，请选择其他可用程序。';
-    if (code === 'INSTALL_VERSION_MISMATCH') return '程序版本与安装包不符，已停止安装。';
   }
   return versionMessages[code || ''] || '操作未完成，请重试或改用已安装的程序。';
 }

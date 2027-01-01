@@ -143,9 +143,7 @@ class Session(codex.Client):
             client_capabilities=ClientCapabilities(),
         )
         require(
-            reply.protocol_version == acp.PROTOCOL_VERSION
-            and reply.agent_info
-            and reply.agent_info.version == self.ctx.program.acp_version,
+            reply.protocol_version == acp.PROTOCOL_VERSION and reply.agent_info,
             ERROR,
             503,
         )

@@ -149,7 +149,6 @@ class Client:
             info.protocol_version == acp.PROTOCOL_VERSION
             and agent
             and agent.name == "Antigravity ACP Server"
-            and agent.version == self.version
             and (
                 {
                     "oauth-personal"

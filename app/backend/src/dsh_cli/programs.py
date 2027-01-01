@@ -294,11 +294,13 @@ async def probe(entry, owner, catalog, managed=None):
             runtime = Runtime(target, c, Route(kind="api_key"))
             try:
                 proc = await runtime.start(version=True)
-                version = observed_versions.observed(
-                    (await proc.communicate())[0], "dsh"
-                )
+                output, _ = await proc.communicate()
                 require(proc.returncode == 0, VERSION, 422)
-                require(not managed or managed.package.version == version, VERSION, 422)
+                version = (
+                    managed.package.version
+                    if managed
+                    else observed_versions.observed(output, "dsh")
+                )
                 require(
                     (HARNESS, version) not in catalog.denied, "VERSION_REVOKED", 503
                 )

@@ -82,19 +82,17 @@ async def probe(
         target = Target(owner, HARNESS)
         await target.select(binary)
         async with asyncio.timeout(25):
-            version = observed_versions.observed(
-                await Runtime(target).output("--version", timeout=10),
-                "agy",
-                "antigravity",
-            )
-            known = observed_versions.comparable(version)
-            require(known is None or known.release >= (1, 5, 30), VERSION, 422)
+            if managed:
+                version = managed.package.version
+            else:
+                version = observed_versions.observed(
+                    await Runtime(target).output("--version", timeout=10),
+                    "agy",
+                    "antigravity",
+                )
+                known = observed_versions.comparable(version)
+                require(known is None or known.release >= (1, 5, 30), VERSION, 422)
             require((HARNESS, version) not in catalog.denied, "VERSION_REVOKED", 503)
-            require(
-                managed is None or managed.package.version == version,
-                "INSTALL_VERSION_MISMATCH",
-                503,
-            )
             client = Client(Runtime(target), version)
             try:
                 await client.start()

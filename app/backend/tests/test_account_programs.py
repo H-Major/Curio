@@ -763,7 +763,6 @@ def test_host_changed_between_discovery_and_selection(tmp_path, site, monkeypatc
 @pytest.mark.parametrize(
     ("reason", "attempts"),
     [
-        ("INSTALL_VERSION_MISMATCH", 1),
         ("PROGRAM_TIMEOUT", 1),
         ("SANDBOX_CHECK_FAILED", 1),
         ("PROGRAM_INCOMPATIBLE", 2),
@@ -786,8 +785,6 @@ def test_codex_pair_selective_fallback(site, tmp_path, monkeypatch, reason, atte
         assert p.acp and p.acp.is_file() and p.node and p.node.is_file()
         tested.append((p.version, p.acp_version))
         if p.version == "0.179.0":
-            if reason == "INSTALL_VERSION_MISMATCH":
-                return "0.111.0"
             if reason == "PROGRAM_TIMEOUT":
                 raise TimeoutError
             raise Fault(reason, 503)
@@ -2134,6 +2131,11 @@ def test_install_latest_only_selected_harness(site, monkeypatch, h):
         requested.append(key)
         return release.program.model_copy(update={"entry": "0" * 64})
 
+    async def different_version(program):
+        assert program.executable.is_file()
+        return "0.0.1-beta"
+
+    service.probe = different_version
     monkeypatch.setattr(upstream, "primary", resolve)
     assert send("GET", prefix + "/versions")["latest_install"]
     send("POST", prefix + "/install", {"channel": "latest", "url": "x"}, status=422)
@@ -2154,7 +2156,7 @@ def test_install_latest_only_selected_harness(site, monkeypatch, h):
     assert not program.executable.exists()
 
 
-def test_latest_bad_version_keeps_existing_selection(site, monkeypatch):
+def test_latest_failed_start_keeps_existing_selection(site, monkeypatch):
     from harness_versions import upstream
 
     send, service, samples, _ = site
@@ -2169,13 +2171,36 @@ def test_latest_bad_version_keeps_existing_selection(site, monkeypatch):
     async def resolve(*args):
         return release.program
 
-    async def mismatch(program):
-        return "2.6.0"
+    async def failed_start(program):
+        raise Fault("PROGRAM_INCOMPATIBLE", 503)
 
     monkeypatch.setattr(upstream, "primary", resolve)
-    service.probe = mismatch
+    service.probe = failed_start
     send("POST", OC + "/install", {"channel": "latest"})
     result = finish(send)
-    assert result["installation"]["error"] == "INSTALL_VERSION_MISMATCH"
+    assert result["installation"]["error"] == "PROGRAM_INCOMPATIBLE"
     assert service.get("opencode") is before and before.executable.is_file()
     assert list((root / "releases").iterdir()) == [before.executable.parent]
+
+
+async def test_managed_agy_accepts_changed_output_and_acp_version(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from account_programs import Program
+    from isolation import antigravity, probe
+
+    program = Program("antigravity", tmp_path / "agy", source="managed", version="1.6.7")
+    plan = SimpleNamespace(command=[])
+    monkeypatch.setattr(probe, "image", lambda _: plan)
+    monkeypatch.setattr(antigravity, "image", lambda _: plan)
+    monkeypatch.setattr(probe.Process, "output", AsyncMock(return_value=b"new format!"))
+    reply = {
+        "agentInfo": {"name": "Antigravity ACP Server", "version": "1.6.6"},
+        "authMethods": [{"id": "oauth-personal"}],
+    }
+    monkeypatch.setattr(antigravity, "initialize_acp", AsyncMock(return_value=reply))
+    assert await probe.inspect_program(program) == "1.6.7"
+    reply["agentInfo"]["name"] = "unknown"
+    with pytest.raises(Fault, match="PROGRAM_INCOMPATIBLE"):
+        await probe.inspect_program(program)

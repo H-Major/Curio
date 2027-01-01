@@ -6,7 +6,7 @@ from ..probe import BAD, initialize, initialize_acp
 from ..process import Process, image, target
 
 
-async def probe(program, version):
+async def probe(program):
     host = target()
     cli = image(program)
     cli.env["CODEX_HOME"] = host.paths.private(".codex")
@@ -50,10 +50,4 @@ async def probe(program, version):
     adapter = image(program, adapter=True)
     adapter.files.update(cli.files)
     adapter.env.update(cli.env, CODEX_PATH=adapter.cli)
-    reply = await initialize_acp(adapter)
-    if program.acp_version and reply.get("agentInfo", {}).get("version"):
-        require(
-            reply["agentInfo"]["version"] == program.acp_version,
-            "INSTALL_VERSION_MISMATCH",
-            503,
-        )
+    await initialize_acp(adapter)

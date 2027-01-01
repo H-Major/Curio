@@ -166,7 +166,7 @@ async def run(
             await stop_process(proc)
 
 
-async def check_cli(path: Path) -> str:
+async def check_cli(path: Path, *, managed_version: str | None = None) -> str:
     await asyncio.to_thread(
         native,
         path,
@@ -177,7 +177,7 @@ async def check_cli(path: Path) -> str:
     )
     with tempfile.TemporaryDirectory(prefix="curio-probe-") as temp:
         root = Path(temp)
-        version = observed_versions.observed(
+        version = managed_version or observed_versions.observed(
             await run(path, "--version", cwd=root), "codex-cli", "codex"
         )
         if b"--device-auth" not in await run(path, "login", "--help", cwd=root):

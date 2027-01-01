@@ -67,10 +67,14 @@ async def inspect_program(program, compatibility: bool = True) -> str:
         from harness_plugins.registry import BUILTINS
 
         spec = BUILTINS.require(program.harness_id)
-        name = spec.program.binary_name or spec.id
-        version = observed_versions.observed(raw, name, spec.id, spec.id + "-cli")
+        # Managed files have a verified receipt. Only test process startup here.
+        if program.source == "managed":
+            version = program.version
+        else:
+            name = spec.program.binary_name or spec.id
+            version = observed_versions.observed(raw, name, spec.id, spec.id + "-cli")
         if compatibility and spec.program.probe:
-            await spec.program.probe(program, version)
+            await spec.program.probe(program)
         return version
     except Fault:
         raise

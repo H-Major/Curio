@@ -53,10 +53,7 @@ async def prepare_adapter(programs: Programs):
                     }
                 )
                 verified = await discover(programs.root, updated, "adapter", catalog)
-                if verified.status.error in (
-                    "INSTALL_INTEGRITY",
-                    "INSTALL_VERSION_MISMATCH",
-                ):
+                if verified.status.error == "INSTALL_INTEGRITY":
                     raise Fault(verified.status.error, 503)
                 if verified.status.status == "incompatible":
                     raise Fault("INSTALL_INCOMPATIBLE", 503)

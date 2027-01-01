@@ -24,10 +24,10 @@ def driver():
     return antigravity
 
 
-async def probe(program, version):
+async def probe(program):
     from isolation.antigravity import probe as check
 
-    await check(program, version)
+    await check(program)
 
 
 def development():

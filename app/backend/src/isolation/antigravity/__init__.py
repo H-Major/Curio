@@ -30,14 +30,13 @@ from . import gemini, google
 from .subscription import Subscription
 
 
-async def probe(program, version):
+async def probe(program):
     plan = image(program)
     plan.command.extend(acp_arguments(native=True))
     reply = await initialize_acp(plan)
     agent = reply.get("agentInfo", {})
     require(
         agent.get("name") == "Antigravity ACP Server"
-        and agent.get("version") == version
         and any(
             isinstance(m, dict) and m.get("id") in ("oauth-personal", "gemini-api-key")
             for m in reply.get("authMethods", [])

@@ -68,10 +68,10 @@ def driver():
     return codex
 
 
-async def probe(program, version):
+async def probe(program):
     from isolation.codex.probe import probe as check
 
-    await check(program, version)
+    await check(program)
 
 
 def development():

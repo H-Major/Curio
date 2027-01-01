@@ -82,7 +82,7 @@ class Program:
     script: bool = False
     binary_name: str | None = None
     # Optional extra handshake with a temporary, credential-free profile.
-    probe: Callable[[object, str], Awaitable[None]] | None = None
+    probe: Callable[[object], Awaitable[None]] | None = None
 
     # Execution policy applies this per-program allowlist before adding TLS trust.
     environment: frozenset[str] = frozenset()

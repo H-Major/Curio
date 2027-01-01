@@ -124,7 +124,7 @@ Harness 设置 ▾      │ OpenCode
 
 | 入口 | 当前实现与边界 |
 | --- | --- |
-| [程序](../../../app/backend/src/opencode/runtime.py) | 先复核明确选择的路径。自动模式沿用已验证的应用安装记录，再查应用旧目录、`~/.opencode/bin` 和 PATH。识别官方 npm 包里的原生文件，不执行宿主脚本。按当前策略执行 `--version`，要求 2.x。未找到或版本不兼容时才提供桌面端候选。版本、管理和问答使用同一份选择，沙箱和局域网限制对所有来源生效 |
+| [程序](../../../app/backend/src/opencode/runtime.py) | 先复核明确选择的路径。自动模式沿用已验证的应用安装记录，再查应用旧目录、`~/.opencode/bin` 和 PATH。识别官方 npm 包里的原生文件，不执行宿主脚本。本机外部程序执行 `--version` 识别版本。托管程序按安装清单记录版本，安装时验证启动和协议。未找到或版本不兼容时才提供桌面端候选。版本、管理和问答使用同一份选择，沙箱和局域网限制对所有来源生效 |
 | [安装](../../../app/backend/src/opencode/installer.py) | 用户主动触发[安装与切换](../../../app/backend/src/opencode/versions.py)。按平台选择 npm 包或同一入口的 GitHub Releases 归档。校验大小、包摘要及程序入口 SHA-256，按内容续传。独立保存并复检后切换，不覆盖系统安装 |
 | [管理](../../../app/backend/src/personal_connections/routes.py) | 本机浏览器只调用[固定操作](../接口设计.md#opencode-扩展)。后端按需启动受密码保护的回环管理服务，访问 [integration、model 和 usage](https://opencode.ai/docs/build/api)。不提供通用代理，浏览器只能看到筛选后的提供商信息，不可读取原生凭据或模型的 `settings` |
 | [连接](../../../app/backend/src/opencode/connection.py) | 每个免费、Console、官方供应商或自定义端点各有独立身份与数据目录。Console 支持设备授权或工作区 Key，按原生目录识别 Go 和 Zen。工作区 Key 分别交给原生支持 Key 的 `opencode`、`opencode-go`。只有 Console 连接查询工作区额度。设备授权在官方页面完成，以返回的工作区为准。本机导入通过原生 Key 或 OAuth 接口创建新凭据 |

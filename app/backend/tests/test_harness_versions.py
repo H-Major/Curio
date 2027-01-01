@@ -62,7 +62,7 @@ def samples(monkeypatch, tmp_path):
     monkeypatch.setattr(discovery, "EXPERIMENT", tmp_path / "experiment")
     monkeypatch.setattr(discovery, "desktops", AsyncMock(return_value=[]))
 
-    async def cli(path):
+    async def cli(path, *, managed_version=None):
         return path.read_text().split()[1]
 
     async def adapter(path, entries=None):
@@ -697,7 +697,7 @@ async def test_only_missing_from_every_format_allows_fallback(
     assert call.await_count == (1 if first == "INSTALL_INTEGRITY" else 2)
 
 
-async def test_program_version_mismatch_is_not_compatibility_fallback(
+async def test_managed_cli_uses_package_version_without_fallback(
     samples, tmp_path, monkeypatch
 ):
     page = connection(tmp_path)
@@ -709,10 +709,9 @@ async def test_program_version_mismatch_is_not_compatibility_fallback(
     samples.cache(page.programs.root, samples.initial[0])
     monkeypatch.setattr(probe, "check_cli", AsyncMock(return_value="0.111.0"))
     await page.install("cli")
-    await page.close()
-    assert page.progress.stage == "failed" and page.progress.attempt == 1
-    assert page.progress.error == "INSTALL_VERSION_MISMATCH"
-    assert not page.snapshot().current
+    await finish(page)
+    assert page.progress.attempt == 1
+    assert page.snapshot().current["cli"].version == "0.179.0"
 
 
 async def test_refresh_error_after_commit_keeps_checked_pair(

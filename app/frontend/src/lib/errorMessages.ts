@@ -54,7 +54,6 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   SESSION_LOST: 'AI 连接意外中断，未自动重发，请先查看对话记录。',
   INSTALL_CHECK_FAILED: '安装后检测未通过，请在运行电脑上重新检查。',
   INSTALL_UNSUPPORTED: '当前系统不支持自动安装。',
-  INSTALL_VERSION_MISMATCH: '安装后的程序版本与预期不一致。',
   PROGRAM_UNQUALIFIED: '这套程序暂未通过兼容性检测，目前还不能启用。',
   VERSION_DATA: '版本信息无效，请刷新后重试。',
   VERSION_STORAGE: '无法读取版本记录，请检查本机存储权限。',

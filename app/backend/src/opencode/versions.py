@@ -18,7 +18,7 @@ from .provider import OpenCodeAcpProvider
 from .runtime import Runtime
 
 
-async def verify_program(programs: Programs, binary: Path, package: md.Package):
+async def verify_program(programs: Programs, binary: Path):
     """Real local auth and ACP handshakes in a disposable home. No user profile."""
     target = Target(programs, "opencode")
     try:
@@ -27,8 +27,6 @@ async def verify_program(programs: Programs, binary: Path, package: md.Package):
         expected = target.plan.mode
         with tempfile.TemporaryDirectory(prefix="curio-check-") as folder:
             runtime = Runtime(binary, Path(folder) / "probe", target=target)
-            version = await runtime.version()
-            require(version == package.version, "INSTALL_VERSION_MISMATCH", 503)
             await check_protocol(runtime)
             require(
                 not target.changed and target.plan.mode == expected,
@@ -123,7 +121,6 @@ class Versions(tasks.Tasks):
         self.checked = await verify_program(
             s.target.owner,
             storage.entry(s.root, "opencode", file.directory),
-            file.package,
         )
 
     async def commit(self, history: History):

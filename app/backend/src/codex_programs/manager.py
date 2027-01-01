@@ -274,10 +274,7 @@ class Programs:
         cli, adapter = await self.detect(prefs)
         for key, result in (("cli", cli), ("adapter", adapter)):
             if key in history.current.files:
-                if result.status.error in (
-                    "INSTALL_INTEGRITY",
-                    "INSTALL_VERSION_MISMATCH",
-                ):
+                if result.status.error == "INSTALL_INTEGRITY":
                     raise Fault(result.status.error, 503)
                 if result.status.status == "timeout":
                     raise Fault("PROGRAM_TIMEOUT", 503)

@@ -277,14 +277,10 @@ async def resolve(
         assert probe is not None
         async with asyncio.timeout(40):
             version = await probe(p)
-        require(
-            observed_versions.valid(version),
-            "PROGRAM_INCOMPATIBLE",
-            422,
-        )
-        require(not p.version or p.version == version, "INSTALL_VERSION_MISMATCH", 422)
-        if primary(h) in state.pins:
-            state.pins[primary(h)].version = version
+        if pin := state.pins.get(primary(h)):
+            require(observed_versions.valid(version), "PROGRAM_INCOMPATIBLE", 422)
+            require(not pin.version or pin.version == version, "PROGRAM_CHANGED")
+            pin.version = version
         await storage.verify_files(root, catalog, state.history.current.files)
         p = await file_io(assemble, root, instance, catalog, h, state)
     authorize(h, catalog, state)
