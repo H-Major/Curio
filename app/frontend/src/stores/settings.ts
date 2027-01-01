@@ -64,7 +64,6 @@ export interface LocalUiPreferences {
   sendShortcut: SendShortcut;
   defaultSteer: boolean;
   workspaceViewMode: WorkspaceViewMode;
-  materialsDrawerOpen: boolean;
 }
 
 type WorkspaceSettings = Omit<
@@ -113,7 +112,6 @@ export const DEFAULT_LOCAL_PREFS: LocalUiPreferences = {
   sendShortcut: 'enter',
   defaultSteer: true,
   workspaceViewMode: 'single',
-  materialsDrawerOpen: false,
 };
 
 export function readLocalPrefs(raw: string | null): LocalUiPreferences {
@@ -154,10 +152,6 @@ export function readLocalPrefs(raw: string | null): LocalUiPreferences {
         parsed.workspaceViewMode === 'dual' || parsed.workspaceViewMode === 'single'
           ? parsed.workspaceViewMode
           : DEFAULT_LOCAL_PREFS.workspaceViewMode,
-      materialsDrawerOpen:
-        typeof parsed.materialsDrawerOpen === 'boolean'
-          ? parsed.materialsDrawerOpen
-          : DEFAULT_LOCAL_PREFS.materialsDrawerOpen,
     };
   } catch {
     return { ...DEFAULT_LOCAL_PREFS };
@@ -424,15 +418,6 @@ export const useSettingsStore = defineStore('settings', () => {
 
   function toggleWorkspaceViewMode(): void {
     setWorkspaceViewMode(localPrefs.value.workspaceViewMode === 'dual' ? 'single' : 'dual');
-  }
-
-  function setMaterialsDrawerOpen(open: boolean): void {
-    localPrefs.value.materialsDrawerOpen = open;
-    persistLocalPrefs();
-  }
-
-  function toggleMaterialsDrawer(): void {
-    setMaterialsDrawerOpen(!localPrefs.value.materialsDrawerOpen);
   }
 
   function resetLocalPreferences(): void {
@@ -1011,8 +996,6 @@ export const useSettingsStore = defineStore('settings', () => {
     updateSpeechModel,
     setWorkspaceViewMode,
     toggleWorkspaceViewMode,
-    setMaterialsDrawerOpen,
-    toggleMaterialsDrawer,
     resetLocalPreferences,
     init,
     patchGlobalSettings,

@@ -9,7 +9,8 @@ import {
   sidebarWidthKey,
   useDevicePreferences,
 } from '@/lib/devicePreferences';
-import { useProjectStore } from '@/stores';
+import { useProjectStore, useSettingsStore } from '@/stores';
+import { readLocalPrefs } from '@/stores/settings';
 import { touch } from '../touch';
 import { deferred, workspaceFixture } from '../workspaceFixture';
 
@@ -285,6 +286,29 @@ it('shares the materials and directory shortcuts and keeps unsaved edits scoped 
   await app.get(shortcut).trigger('click');
   await vi.waitFor(() => expect(app.find('[title="sample.txt"]').exists()).toBe(true));
   expect(app.find(editor).exists()).toBe(false);
+});
+
+it('ignores the legacy drawer preference on first send and restores only the opened conversation', async () => {
+  useSettingsStore().localPrefs = readLocalPrefs('{"materialsDrawerOpen":true}');
+  const { app, router, mock } = await workspace.open('/app');
+  const submit = vi.spyOn(mock.api, 'submitQuestion');
+  expect(app.find(expand).exists()).toBe(true);
+  await app.get('[data-testid="composer-section"] textarea').setValue('新问题');
+  await app.get('[data-testid="composer-send-button"]').trigger('click');
+  await vi.waitFor(() => expect(submit).toHaveBeenCalled());
+  await flushPromises();
+  expect(router.currentRoute.value.name).toBe('branch');
+  expect(app.find(expand).exists()).toBe(true);
+
+  const conversation = router.currentRoute.value.fullPath;
+  await app.get(expand).trigger('click');
+  expect(app.find(collapse).exists()).toBe(true);
+  await router.push('/trees/tree-recursion/branches/b-root');
+  await flushPromises();
+  expect(app.find(expand).exists()).toBe(true);
+  await router.push(conversation);
+  await flushPromises();
+  expect(app.find(collapse).exists()).toBe(true);
 });
 
 it('keeps independent file tabs and restores each conversation even after folding the sidebar', async () => {

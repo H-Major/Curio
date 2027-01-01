@@ -46,8 +46,14 @@ const launcher: SidebarTab = { id: 'new', kind: 'new', number: 1, views: [] };
 const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter(text) : []);
 
-function restore(raw: string | null, desktop: boolean, choices: RightTab[]): SidebarState {
-  const empty: SidebarState = { desktop, mobile: false, full: false, opened: [], selected: 'new' };
+function restore(raw: string | null, choices: RightTab[]): SidebarState {
+  const empty: SidebarState = {
+    desktop: false,
+    mobile: false,
+    full: false,
+    opened: [],
+    selected: 'new',
+  };
   if (!raw) return empty;
   try {
     const saved: SidebarState = JSON.parse(raw);
@@ -104,7 +110,6 @@ export function tabView(tab: SidebarTab, view = '') {
 export function useSidebarTabs(
   scope: Readonly<Ref<string>>,
   choices: Readonly<Ref<RightTab[]>>,
-  defaultOpen = false,
 ) {
   const device = useDevicePreferences();
   // 仅按会话读取显示位置。设备存储不可用时仍能在当前页面切换和恢复。
@@ -113,7 +118,7 @@ export function useSidebarTabs(
     const key = scope.value;
     let session = sessions.get(key);
     if (!session) {
-      session = reactive(restore(device.read(key), defaultOpen, choices.value));
+      session = reactive(restore(device.read(key), choices.value));
       sessions.set(key, session);
     }
     return session;
