@@ -1809,7 +1809,8 @@ export class MockCurioServer {
           branchSync: this.branchSync && state === 'active',
           voice: state === 'active' ? {
             settings_revision: this.state.settings.settings_revision,
-            enabled: this.state.settings.voice_input ?? this.speechInstalled(),
+            ready: this.speechInstalled(),
+            enabled: this.state.settings.voice_input !== false && this.speechInstalled(),
             downloading: false,
           } : null,
           projects,

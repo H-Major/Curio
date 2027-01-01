@@ -528,6 +528,26 @@ def test_network_exact_site_membership_and_local_admin(admin):
     admin.clock.value += 301
     revision = admin.get("/admin/policy")["revision"]
     assert ok(call(remote, account, "GET", "/admin/policy"))["revision"] == revision
+    denied(call(remote, account, "GET", "/speech/model"), 403, "PERMISSION_DENIED")
+    denied(call(remote, account, "DELETE", "/speech/model"), 403, "PERMISSION_DENIED")
+    denied(
+        call(remote, account, "POST", "/speech/transcribe", {}), 403, "PERMISSION_DENIED"
+    )
+    projects = ok(call(remote, account, "GET", "/projects"))
+    assert projects["voice"] is None
+    denied(
+        call(
+            remote,
+            account,
+            "PATCH",
+            "/settings",
+            {"voice_input": True},
+            version=1,
+            **{"x-harness-contract": "2", "x-library-id": projects["library_id"]},
+        ),
+        403,
+        "PERMISSION_DENIED",
+    )
     denied(
         call(
             remote,

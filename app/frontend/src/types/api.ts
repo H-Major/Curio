@@ -281,7 +281,7 @@ export interface CatalogOperation {
 export type ArchivedChat = Pick<TreeSummary, 'id' | 'title' | 'revision'>;
 export interface Directory extends CatalogSnapshot {
   sidebar?: (TreeList & { partial: boolean })[];
-  voice?: { settings_revision: number; enabled: boolean; downloading: boolean } | null;
+  voice?: { ready: boolean; settings_revision: number; enabled: boolean; downloading: boolean } | null;
   /** Negotiated from the successful active directory response, never persisted. */
   branchSync?: boolean;
   projects: Project[];

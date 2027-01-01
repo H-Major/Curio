@@ -3,7 +3,7 @@
 import unicodedata
 from typing import Annotated, Literal
 
-from fastapi import Header, Response
+from fastapi import Header, Request, Response
 
 import contracts as c
 import drafts
@@ -576,6 +576,7 @@ def register(router, jobs, wake, *, branch_sync=True, speech_status=None):
         },
     )
     async def get_projects(
+        request: Request,
         response: Response,
         state: Literal["active", "archived"] = "active",
         x_curio_sidebar: Annotated[str | None, Header(max_length=512)] = None,
@@ -584,13 +585,18 @@ def register(router, jobs, wake, *, branch_sync=True, speech_status=None):
             data = listing(d, state)
             if state == "active" and x_curio_sidebar:
                 initial_sidebar(d, data, x_curio_sidebar, jobs.pending)
-            if state == "active" and speech_status:
+            if (
+                state == "active"
+                and speech_status
+                and request.scope["curio.principal"].site.entry == "local"
+            ):
                 prefs = preferences(d)
                 enabled = prefs["voice_input"]
-                status = speech_status().state if enabled is None else None
+                status = speech_status().state
                 data["voice"] = {
                     "settings_revision": prefs["settings_revision"],
-                    "enabled": status == "ready" if enabled is None else enabled,
+                    "ready": status == "ready",
+                    "enabled": status == "ready" and enabled is not False,
                     "downloading": status == "downloading",
                 }
             return data

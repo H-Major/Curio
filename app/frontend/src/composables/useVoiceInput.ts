@@ -1,4 +1,4 @@
-import { machineActive } from '@/remote/scope';
+import { machineActive, voiceDeviceKey } from '@/remote/scope';
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue';
 import { useSettingsStore } from '@/stores/settings';
 import { useAuthStore } from '@/stores/auth';
@@ -12,7 +12,7 @@ import { settingsVisibleKey } from './useSettingsNavigation';
 const owner = ref<symbol>();
 const voiceActive = computed(() => !!owner.value);
 type Phase = 'idle' | 'starting' | 'recording' | 'finishing';
-const missing = '语音模型尚未就绪，请在「设置 → 输入」查看安装状态。';
+const missing = '语音模型尚未就绪，请在「设置 → 输入与语音」查看安装状态。';
 
 interface Input {
   field: () => HTMLTextAreaElement | undefined;
@@ -31,7 +31,7 @@ function explain(error: unknown, transcribing = false) {
   if (transcribing) {
     if (error instanceof ApiError) {
       if (error.code === 'NETWORK_ERROR' || error.status === 502 || error.status === 504)
-        return '录音传输失败，请检查网络后重试。';
+        return '无法连接本机语音服务，请确认本机 Curio 正在运行。';
       if (error.status === 401 || error.status === 403)
         return '登录状态已变化，请确认账号后再录音。';
       if (error.status === 503) return '语音识别服务暂时不可用，请稍后再试。';
@@ -42,7 +42,7 @@ function explain(error: unknown, transcribing = false) {
     if (error.name === 'NotAllowedError') return '无法录音，请在浏览器的站点权限中允许使用麦克风。';
     if (error.name === 'NotFoundError') return '未找到麦克风，请连接后再试。';
     if (error.name === 'NotSupportedError')
-      return '当前浏览器无法录音，请使用支持麦克风的浏览器，通过本机地址或 HTTPS 访问。';
+      return '当前浏览器无法录音，请使用支持麦克风的浏览器，打开本机 Curio。';
     if (error.name === 'NotReadableError') return '无法使用麦克风，请检查设备是否被占用。';
   }
   return '无法启动录音，请轻点麦克风重试。';
@@ -53,18 +53,24 @@ function join(left: string, right: string) {
 }
 
 export function useVoiceInput(input: Input) {
-  const auth = useAuthStore();
-  const settings = useSettingsStore();
+  const workspace = useAuthStore();
+  const local = inject(voiceDeviceKey, undefined);
+  const auth = useAuthStore(local);
+  const settings = useSettingsStore(local);
+  const masked = computed(() => workspace.masked || auth.masked);
   const inSettings = inject(settingsVisibleKey, null);
   const key = Symbol();
   const phase = ref<Phase>('idle');
   const active = computed(() => phase.value !== 'idle');
-  const enabled = computed(() => settings.voiceEnabled);
+  const enabled = computed(
+    () => workspace.view?.state === 'authenticated' &&
+      workspace.view.user.role !== 'demo' && settings.voiceEnabled,
+  );
   const blocked = computed(() => input.locked() || inSettings?.value || !enabled.value);
   const disabled = computed(
     () =>
       blocked.value ||
-      (!active.value && (auth.masked || input.composing.value || voiceActive.value)),
+      (!active.value && (masked.value || input.composing.value || voiceActive.value)),
   );
   const transcript = ref('');
   const levels = ref<number[]>([]);
@@ -147,7 +153,7 @@ export function useVoiceInput(input: Input) {
     function whenReady(editing = false) {
       return new Promise<void>((resolve) => {
         const listener = watch(
-          () => !auth.masked && (!editing || !input.composing.value),
+          () => !masked.value && (!editing || !input.composing.value),
           (ready) => {
             if (ready) done();
           },
@@ -169,7 +175,7 @@ export function useVoiceInput(input: Input) {
       clearTimeout(deadline);
       deadline = window.setTimeout(() => {
         failure = '语音识别超时，请检查连接后重新录音。';
-        if (!result || auth.masked || device.aborted || input.composing.value || blocked.value)
+        if (!result || masked.value || device.aborted || input.composing.value || blocked.value)
           return fail(failure);
         insert(false);
       }, 45_000);
@@ -178,7 +184,7 @@ export function useVoiceInput(input: Input) {
     // never a conversation send, and never under a replacement device session.
     async function transcribe(audio: ArrayBuffer, opus: boolean) {
       for (let attempt = 0; ; attempt++) {
-        if (auth.masked) await whenReady();
+        if (masked.value) await whenReady();
         signal.throwIfAborted();
         device.throwIfAborted();
         try {
@@ -189,9 +195,9 @@ export function useVoiceInput(input: Input) {
               ? error.code === 'NETWORK_ERROR' ||
                 error.code === 'ACCESS_EXPIRED' ||
                 [502, 503, 504].includes(error.status)
-              : error instanceof DOMException && error.name === 'AbortError' && auth.masked;
+              : error instanceof DOMException && error.name === 'AbortError' && masked.value;
           if (attempt || !temporary || signal.aborted || device.aborted) throw error;
-          if (!auth.masked) await new Promise((resolve) => setTimeout(resolve, 400));
+          if (!masked.value) await new Promise((resolve) => setTimeout(resolve, 400));
         }
       }
     }
@@ -234,8 +240,13 @@ export function useVoiceInput(input: Input) {
     void auth.client
       .speechModel()
       .then((model) => {
-        if (model.state !== 'ready') fail(missing);
-        else pipeline.parallel = model.transport === 'segments-v2';
+        if (signal.aborted) return;
+        if (model.state !== 'ready') {
+          fail(missing);
+          settings.speechModel = model;
+          return;
+        }
+        pipeline.parallel = model.transport === 'segments-v2';
       })
       .catch(() => {});
 
@@ -268,7 +279,7 @@ export function useVoiceInput(input: Input) {
             pushToast('未识别到语音', { variant: 'neutral' });
             return;
           }
-          if (input.composing.value || auth.masked) await whenReady(true);
+          if (input.composing.value || masked.value) await whenReady(true);
           if (signal.aborted || blocked.value) return;
           insert(send && input.draft.value === releasedDraft);
         };
@@ -352,7 +363,12 @@ export function useVoiceInput(input: Input) {
   }
 
   watch(
-    [input.target, blocked, () => auth.view?.state === 'authenticated' && auth.view.session.id],
+    [
+      input.target,
+      blocked,
+      () => workspace.view?.state === 'authenticated' && workspace.view.session.id,
+      () => auth.view?.state === 'authenticated' && auth.view.session.id,
+    ],
     reset,
     { flush: 'sync' },
   );

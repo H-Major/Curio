@@ -17,6 +17,7 @@ class Audience(StrEnum):
     READY = "local-probe"
     SETUP = "local-setup"
     SESSION = "account"
+    LOCAL_SESSION = "local-account"
     REFRESH = "refresh"
     OWNER = "workspace"
     ADMIN = "admin"
@@ -329,6 +330,10 @@ declare(
     Permission(Audience.SESSION, remote=True),
     "GET /auth/sessions",
     "GET /connection/endpoints",
+)
+declare(
+    SYSTEM,
+    Permission(Audience.LOCAL_SESSION),
     "GET /speech/model",
     "POST /speech/transcribe",
 )
@@ -341,15 +346,15 @@ declare(
 declare(
     SYSTEM,
     Permission(Audience.ADMIN, remote=True),
-    "POST /speech/model/download",
-    "POST /speech/model/cancel",
-    "DELETE /speech/model",
     "PATCH /admin/harnesses/{harness_id}",
 )
 declare(SYSTEM, Permission(Audience.HOST), "GET /admin/network", "GET /admin/endpoints")
 declare(
     SYSTEM,
     Permission(Audience.HOST),
+    "POST /speech/model/download",
+    "POST /speech/model/cancel",
+    "DELETE /speech/model",
     "PATCH /admin/network",
     "POST /admin/shutdown",
     "GET|PATCH /admin/client-update",

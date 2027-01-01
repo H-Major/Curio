@@ -61,7 +61,7 @@ Curio detects local installations of **Codex**, **OpenCode**, **Antigravity**, a
 ### Chat branches, voice input, and attachments
 
 - **Branch from a reply.** Highlight text to explore a follow-up from the same context. On desktop, compare the original chat and its branch side by side, or open the conversation map.
-- **Hold to speak.** Download the speech model in Settings to dictate on desktop or mobile. The computer running Curio handles transcription.
+- **Hold to speak.** Install the speech model in your local Curio settings. Even when controlling another computer, audio stays on your computer. Dictation is unavailable on phones and remote web pages.
 - **Use your files in a conversation.** Attach documents and screenshots and combine them with web search to write a report. Generated files stay with the reply that created them, so you can return to an earlier reply to download that version.
 
 <a id="download"></a>

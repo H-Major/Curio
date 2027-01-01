@@ -493,7 +493,7 @@ class Identity:
         require(who.role != "demo" or permission.demo, "PERMISSION_DENIED", 403)
         if permission.audience in (Audience.ADMIN, Audience.HOST):
             require(who.role == "admin", "PERMISSION_DENIED", 403)
-        if permission.audience == Audience.HOST:
+        if permission.audience in (Audience.HOST, Audience.LOCAL_SESSION):
             require(who.site.entry == "local", "PERMISSION_DENIED", 403)
         if permission.recent:
             self._check_recent(row)

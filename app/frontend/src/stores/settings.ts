@@ -179,24 +179,25 @@ export const useSettingsStore = defineStore('settings', () => {
   const accountSettings = ref<AccountSettings | null>(null);
   const auth = useAuthStore(pinia);
   const speechModel = ref<SpeechModel>();
-  const voiceEnabled = computed(() => {
+  const localSpeech = computed(() => {
     const view = auth.view;
-    if (view?.state !== 'authenticated' || view.user.role === 'demo') return false;
+    return !endpoint && view?.state === 'authenticated' && view.entry === 'local' && view.user.role !== 'demo';
+  });
+  const voiceEnabled = computed(() => {
+    if (!localSpeech.value) return false;
     // The directory can render the composer before settings and capabilities arrive.
     const hint = useProjectStore(pinia).voiceHint;
     const prefs = accountSettings.value;
+    const ready = speechModel.value ? speechModel.value.state === 'ready' : hint?.ready;
+    if (!ready) return false;
     if (hint && (!prefs || hint.settings_revision > prefs.settings_revision)) return hint.enabled;
-    if (prefs?.voice_input != null) return prefs.voice_input;
-    return speechModel.value ? speechModel.value.state === 'ready' : !!hint?.enabled;
+    return prefs?.voice_input !== false;
   });
   let speechGeneration = 0;
   let speechBusy = false;
   let speechTimer: number | undefined;
   async function updateSpeechModel(action?: SpeechAction) {
-    if (
-      speechBusy || auth.masked || !device.live() ||
-      auth.view?.state !== 'authenticated' || auth.view.user.role === 'demo'
-    ) return;
+    if (speechBusy || auth.masked || !device.live() || !localSpeech.value) return;
     window.clearTimeout(speechTimer);
     const generation = ++speechGeneration;
     speechBusy = !!action;
@@ -995,6 +996,7 @@ export const useSettingsStore = defineStore('settings', () => {
     setFontSize,
     setChatWidth,
     setSendShortcut,
+    localSpeech,
     voiceEnabled,
     speechModel,
     updateSpeechModel,

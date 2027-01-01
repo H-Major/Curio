@@ -60,7 +60,7 @@ def operation(method: str, template: str):
         and path.endswith("/login")
     ):
         query = {"login_id"}
-    binary = (method == "PUT" and path == _UPLOAD) or path == "/speech/transcribe"
+    binary = method == "PUT" and path == _UPLOAD
     file = (
         binary
         or path.endswith(("/content", "/export"))

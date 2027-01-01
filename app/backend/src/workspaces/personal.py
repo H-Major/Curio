@@ -265,6 +265,8 @@ def register(router, runtime):
         data = body.model_dump(exclude_unset=True)
         who = current_principal.get()
         assert who
+        if "voice_input" in data:
+            require(who.site.entry == "local" and not runtime.demo, "PERMISSION_DENIED", 403)
         mode = data.pop("approval_mode", None) if runtime.demo else None
         if runtime.demo:
             require(

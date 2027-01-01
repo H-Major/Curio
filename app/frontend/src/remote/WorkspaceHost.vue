@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref } from 'vue';
-import type { Gateway } from './protocol';
+import { getActivePinia } from 'pinia';
+import { L, type Gateway } from './protocol';
 import type { Tab } from './connection';
 import type { Controls } from './controller';
 import type { mount } from './mount';
 
 const props = defineProps<{ tab: Tab; gateway: Gateway; controls: Controls }>();
+const voiceDevice = props.gateway.base === L ? getActivePinia() : undefined;
 const root = ref<HTMLDivElement>();
 const failed = ref(false);
 let retired = false;
@@ -27,7 +29,7 @@ async function attach() {
   let load: typeof mount;
   let layer: ShadowRoot | HTMLElement = root.value;
   failed.value = false;
-  let options: Parameters<typeof mount>[1] = { endpoint, controls };
+  let options: Parameters<typeof mount>[1] = { endpoint, controls, voiceDevice };
   try {
     if (link.renderer === 'host') {
       const [{ portalBridge }, { loadBundle }] = await Promise.all([

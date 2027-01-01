@@ -1,8 +1,8 @@
 import { createApp, ref } from 'vue';
-import { createPinia, disposePinia } from 'pinia';
+import { createPinia, disposePinia, type Pinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { routes } from '@/router/routes';
-import { attachMachine, type MachineEndpoint } from './scope';
+import { attachMachine, voiceDeviceKey, type MachineEndpoint } from './scope';
 import { controlsKey, layerKey, type Controls } from './controller';
 import { useProjectStore } from '@/stores/project';
 import { useAuthStore } from '@/stores/auth';
@@ -13,6 +13,7 @@ import Workspace from '@/Workspace.vue';
 export interface MountOptions {
   endpoint: MachineEndpoint;
   controls: Controls;
+  voiceDevice?: Pinia;
 }
 export interface Handle {
   projectColor?: (project: string) => string | undefined;
@@ -50,6 +51,7 @@ export async function mount(
   const overlay = document.createElement('div');
   content.style.height = '100%';
   const app = createApp(Workspace, { takeReads: () => startWorkspaceReads(pinia) });
+  if (options.voiceDevice) app.provide(voiceDeviceKey, options.voiceDevice);
   app.provide(controlsKey, controls).provide(layerKey, overlay).use(pinia);
   const auth = useAuthStore(pinia);
   let mounted = false;

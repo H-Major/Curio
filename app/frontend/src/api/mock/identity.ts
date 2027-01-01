@@ -263,6 +263,7 @@ export class MockIdentityServer {
         return ok({ state: 'active' }, 201);
       }
       if (route.startsWith('/speech/')) {
+        if (entry !== 'local') return denied();
         if (audio) return this.speechInstalled ? ok({ text: '模拟语音输入。' }) : conflict();
         if (write && owner.role !== 'admin') return denied();
         if (method === 'POST' && route === '/speech/model/download') this.speechInstalled = true;

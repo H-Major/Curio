@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { voiceDeviceKey } from '@/remote/scope';
+import { computed, inject, ref, watch } from 'vue';
 import { Check, Download, Trash2 } from 'lucide-vue-next';
 import { useAuthStore, type SpeechAction } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
@@ -8,9 +9,13 @@ import Switch from '@/components/ui/Switch.vue';
 import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
 import SettingRow from './SettingRow.vue';
 
-defineProps<{ admin: boolean }>();
-const auth = useAuthStore();
-const settings = useSettingsStore();
+const props = defineProps<{ admin: boolean }>();
+const local = inject(voiceDeviceKey, undefined);
+const auth = useAuthStore(local);
+const settings = useSettingsStore(local);
+const admin = computed(() => local
+  ? auth.view?.state === 'authenticated' && auth.view.user.role === 'admin'
+  : props.admin);
 const model = computed(() => settings.speechModel);
 const modelReady = computed(() => model.value?.state === 'ready');
 const saveIssue = ref('');
@@ -45,7 +50,7 @@ async function update(action: SpeechAction) {
 watch(
   () => auth.masked,
   (masked) => {
-    if (!masked) void settings.updateSpeechModel();
+    if (!masked && settings.localSpeech) void settings.updateSpeechModel();
   },
   { immediate: true },
 );
@@ -53,9 +58,10 @@ watch(
 
 <template>
   <SettingRow
+    v-if="settings.localSpeech"
     label="语音输入"
     wide
-    description="使用这台设备的麦克风，由运行 Curio 的电脑转写。"
+    description="录音和识别都在本机完成，连接其他电脑时也不会转发音频。"
   >
     <div
       class="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-default)] p-3 text-xs"
@@ -109,12 +115,12 @@ watch(
         >
           {{
             !admin
-              ? '语音模型尚未安装，请先在运行 Curio 的电脑上下载。'
+              ? '语音模型尚未安装，请联系本机管理员下载。'
               : model.state === 'failed'
                 ? '下载或校验失败，请检查网络和可用空间后重新下载。'
                 : model.received
                   ? '已暂停，可继续下载。'
-                  : '下载后可直接在电脑和手机上使用语音输入。'
+                  : '下载后即可在本机使用语音输入。'
           }}
         </p>
         <div v-if="admin" class="flex flex-wrap gap-2">

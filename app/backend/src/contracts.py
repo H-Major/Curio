@@ -202,6 +202,7 @@ class ArchivedChat(Contract):
 
 
 class VoiceHint(Contract):
+    ready: bool
     settings_revision: int
     enabled: bool
     downloading: bool

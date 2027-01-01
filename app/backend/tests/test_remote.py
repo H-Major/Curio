@@ -203,6 +203,7 @@ async def exercise_session_channel(a, b, branch, sender):
 
 async def test_remote_contract():
     assert manifest() == (PROTOCOL / "projection.json").read_bytes()
+    assert b"/speech/" not in manifest()
     for sample in json.loads((PROTOCOL / "frames.json").read_bytes()):
         reader = asyncio.StreamReader()
         reader.feed_data(bytes.fromhex(sample["hex"]))

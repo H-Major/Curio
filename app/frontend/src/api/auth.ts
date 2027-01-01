@@ -686,14 +686,21 @@ export class IdentityClient {
     return pending;
   }
 
-  speechModel(action?: SpeechAction) {
+  private requireLocalSpeech() {
+    if (this.endpoint || this.authenticated().entry !== 'local')
+      throw error('PERMISSION_DENIED', 403);
+  }
+
+  async speechModel(action?: SpeechAction) {
+    this.requireLocalSpeech();
     if (!action) return this.request<SpeechModel>('/speech/model');
     if (action === 'delete')
       return this.request<SpeechModel>('/speech/model', { method: 'DELETE' });
     return this.request<SpeechModel>('/speech/model/' + action, { method: 'POST', body: {} });
   }
 
-  transcribe(audio: ArrayBuffer, signal: AbortSignal, opus = false) {
+  async transcribe(audio: ArrayBuffer, signal: AbortSignal, opus = false) {
+    this.requireLocalSpeech();
     return this.request<Transcript>('/speech/transcribe', { method: 'POST', audio, signal, opus });
   }
 

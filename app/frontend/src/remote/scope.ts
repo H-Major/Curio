@@ -1,6 +1,9 @@
 import { getActivePinia, type Pinia } from 'pinia';
-import { ref, type Ref } from 'vue';
+import { ref, type InjectionKey, type Ref } from 'vue';
 import type { Authenticated } from '@/types/auth';
+
+// Only the built-in workspace can share the controlling installation's stores.
+export const voiceDeviceKey: InjectionKey<Pinia> = Symbol('voice-device');
 
 export interface Activity {
   running?: Record<string, { project_id: string; pending_approval: boolean }>;

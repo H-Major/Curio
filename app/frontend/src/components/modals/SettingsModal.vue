@@ -2,6 +2,7 @@
 import { isDesktopWindow } from '@/lib/desktopWindow';
 import {useControls} from '@/remote/controller'
 const remote=useControls()
+import { voiceDeviceKey } from '@/remote/scope';
 import VoiceInputSettings from '@/components/settings/VoiceInputSettings.vue';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { useWaitPhase } from '@/composables/useWaitPhase';
@@ -11,7 +12,7 @@ import {
 } from '@/composables/useConnectionSettings';
 import { useCatalogActions } from '@/composables/useCatalogActions';
 import { CHATS } from '@/engine/catalog';
-import { computed, defineAsyncComponent, nextTick, provide, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, inject, nextTick, provide, ref, watch } from 'vue';
 import {
   ArchiveRestore,
   RefreshCw,
@@ -134,7 +135,11 @@ function visible(id: NavId) {
     default: return true;
   }
 }
-const navItems = computed(() => allItems.filter(({ id }) => visible(id)));
+const voiceSettings = useSettingsStore(inject(voiceDeviceKey, undefined));
+const canUseSpeech = computed(() => !demo.value && voiceSettings.localSpeech);
+const navItems = computed(() => allItems
+  .filter(({ id }) => visible(id) && (id !== 'input' || !isMobile.value || canUseSpeech.value))
+  .map(item => item.id === 'input' && !canUseSpeech.value ? { ...item, label: '输入' } : item));
 const harnessExpanded = ref(true);
 const sectionTarget = ref<HarnessSectionName>();
 provide(harnessSectionKey, sectionTarget);
@@ -854,7 +859,7 @@ async function handleConfirmRestore() {
               </label>
             </div>
           </SettingRow>
-          <VoiceInputSettings v-if="viewer && !demo && detailVisible" :admin="admin" />
+          <VoiceInputSettings v-if="viewer && canUseSpeech && detailVisible" :admin="admin" />
         </section>
 
         <!-- 3. 模型与搜索 -->

@@ -142,7 +142,7 @@ macOS 改用 `./scripts/macos/dev.sh --mode development`。Windows PowerShell �
 
 ## 语音输入
 
-[AC-43](../../docs/产品设计/语音输入PRD.md) 使用 uv 锁定的 CPU 运行库，启动无需下载模型。管理员在「设置 → 输入」下载共享模型。默认存储在 `~/.curio-local/instance/speech-models/`，指定实例时使用 `CURIO_DATA/speech-models/`。按[固定清单](src/speech/models.py)核对文件，取消保留断点，删除会影响所有账号。模型损坏时可从设置重新下载。运行时不调用第三方识别服务。识别进程空闲约两分钟后退出。调试请勿记录音频或转写内容。
+[AC-43](../../docs/产品设计/语音输入PRD.md) 使用 uv 锁定的 CPU 运行库，启动无需下载模型。管理员在本机「设置 → 输入与语音」下载共享模型。模型管理与识别仅开放本机入口，控制其他电脑时音频留在操作端。默认存储在 `~/.curio-local/instance/speech-models/`，指定实例时使用 `CURIO_DATA/speech-models/`。按[固定清单](src/speech/models.py)核对文件，取消保留断点，删除会影响所有账号。模型损坏时可从设置重新下载。运行时不调用第三方识别服务。识别进程空闲约两分钟后退出。调试请勿记录音频或转写内容。
 
 ## 单独启动后端
 

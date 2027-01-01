@@ -2,6 +2,9 @@ import { Blob as NodeBlob } from 'node:buffer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { deferred, workspaceFixture } from '../workspaceFixture';
+import { getActivePinia, setActivePinia } from 'pinia';
+import { workspacePinia } from '../workspaceAccount';
+import { voiceDeviceKey } from '@/remote/scope';
 import { useAuthStore } from '@/stores/auth';
 import { responseError } from '@/api/errors';
 import { useBranchStore } from '@/stores/branch';
@@ -48,6 +51,11 @@ it.each([true, false])('VO-02 首屏按账号预载麦克风 %s，无需等待�
   await settings.savePreferences({ voice_input: enabled });
   settings.resetBackendCache();
   const api = workspace.mock.api;
+  const list = api.listProjects;
+  vi.spyOn(api, 'listProjects').mockImplementation(async (state) => {
+    const data = await list(state);
+    return { ...data, voice: { ...data.voice!, ready: true, enabled } };
+  });
   const gate = deferred<void>();
   const capabilities = api.getAccountCapabilities;
   vi.spyOn(api, 'getAccountCapabilities').mockImplementation(async () => {
@@ -63,12 +71,60 @@ it.each([true, false])('VO-02 首屏按账号预载麦克风 %s，无需等待�
   expect(useAuthStore().client.speechModel).not.toHaveBeenCalled();
 });
 
+it('VO-02 公网入口即使有已安装状态也不显示语音或读取模型', async () => {
+  const auth = useAuthStore();
+  auth.view = { ...auth.view!, entry: 'public' };
+  useSettingsStore().speechModel = ready;
+  const settings = mount(VoiceInputSettings, { props: { admin: true } });
+  const view = mount(Composer, { props: { homeProjectId: 'one' } });
+  await flushPromises();
+  expect(settings.text()).toBe('');
+  expect(view.find(mic).exists()).toBe(false);
+  expect(view.find('.voice-touch').exists()).toBe(false);
+  expect(auth.client.speechModel).not.toHaveBeenCalled();
+});
+
+it('VO-02 远端工作区只调用操作端模型，识别文字写入目标草稿', async () => {
+  const target = getActivePinia()!;
+  const remote = useAuthStore();
+  remote.view = { ...remote.view!, entry: 'public' };
+  const remoteTranscribe = vi.spyOn(remote.client, 'transcribe');
+  const local = workspacePinia();
+  setActivePinia(local);
+  const device = useSettingsStore(local);
+  const client = useAuthStore(local).client;
+  vi.spyOn(client, 'speechModel').mockResolvedValue(ready);
+  const transcribe = vi.spyOn(client, 'transcribe').mockResolvedValue({ text: '本机识别' });
+  setActivePinia(target);
+  useSettingsStore().speechModel = ready;
+  vi.spyOn(audio, 'capture').mockImplementation(async (_signal, next) => {
+    frame = next;
+    return async () => {};
+  });
+  const view = mount(Composer, {
+    props: { homeProjectId: 'one' },
+    global: { provide: { [voiceDeviceKey]: local } },
+  });
+  expect(view.find(mic).exists()).toBe(false);
+  device.speechModel = ready;
+  await flushPromises();
+  await view.get(mic).trigger('click');
+  await flushPromises();
+  sentence();
+  await view.get('[aria-label="完成录音"]').trigger('click');
+  await flushPromises();
+  expect(view.get('textarea').element.value).toBe('本机识别');
+  expect(transcribe).toHaveBeenCalledOnce();
+  expect(remoteTranscribe).not.toHaveBeenCalled();
+  expect(remote.client.speechModel).not.toHaveBeenCalled();
+});
+
 it('VO-02 下载完成后无需打开设置', async () => {
   const api = workspace.mock.api;
   const list = api.listProjects;
   vi.spyOn(api, 'listProjects').mockImplementation(async (state) => ({
     ...await list(state),
-    voice: { enabled: false, downloading: true, settings_revision: 2 },
+    voice: { ready: false, enabled: false, downloading: true, settings_revision: 2 },
   }));
   vi.mocked(useAuthStore().client.speechModel).mockResolvedValueOnce({
     state: 'downloading', received: 1, total: 3,
@@ -102,8 +158,10 @@ it('VO-02 语音模型就绪后才显示启用开关，移除模型后再次隐�
   expect(view.text()).toContain('启用语音输入');
   expect(view.get('[role=switch]').attributes('aria-label')).toBe('启用语音输入');
 
+  await settings.savePreferences({ voice_input: true });
   settings.speechModel = missing;
   await flushPromises();
+  expect(settings.voiceEnabled).toBe(false);
   expect(view.find('[role=switch]').exists()).toBe(false);
 });
 

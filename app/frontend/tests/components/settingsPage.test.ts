@@ -251,6 +251,15 @@ it('SET-06 手机左侧栏底部直接打开设置菜单，返回后抽屉保持
   expect(document.activeElement).toBe(trigger.element);
 });
 
+it('SET-06 手机公网访问隐藏没有可用选项的输入与语音页', () => {
+  vi.stubGlobal('innerWidth', 390);
+  const auth = useAuthStore();
+  auth.view = { ...auth.view!, entry: 'public' };
+  const modal = mount(SettingsModal, { attachTo: document.body, props: { open: true } });
+  expect(body().get(page).get('aside').text()).not.toContain('输入');
+  modal.unmount();
+});
+
 it('SET-06 手机先显示菜单，点选进入详情，右滑或按返回回到原分类', async () => {
   vi.stubGlobal('innerWidth', 390);
   const modal = mount(SettingsModal, { attachTo: document.body, props: { open: true } });

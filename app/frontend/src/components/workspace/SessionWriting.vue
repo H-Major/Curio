@@ -2,6 +2,7 @@
 import RightSidebar from '@/components/workspace/RightSidebar.vue';
 import WorkspaceSplit from '@/components/workspace/WorkspaceSplit.vue';
 import { Mic } from 'lucide-vue-next';
+import { voiceDeviceKey } from '@/remote/scope';
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import Button from '@/components/ui/Button.vue';
 import type { OpeningSession } from '@/composables/useSessionOpening';
@@ -27,6 +28,7 @@ const actions = inject<{
 }>('workspaceActions');
 const store = useBranchStore();
 const settings = useSettingsStore();
+const voiceSettings = useSettingsStore(inject(voiceDeviceKey, undefined));
 const input = ref<InstanceType<typeof ComposerWriting>>();
 const item = computed(() => props.session);
 const projects = useProjectStore();
@@ -191,7 +193,7 @@ defineExpose({ focus });
                       :saving="false"
                       disabled
                     />
-                    <Button v-if="settings.voiceEnabled" variant="ghost" size="icon" class="size-9 rounded-full" disabled aria-label="开始语音输入">
+                    <Button v-if="voiceSettings.voiceEnabled" variant="ghost" size="icon" class="size-9 rounded-full" disabled aria-label="开始语音输入">
                       <Mic :size="20" aria-hidden="true" />
                     </Button>
                     <ComposerSendButton v-if="text.trim() || item.action" :busy="sending" disabled />
