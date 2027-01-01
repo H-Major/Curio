@@ -2,7 +2,7 @@
 import AllDevicesIcon from '@/remote/AllDevicesIcon.vue';
 import ConnectionDot from '@/remote/ConnectionDot.vue';
 import { type ConnectionLight, useControls, useLayer } from '@/remote/controller';
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ChevronDown, Monitor, PanelLeft, PanelLeftClose, Pin } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { useDrawerTransition } from '@/composables/useDrawerTransition';
@@ -37,10 +37,17 @@ const emit = defineEmits<{
   'update:mobileDrawerOpen': [value: boolean];
 }>();
 
-const { sidebarWidth, isCollapsed, isMobile, drawerSize, resize } = useSidebarLayout();
+const layout = useSidebarLayout();
+const { preferredCollapsed, compactDesktop, isMobile, drawerSize, resize } = layout;
+// 窄窗点开时沿用桌面侧栏及菜单，临时覆盖正文，不写入固定偏好。
+const overlayOpen = computed(() => compactDesktop.value && props.mobileDrawerOpen);
+const isCollapsed = computed(() => layout.isCollapsed.value && !overlayOpen.value);
+const sidebarWidth = computed(() =>
+  Math.min(layout.sidebarWidth.value, Math.max(0, layout.viewportWidth.value - 24)),
+);
 const drawer = ref<HTMLElement>();
 const main = ref<HTMLElement>();
-const mountedDrawer = ref(props.mobileDrawerOpen);
+const mountedDrawer = ref(props.mobileDrawerOpen && !compactDesktop.value);
 function closeForNavigation() {
   if (!props.mobileDrawerOpen) return;
   leavingForNavigation.value = isMobile.value;
@@ -73,6 +80,7 @@ watch(isCollapsed, async (collapsed, _, onCleanup) => {
 const { progress, start, composition, cancel } = useSidebarSwipe(
   () =>
     !props.settingsOpen &&
+    !compactDesktop.value &&
     !visible.value &&
     !collapsing.value &&
     (isMobile.value || isCollapsed.value),
@@ -82,28 +90,29 @@ const { progress, start, composition, cancel } = useSidebarSwipe(
 );
 
 const { drawerPanel, leavingForNavigation } = useDrawerTransition(
-  () => props.mobileDrawerOpen || progress.value !== null,
+  () => !compactDesktop.value && (props.mobileDrawerOpen || progress.value !== null),
   mountedDrawer,
 );
 
 // 宽度变化时丢弃旧手势的距离采样。同一布局内保留已打开的抽屉。
 watch(drawerSize, cancel, { flush: 'sync' });
-watch([isMobile, () => props.settingsOpen], () => {
+watch([isMobile, compactDesktop, () => props.settingsOpen], () => {
   cancel();
   mountedDrawer.value = false;
   if (props.mobileDrawerOpen) emit('update:mobileDrawerOpen', false);
 });
 
 function toggleDesktopSidebar() {
-  isCollapsed.value = !isCollapsed.value;
-  device.write(sidebarCollapsedKey, String(isCollapsed.value));
+  if (compactDesktop.value) return setMobileDrawer(!overlayOpen.value);
+  preferredCollapsed.value = !preferredCollapsed.value;
+  device.write(sidebarCollapsedKey, String(preferredCollapsed.value));
 }
 
 function expandSidebar() {
-  if (isMobile.value) {
+  if (isMobile.value || compactDesktop.value) {
     setMobileDrawer(true);
   } else {
-    isCollapsed.value = false;
+    preferredCollapsed.value = false;
     device.write(sidebarCollapsedKey, 'false');
   }
 }
@@ -118,7 +127,7 @@ function setMobileDrawer(open: boolean, bySwipe = false) {
   void nextTick(() => {
     if (props.mobileDrawerOpen !== open || props.settingsOpen) return;
     // 侧滑只把焦点移入可用区域，下一次 Tab 再聚焦按钮并显示轮廓。
-    const region = open ? drawer.value : main.value;
+    const region = open ? (compactDesktop.value ? desktopSidebar.value : drawer.value) : main.value;
     const target = bySwipe
       ? region
       : region?.querySelector<HTMLElement>(
@@ -151,18 +160,23 @@ defineExpose({
 
 <template>
   <div
-    :inert="settingsOpen || mobileDrawerOpen || undefined"
+    :inert="settingsOpen || (mobileDrawerOpen && !compactDesktop) || undefined"
     :style="{ '--sidebar-duration': isCollapsed ? `${exitDuration}ms` : '180ms' }"
     class="workspace-shell flex h-full w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]"
   >
-    <!-- 桌面左侧栏 (>= 960px) -->
+    <div
+      v-if="overlayOpen"
+      class="absolute inset-0 z-40"
+      aria-hidden="true"
+      @click="closeMobileDrawer"
+    />
     <!-- 滑入时整个目标区域均可接住鼠标，滑回时只保留仍可见的部分。 -->
     <div
       v-if="!isMobile"
       data-sidebar-region
       class="sidebar-slot relative z-40 shrink-0"
       :class="{ 'pointer-events-none': isCollapsed && phase !== 'open' }"
-      :style="{ marginRight: isCollapsed ? `-${sidebarWidth}px` : '0' }"
+      :style="{ marginRight: isCollapsed || compactDesktop ? `-${sidebarWidth}px` : '0' }"
       @click="onPreviewClick"
     >
       <aside
@@ -170,9 +184,9 @@ defineExpose({
         :data-testid="!isCollapsed || visible ? 'desktop-sidebar' : undefined"
         :data-phase="!isCollapsed ? 'fixed' : collapsing && !visible ? 'collapsing' : phase"
         :inert="isCollapsed && (!visible || phase === 'dismissed')"
-        class="desktop-sidebar relative flex h-full min-w-[240px] flex-col bg-[var(--bg-sidebar)]"
+        class="desktop-sidebar relative flex h-full min-w-0 flex-col bg-[var(--bg-sidebar)]"
         :class="
-          visible
+          visible || overlayOpen
             ? 'after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-[var(--sidebar-fade)] after:bg-linear-to-r after:from-[var(--bg-sidebar)]/70 after:via-[var(--bg-sidebar)]/25 after:to-transparent'
             : undefined
         "
@@ -189,8 +203,8 @@ defineExpose({
               size="icon"
               class="absolute left-4 size-9"
               data-sidebar-pin
-              title="固定侧栏"
-              aria-label="固定侧栏"
+              :title="compactDesktop ? '保持侧栏展开' : '固定侧栏'"
+              :aria-label="compactDesktop ? '保持侧栏展开' : '固定侧栏'"
               @click.stop="expandSidebar"
             >
               <Pin :size="18" :stroke-width="1.75" aria-hidden="true" />
@@ -228,7 +242,7 @@ defineExpose({
 
           <!-- 调宽热区从分割线向右延伸，避免盖住列表滚动条。 -->
           <SidebarResizer
-            v-if="!isCollapsed && !settingsOpen"
+            v-if="!isCollapsed && !settingsOpen && !compactDesktop"
             class="translate-x-full"
             :width="sidebarWidth"
             @resize="resize"
@@ -249,7 +263,7 @@ defineExpose({
         :aria-modal="mobileDrawerOpen || undefined"
         :inert="!mobileDrawerOpen || undefined"
         class="sidebar-drawer fixed inset-0 z-40 flex outline-none"
-        :class="{ dragging: progress !== null }"
+        :class="{ dragging: progress !== null, mobile: isMobile }"
         :style="{
           '--reveal': progress ?? (mobileDrawerOpen ? 1 : 0),
           '--drawer-motion': leavingForNavigation
@@ -305,6 +319,7 @@ defineExpose({
     <!-- 右侧主工作区 -->
     <main
       ref="main"
+      :inert="overlayOpen || undefined"
       tabindex="-1"
       class="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)] outline-none"
       :class="{ 'mobile-workspace': isMobile, 'sidebar-collapsing': collapsing }"
@@ -343,11 +358,9 @@ defineExpose({
   padding-left: env(safe-area-inset-left, 0px);
 }
 
-@media (width < 960px) {
-  .sidebar-drawer > aside {
-    /* 窄屏的底部按钮和列表已在工作区侧栏中计入安全区。 */
-    padding-bottom: 0;
-  }
+.sidebar-drawer.mobile > aside {
+  /* 窄屏的底部按钮和列表已在工作区侧栏中计入安全区。 */
+  padding-bottom: 0;
 }
 
 /* 向内重叠 1 px，避免拖动到小数像素时出现接缝。渐隐区域仍可操作遮罩。 */

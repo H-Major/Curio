@@ -97,7 +97,7 @@ function openMaterials() {
         hide-when-detached
         :aria-label="label ?? tr('输入工具')"
         data-testid="composer-tools"
-        class="composer-options-popover group/popover relative z-50 w-[17rem] text-sm text-[var(--text-primary)]"
+        class="composer-options-popover group/popover relative z-50 w-[17rem] max-w-[calc(100vw-24px)] text-sm text-[var(--text-primary)]"
       >
         <div
           data-testid="composer-tools-main"

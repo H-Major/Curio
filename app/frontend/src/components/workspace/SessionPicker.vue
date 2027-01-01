@@ -204,7 +204,7 @@ defineExpose({ show, drop });
           </button>
         </div>
         <div class="relative mb-2">
-          <div class="hidden gap-1 overflow-x-auto min-[960px]:flex">
+          <div class="hidden gap-1 overflow-x-auto desktop:flex">
             <button
               v-for="d in devices"
               :key="d.id"
@@ -221,7 +221,7 @@ defineExpose({ show, drop });
           </div>
           <button
             type="button"
-            class="tab min-[960px]:!hidden"
+            class="tab desktop:!hidden"
             :aria-expanded="expanded"
             @click="expanded = !expanded"
           >
@@ -231,7 +231,7 @@ defineExpose({ show, drop });
           </button>
           <div
             v-if="expanded"
-            class="absolute top-full z-10 mt-1 max-h-48 w-full overflow-auto rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 shadow-[var(--shadow-popover)] min-[960px]:hidden"
+            class="absolute top-full z-10 mt-1 max-h-48 w-full overflow-auto rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 shadow-[var(--shadow-popover)] desktop:hidden"
           >
             <button
               v-for="d in devices"
@@ -260,7 +260,7 @@ defineExpose({ show, drop });
             v-model="query"
             aria-label="搜索会话或项目"
             placeholder="搜索会话或项目"
-            class="min-w-0 flex-1 bg-transparent text-base text-[var(--text-primary)] outline-none min-[960px]:text-sm"
+            class="min-w-0 flex-1 bg-transparent text-base text-[var(--text-primary)] outline-none desktop:text-sm"
             @keydown="navigate"
             @focus="expanded = false"
           />
@@ -291,7 +291,7 @@ defineExpose({ show, drop });
           >
             <button
               type="button"
-              class="flex h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 px-2 text-left min-[960px]:h-10"
+              class="flex h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 px-2 text-left desktop:h-10"
               :title="[r.name, r.project, r.device].join(' · ')"
               :aria-pressed="manage ? undefined : chosen.has(r.address)"
               @click="choose(r)"

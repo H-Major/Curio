@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { recoverRead } from '@/lib/readRecovery';
+import { paneMin, useSidebarLayout } from '@/composables/useSidebarLayout';
 import { useNavigation } from '@/composables/workspaceNavigation';
 import OpeningFeedback from '@/components/workspace/OpeningFeedback.vue';
 import { useRouter } from 'vue-router';
@@ -109,8 +110,20 @@ const parentBranchId = computed<string | null>(() => {
 // 首问页的路由仍指向父分支，返回时应定位这次新建分支的来源。
 const parentAnchor = computed(() => child.value?.anchor ?? currentBranch.value?.source?.anchor);
 
+// 按实际正文宽度判断，左右侧栏和窗口缩放都不会改写用户的双栏选择。
+const { viewportWidth, overlayRight } = useSidebarLayout();
+const stageWidth = ref(viewportWidth.value);
+watch(workspaceStageRef, (stage, _, cleanup) => {
+  if (!stage || typeof ResizeObserver === 'undefined') return;
+  const observer = new ResizeObserver(([entry]) => {
+    if (entry.contentRect.width > 0) stageWidth.value = entry.contentRect.width;
+  });
+  observer.observe(stage);
+  cleanup(() => observer.disconnect());
+});
+const allowDual = computed(() => !isMobile.value && stageWidth.value >= 2 * paneMin);
 const isDualActive = computed<boolean>(
-  () => viewMode.value === 'dual' && !isMobile.value && Boolean(parentBranchId.value),
+  () => viewMode.value === 'dual' && allowDual.value && Boolean(parentBranchId.value),
 );
 
 const keepParent = computed(() => {
@@ -131,7 +144,7 @@ function handleOpenMaterialsForPane(pane: 'current' | 'parent') {
 }
 
 async function handleLocateSourceQuestion(material: MaterialRecord) {
-  if (isMobile.value) rightSidebar.change(false);
+  if (isMobile.value || overlayRight.value) rightSidebar.change(false);
   const targetBranchId = material.source_branch_id;
   const targetMsgId = material.source_question_message_id;
   const targetQVerId = material.source_answer_version_id ?? material.source_question_version_id;
@@ -322,7 +335,7 @@ watch(
       if (!switched && direction !== 'none' && workspaceStageRef.value && splitContainerRef.value) {
         const wasDual =
           viewMode.value === 'dual' &&
-          !isMobile.value &&
+          allowDual.value &&
           Boolean(prev.draft || fromNode?.parent_branch_id);
         const ghost = captureTransitionGhost(splitContainerRef.value);
         activeTransitionDir.value = direction;
@@ -399,7 +412,7 @@ watch(
 
 function handleUpdateViewMode(mode: WorkspaceViewMode) {
   settingsStore.setWorkspaceViewMode(mode);
-  if (mode === 'dual' && !isMobile.value && !parentBranchId.value) {
+  if (mode === 'dual' && allowDual.value && !parentBranchId.value) {
     pushToast('已开启双栏对照：当前是主对话，进入任意分支后左侧会自动显示上级对话', {
       variant: 'info',
     });
@@ -596,6 +609,7 @@ onBeforeUnmount(() => {
           :is-mobile="isMobile"
           :is-sidebar-collapsed="workspaceActions?.isSidebarCollapsed.value ?? false"
           :view-mode="viewMode"
+          :dual-unavailable="!allowDual"
           :can-open-panorama="currentBranch?.tree_id === treeId"
           :parent-anchor="parentAnchor"
           @open-sidebar="workspaceActions?.openSidebar()"

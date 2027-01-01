@@ -88,7 +88,8 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
         :aria-busy="!initialized"
         :aria-label="description"
         :title="description"
-        class="harness-trigger flex h-8 min-w-0 max-w-[min(9rem,40cqi)] cursor-pointer items-center gap-1.5 rounded-full border border-transparent min-[960px]:bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-muted)] transition-colors min-[960px]:hover:bg-[var(--border-default)] min-[960px]:hover:text-[var(--text-primary)] min-[960px]:focus-visible:border-[var(--accent-primary)] disabled:cursor-default min-[960px]:aria-expanded:bg-[var(--border-default)]"
+        :class="{ mobile }"
+        class="harness-trigger flex h-8 min-w-0 max-w-[min(9rem,40cqi)] cursor-pointer items-center gap-1.5 rounded-full border border-transparent desktop:bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-muted)] transition-colors desktop:hover:bg-[var(--border-default)] desktop:hover:text-[var(--text-primary)] desktop:focus-visible:border-[var(--accent-primary)] disabled:cursor-default desktop:aria-expanded:bg-[var(--border-default)]"
       >
         <ModelIcon :model="current ?? model" :size="mobile ? 19 : 16" />
         <span class="truncate">{{ effort }}</span>
@@ -106,7 +107,7 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
         hide-when-detached
         :aria-label="tr('提问选项')"
         data-testid="composer-options"
-        class="composer-options-popover group/popover relative z-50 w-64 text-sm text-[var(--text-primary)]"
+        class="composer-options-popover group/popover relative z-50 w-64 max-w-[calc(100vw-24px)] text-sm text-[var(--text-primary)]"
         @open-auto-focus="focusOnOpen"
         @escape-key-down="panel?.escape($event)"
       >
@@ -123,19 +124,19 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
 </template>
 
 <style scoped>
-@media (width < 960px) {
-  .harness-trigger:not(:where([data-composer-preview] *)) {
+.harness-trigger.mobile {
+  &:not(:where([data-composer-preview] *)) {
     height: 36px;
     max-width: min(7rem, 30cqi);
     padding-inline: 4px;
     gap: 4px;
   }
 
-  .harness-trigger[data-icon-pressed]:enabled {
+  &[data-icon-pressed]:enabled {
     color: var(--text-primary);
   }
 
-  .harness-trigger[aria-expanded='true'] {
+  &[aria-expanded='true'] {
     color: var(--accent-primary);
   }
 }

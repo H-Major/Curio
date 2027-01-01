@@ -672,7 +672,7 @@ onBeforeUnmount(end);
     <div
       v-if="picker || detail"
       class="fixed inset-0 z-[230]"
-      :class="{ 'bg-[var(--overlay-backdrop)]': !picker }"
+      :class="{ 'bg-[var(--overlay-backdrop)]': !picker, 'mobile-menu': isMobile }"
       @click.self="dismiss"
     >
       <section
@@ -940,7 +940,7 @@ onBeforeUnmount(end);
     opacity: 0;
   }
 }
-@media (width < 960px) {
+.mobile-menu {
   .panel.machine-menu {
     width: min(360px, calc(100vw - 16px));
   }

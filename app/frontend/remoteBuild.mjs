@@ -49,7 +49,11 @@ await build({
         const tags = [];
         for (const chunk of Object.values(bundle)) {
           if (chunk.type !== 'chunk' || !chunk.isDynamicEntry) continue;
-          const media = { MobileIntro: '(width < 640px)', DesktopIntro: '(width >= 640px)' }[chunk.name];
+          // 预加载只能按媒体特征估计，最终选择由 IntroductionPage 按设备决定。
+          const media = {
+            MobileIntro: '(width < 640px) and (pointer: coarse)',
+            DesktopIntro: '(width >= 640px), (pointer: fine)',
+          }[chunk.name];
           if (!media) continue;
           const files = [chunk.fileName, ...chunk.viteMetadata.importedCss];
           for (const file of files) {

@@ -4,7 +4,7 @@ import type { Machine } from '@/remote/deviceDirectory';
 import type { Activity } from '@/remote/scope';
 import StatusLight from '@/remote/StatusLight.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
-import { useSidebarLayout } from '@/composables/useSidebarLayout';
+import { useLayoutViewport } from '@/composables/useSidebarLayout';
 const props = defineProps<{
   title: string;
   machine: Machine;
@@ -12,7 +12,7 @@ const props = defineProps<{
   hideStatus?: boolean;
   mutedHost?: boolean;
 }>();
-const { isMobile } = useSidebarLayout();
+const { isMobile } = useLayoutViewport();
 const connection = computed(() => (props.machine.id ? props.machine.light : undefined));
 const description = computed(() =>
   [props.title, props.machine.name, connection.value].filter(Boolean).join(' · '),

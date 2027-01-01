@@ -1,4 +1,5 @@
 /// <reference types="vitest/jsdom" />
+import { mobileViewport } from '../mobileViewport';
 import { mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import { expect, it, vi } from 'vitest';
@@ -278,6 +279,7 @@ it('介绍页默认使用中文，在普通与体验模式下均独立渲染且�
 });
 
 it('手机保留三问和下方切换按钮，跨过断点后桌面预览前置且保留阅读状态', async () => {
+  mobileViewport(390);
   const viewport = Object.assign(new EventTarget(), { matches: true });
   vi.stubGlobal('matchMedia', (query: string) =>
     query === '(width < 640px)' ? viewport : new EventTarget(),

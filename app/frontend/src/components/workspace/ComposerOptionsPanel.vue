@@ -69,7 +69,8 @@ type Field = keyof typeof fields.value;
 type Picker = Field | 'effort';
 const page = ref<Field | null>(null);
 // Only the desktop Harness list floats beside its trigger.
-const floating = computed(() => !props.mobile && page.value === 'harness');
+const roomBeside = ref(true);
+const floating = computed(() => !props.mobile && roomBeside.value && page.value === 'harness');
 const pinned = ref(false);
 const mainCard = ref<HTMLElement>();
 const panel = ref<HTMLElement>();
@@ -125,7 +126,7 @@ function isHoverDisabled() {
 }
 
 function updateSubpanelPlacement() {
-  if (!floating.value) return;
+  if (props.mobile) return;
   subpanelOffset.value = '100%';
   const host =
     mainCard.value?.closest<HTMLElement>('[data-testid="composer-options"]') ?? mainCard.value;
@@ -141,6 +142,9 @@ function updateSubpanelPlacement() {
   const anchor = triggerRect?.width ? triggerRect : rect;
   const spaceRight = window.innerWidth - anchor.right - EDGE_PADDING - SUBPANEL_GAP;
   const spaceLeft = anchor.left - EDGE_PADDING - SUBPANEL_GAP;
+  // 两侧都放不下时，在原菜单内选择，保留桌面按钮和键盘操作。
+  roomBeside.value = Math.max(spaceRight, spaceLeft) >= 160;
+  if (!floating.value) return;
   if (spaceRight >= SUBPANEL_WIDTH) {
     subpanelSide.value = 'right';
     subpanelMaxWidth.value = null;
@@ -265,6 +269,8 @@ function hoverHarness(event: MouseEvent) {
   if (resize?.playState === 'running') return;
   if (isHoverDisabled() || event.buttons || props.disabled || fields.value.harness.disabled) return;
   clearHoverTimer();
+  updateSubpanelPlacement();
+  if (!roomBeside.value) return;
   if (page.value !== 'harness') {
     pinned.value = false;
     void navigate('harness', 'harness', false);
@@ -344,6 +350,7 @@ defineExpose({ openPicker, escape, previewPage });
             <button
               type="button"
               class="picker"
+              :class="{ mobile }"
               :data-field="key"
               :data-testid="`${key}-picker-trigger`"
               :disabled="disabled || field.disabled"
@@ -381,7 +388,7 @@ defineExpose({ openPicker, escape, previewPage });
                 <span class="truncate">{{ field.value }}</span>
                 <ChevronsUpDown
                   v-if="!field.disabled"
-                  class="composer-menu-indicator absolute right-1 text-[var(--text-muted)] max-[960px]:size-[17px]"
+                  class="composer-menu-indicator absolute right-1 text-[var(--text-muted)] mobile:size-[17px]"
                   :size="15"
                   aria-hidden="true"
                 />
@@ -419,13 +426,13 @@ defineExpose({ openPicker, escape, previewPage });
               @click="navigate(null)"
             >
               <ChevronLeft
-                class="composer-menu-icon max-[960px]:size-[19px]"
+                class="composer-menu-icon mobile:size-[19px]"
                 :size="17"
                 aria-hidden="true"
               />
               <component
                 :is="fields[page].icon"
-                class="composer-menu-icon max-[960px]:size-[19px]"
+                class="composer-menu-icon mobile:size-[19px]"
                 :size="17"
                 :stroke-width="1.7"
                 aria-hidden="true"
@@ -439,7 +446,7 @@ defineExpose({ openPicker, escape, previewPage });
             >
               <component
                 :is="fields[page].icon"
-                class="composer-menu-icon max-[960px]:size-[19px]"
+                class="composer-menu-icon mobile:size-[19px]"
                 :size="17"
                 :stroke-width="1.7"
                 aria-hidden="true"
@@ -483,7 +490,7 @@ defineExpose({ openPicker, escape, previewPage });
                   <HarnessIcon
                     v-if="page === 'harness'"
                     :harness="harnessIconKey(item.value)"
-                    class="composer-menu-icon max-[960px]:size-[19px]"
+                    class="composer-menu-icon mobile:size-[19px]"
                     :size="17"
                   />
                   <ModelIcon
@@ -495,14 +502,14 @@ defineExpose({ openPicker, escape, previewPage });
                   <span class="min-w-0 flex-1 break-words">{{ item.label }}</span>
                   <ChevronRight
                     v-if="item.expanded !== undefined"
-                    class="composer-menu-indicator max-[960px]:size-[18px] transition-transform duration-150 ease-[var(--ease-standard)]"
+                    class="composer-menu-indicator mobile:size-[18px] transition-transform duration-150 ease-[var(--ease-standard)]"
                     :class="{ 'rotate-90': item.expanded }"
                     :size="16"
                     :stroke-width="1.75"
                   />
                   <Check
                     v-else-if="item.selected"
-                    class="composer-menu-icon max-[960px]:size-[19px]"
+                    class="composer-menu-icon mobile:size-[19px]"
                     :size="17"
                     aria-hidden="true"
                   />
@@ -602,10 +609,8 @@ defineExpose({ openPicker, escape, previewPage });
   min-height: 1.75rem;
   color: var(--text-secondary);
 }
-@media (width < 960px) {
-  .picker[data-field='model'] {
-    min-height: 2.25rem;
-  }
+.picker.mobile[data-field='model'] {
+  min-height: 2.25rem;
 }
 .options button:enabled {
   cursor: pointer;

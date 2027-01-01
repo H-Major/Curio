@@ -1,3 +1,4 @@
+import { mobileViewport } from './mobileViewport';
 /// <reference types="vitest/jsdom" />
 import { readFileSync } from 'node:fs';
 import { createPinia, disposePinia, setActivePinia } from 'pinia';
@@ -639,7 +640,7 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
   const { default: AppShell } = await import('@/components/layout/AppShell.vue');
   const { default: TreeSelector } = await import('@/components/layout/TreeSelector.vue');
   const { Gateway } = await import('@/remote/protocol');
-  vi.stubGlobal('innerWidth', 959);
+  mobileViewport(959);
   const hosts = ['A', 'B'].map((machine_id) => ({
     machine_id,
     name: 'Host ' + machine_id,

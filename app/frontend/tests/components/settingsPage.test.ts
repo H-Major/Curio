@@ -1,3 +1,4 @@
+import { mobileViewport } from '../mobileViewport';
 import { useAuthStore } from '@/stores/auth';
 import { rejection } from '@/api/auth';
 import { clearToasts, useToasts } from '@/lib/toast';
@@ -218,7 +219,7 @@ it('SET-09 导航名称前显示品牌图标，动态项使用通用图标', asy
 });
 
 it('手机菜单单指轻触无需合成 click，滑动不打开侧栏', async () => {
-  vi.stubGlobal('innerWidth', 402);
+  mobileViewport(402);
   const { app } = await mountWorkspace();
   const trigger = app.get('[data-sidebar-trigger]');
   const point = { identifier: 1, clientX: 26, clientY: 88 };
@@ -234,7 +235,7 @@ it('手机菜单单指轻触无需合成 click，滑动不打开侧栏', async (
 });
 
 it('SET-06 手机左侧栏底部直接打开设置菜单，返回后抽屉保持关闭', async () => {
-  vi.stubGlobal('innerWidth', 390);
+  mobileViewport(390);
   const { app } = await mountWorkspace();
   const trigger = app.get('[data-sidebar-trigger]');
   await trigger.trigger('click');
@@ -252,7 +253,7 @@ it('SET-06 手机左侧栏底部直接打开设置菜单，返回后抽屉保持
 });
 
 it('SET-06 手机公网访问隐藏没有可用选项的输入与语音页', () => {
-  vi.stubGlobal('innerWidth', 390);
+  mobileViewport(390);
   const auth = useAuthStore();
   auth.view = { ...auth.view!, entry: 'public' };
   const modal = mount(SettingsModal, { attachTo: document.body, props: { open: true } });
@@ -261,7 +262,7 @@ it('SET-06 手机公网访问隐藏没有可用选项的输入与语音页', () 
 });
 
 it('SET-06 手机先显示菜单，点选进入详情，右滑或按返回回到原分类', async () => {
-  vi.stubGlobal('innerWidth', 390);
+  mobileViewport(390);
   const modal = mount(SettingsModal, { attachTo: document.body, props: { open: true } });
   const settings = body().get(page);
   const nav = settings.get('aside');
@@ -318,7 +319,7 @@ it('SET-06 手机先显示菜单，点选进入详情，右滑或按返回回到
 });
 
 it('SET-06 手机菜单可从分类行右滑，短拖回弹，整页滑出后才关闭设置', async () => {
-  vi.stubGlobal('innerWidth', 390);
+  mobileViewport(390);
   const modal = mount(SettingsModal, { attachTo: document.body, props: { open: true } });
   const settings = body().get<HTMLElement>(page).element;
   const row = button('输入与语音').element;
@@ -348,7 +349,7 @@ it('SET-06 手机菜单可从分类行右滑，短拖回弹，整页滑出后才
 });
 
 it('SET-03、06 手机快捷入口仍直达，跨断点保留详情并取消未完成的右滑', async () => {
-  vi.stubGlobal('innerWidth', 959);
+  mobileViewport(959);
   const modal = mount(SettingsModal, {
     global: { stubs: { AccountHarnessPanel: true } },
     attachTo: document.body,

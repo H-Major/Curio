@@ -111,7 +111,7 @@ const projects = useProjectStore(),
   runs = useRunStore(),
   usage = useUsageStore();
 const appShellRef = ref<InstanceType<typeof AppShell> | null>(null);
-const { isMobile, viewportWidth } = provideSidebarLayout();
+const { isMobile, viewportWidth, overlayRight } = provideSidebarLayout();
 const mobileDrawerOpen = ref(false);
 const drafts = provideSourceDrafts(() => projects.projects);
 defineExpose({hasEdits:()=>drafts.size>0});
@@ -812,7 +812,7 @@ function selectNode(id: string) {
         </Button>
         <div
           class="relative min-h-0 flex-1"
-          :inert="(isMobile && rightSidebar.open.value) || !!editingProject"
+          :inert="((isMobile || overlayRight) && rightSidebar.open.value) || !!editingProject"
           @touchstart.capture.passive="rightSwipe?.start($event)"
           @compositionstart.capture="rightSwipe?.composition($event)"
           @compositionend.capture="rightSwipe?.composition($event)"
@@ -989,7 +989,7 @@ function selectNode(id: string) {
     <Teleport to="body">
       <div
         aria-live="polite"
-        class="pointer-events-none fixed bottom-[26dvh] left-1/2 z-[100] flex max-h-[60dvh] w-max max-w-[94vw] -translate-x-1/2 flex-col gap-2 overflow-auto min-[960px]:top-4 min-[960px]:bottom-auto"
+        class="pointer-events-none fixed bottom-[26dvh] left-1/2 z-[100] flex max-h-[60dvh] w-max max-w-[94vw] -translate-x-1/2 flex-col gap-2 overflow-auto desktop:top-4 desktop:bottom-auto"
       >
         <div
           v-for="op in projects.operations"
@@ -999,7 +999,7 @@ function selectNode(id: string) {
           <span>{{ undoLabels[op.kind] }}</span>
           <button
             type="button"
-            class="min-h-11 min-w-11 shrink-0 rounded px-2 font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)] focus-visible:outline-offset-[-2px] min-[960px]:min-h-8"
+            class="min-h-11 min-w-11 shrink-0 rounded px-2 font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)] focus-visible:outline-offset-[-2px] desktop:min-h-8"
             :aria-label="'撤销' + undoLabels[op.kind] + (op.target_title ? `「${op.target_title}」` : '')"
             :disabled="projects.undoing.has(op.id) || (busy && impact?.project_id === op.target_id)"
             @click="projects.undo(op.id)"

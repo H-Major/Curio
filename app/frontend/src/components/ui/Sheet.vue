@@ -194,11 +194,11 @@ watch(
           <button
             v-if="!preventClose"
             type="button"
-            class="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] max-[960px]:size-9"
+            class="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] mobile:size-9"
             :aria-label="closeLabel"
             @click="requestClose"
           >
-            <X :size="16" class="max-[960px]:size-5" :stroke-width="1.75" />
+            <X :size="16" class="mobile:size-5" :stroke-width="1.75" />
           </button>
         </div>
 

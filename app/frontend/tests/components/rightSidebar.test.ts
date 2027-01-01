@@ -1,3 +1,4 @@
+import { mobileViewport } from '../mobileViewport';
 import { DOMWrapper, flushPromises } from '@vue/test-utils';
 import { effectScope, nextTick, ref } from 'vue';
 import { expect, it, vi } from 'vitest';
@@ -39,7 +40,7 @@ function installInertReflection() {
 it('MOB-05 follows a leftward drag from mobile chat and only opens after a committed swipe', async ({
   onTestFinished,
 }) => {
-  vi.stubGlobal('innerWidth', 390);
+  mobileViewport(390);
   onTestFinished(installInertReflection());
   onTestFinished(() => {
     vi.unstubAllGlobals();
@@ -99,7 +100,7 @@ it('MOB-05 follows a leftward drag from mobile chat and only opens after a commi
 it('uses the same left swipe on new chat and withdraws it when the layout changes', async ({
   onTestFinished,
 }) => {
-  vi.stubGlobal('innerWidth', 390);
+  mobileViewport(390);
   onTestFinished(installInertReflection());
   onTestFinished(() => {
     vi.unstubAllGlobals();
@@ -128,7 +129,7 @@ it('uses the same left swipe on new chat and withdraws it when the layout change
 it('MOB-06 only shows the mobile toggle in directory sessions and keeps the materials shortcut', async ({
   onTestFinished,
 }) => {
-  vi.stubGlobal('innerWidth', 390);
+  mobileViewport(390);
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
@@ -181,7 +182,7 @@ it('MOB-06 only shows the mobile toggle in directory sessions and keeps the mate
 it('MOB-06 hides the toggle on a bound project home and while opening a session', async ({
   onTestFinished,
 }) => {
-  vi.stubGlobal('innerWidth', 959);
+  mobileViewport(959);
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
@@ -477,7 +478,7 @@ it('expands the desktop right sidebar across the middle pane without changing th
   // 窄屏全屏抽屉与独立项目工具抽屉不显示该按钮，切到窄屏再切回桌面后恢复上次分栏。
   await app.get(fullExpand).trigger('click');
   await flushPromises();
-  vi.stubGlobal('innerWidth', 390);
+  mobileViewport(390);
   window.dispatchEvent(new Event('resize'));
   await flushPromises();
   expect(body.find(fullExpand).exists()).toBe(false);

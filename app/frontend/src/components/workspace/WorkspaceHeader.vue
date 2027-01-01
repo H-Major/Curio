@@ -3,6 +3,7 @@ import { useDisplayText } from '@/lib/displayText';
 
 import RightSidebarToggle from '@/components/workspace/RightSidebarToggle.vue';
 import { computed } from 'vue';
+import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import { useRightSidebar } from '@/composables/useRightSidebar';
 import { Columns2, Maximize, Minimize, Square } from 'lucide-vue-next';
 import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
@@ -24,6 +25,7 @@ const props = withDefaults(
     isMobile: boolean;
     isSidebarCollapsed: boolean;
     viewMode?: WorkspaceViewMode;
+    dualUnavailable?: boolean;
     parentAnchor?: AnchorInput;
     childrenMap?: Record<string, BranchNodeSummary[]>;
     canOpenPanorama?: boolean;
@@ -46,9 +48,10 @@ const emit = defineEmits<{
 }>();
 
 const sidebar = useRightSidebar();
-const fullWidth = sidebar?.coversConversation;
+const { overlayRight } = useSidebarLayout();
+const fullWidth = computed(() => !overlayRight.value && sidebar?.coversConversation.value);
 const expandLabel = computed(() =>
-  fullWidth?.value ? '还原右侧栏并展开对话' : '展开右侧栏并收起对话',
+  fullWidth.value ? '还原右侧栏并展开对话' : '展开右侧栏并收起对话',
 );
 
 const showPanorama = computed(() => {
@@ -58,6 +61,11 @@ const showPanorama = computed(() => {
 });
 
 const viewModeToggleLabel = computed(() => {
+  if (props.dualUnavailable) {
+    return props.viewMode === 'dual'
+      ? '当前空间仅够单栏，拉宽后恢复双栏。点击保持单栏'
+      : '当前空间仅够单栏，点击后将在拉宽时使用双栏';
+  }
   if (props.viewMode === 'dual') {
     return '当前：双栏对照，点击切回单栏视图';
   }
@@ -156,7 +164,7 @@ function toggleViewMode() {
     <div :class="{ 'absolute right-4 z-10': !isMobile }" class="flex shrink-0 gap-1 empty:hidden">
       <slot name="right-toggle">
         <Button
-          v-if="!isMobile && sidebar?.open.value"
+          v-if="!isMobile && !overlayRight && sidebar?.open.value"
           variant="ghost"
           size="iconSm"
           data-testid="right-sidebar-expand-toggle"
@@ -186,5 +194,16 @@ function toggleViewMode() {
 
 header :deep(button:not(.view-mode-toggle):focus-visible) {
   outline-color: var(--text-secondary);
+}
+
+@container (width < 32rem) {
+  .workspace-navigation.desktop {
+    gap: 0.125rem;
+    padding-inline: 0.375rem max(0.375rem, 100% - 100cqw + var(--right-toggle-space));
+  }
+  .workspace-navigation.desktop :deep(> button) {
+    width: 1.875rem;
+    flex-shrink: 0;
+  }
 }
 </style>

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, shallowRef, type Component } from 'vue';
+import { isMobileDevice } from '@/lib/workspaceLayout';
 import IntroContent from '@/components/intro/shared/IntroContent.vue';
 
 defineProps<{ portal?: boolean }>();
 
-const viewport = window.matchMedia?.('(width < 640px)');
+const viewport = isMobileDevice() ? window.matchMedia?.('(width < 640px)') : undefined;
 const initialMobile = viewport?.matches ?? false;
 const layout = shallowRef<Component>();
 const failed = ref(false);

@@ -1,3 +1,4 @@
+import { mobileViewport } from '../mobileViewport';
 import { DOMWrapper, flushPromises } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { expect, it, vi } from 'vitest';
@@ -309,7 +310,7 @@ it('IN-02 桌面和窄屏加号菜单均显示回答篇幅、文件与用量', a
   expect(menu.find('[data-testid="composer-attach-button"]').exists()).toBe(true);
 
   try {
-    vi.stubGlobal('innerWidth', 959);
+    mobileViewport(959);
     window.dispatchEvent(new Event('resize'));
     await nextTick();
     expect(menu.find('[data-field]').exists()).toBe(false);

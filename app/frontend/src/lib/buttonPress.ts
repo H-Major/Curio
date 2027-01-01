@@ -1,6 +1,7 @@
+import { mobileLayout } from './workspaceLayout';
+
 // Capture also covers teleported menus and controls that stop propagation.
 export function installButtonPress() {
-  const narrow = window.matchMedia('(width < 960px)');
   let active: HTMLElement | null = null;
   let pointerId: number;
 
@@ -12,7 +13,7 @@ export function installButtonPress() {
   }
 
   function press(event: PointerEvent) {
-    if (!narrow.matches || !event.isPrimary || event.button !== 0) return;
+    if (!mobileLayout(window.innerWidth) || !event.isPrimary || event.button !== 0) return;
     release();
     if (!(event.target instanceof Element)) return;
     const button = event.target.closest<HTMLElement>('button, [role="button"], [role="menuitem"]');
@@ -30,5 +31,5 @@ export function installButtonPress() {
   document.addEventListener('pointerup', release, true);
   document.addEventListener('pointercancel', release, true);
   window.addEventListener('blur', reset);
-  narrow.addEventListener('change', reset);
+  window.addEventListener('resize', reset);
 }

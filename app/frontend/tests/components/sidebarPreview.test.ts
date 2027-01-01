@@ -1,3 +1,4 @@
+import { mobileViewport } from '../mobileViewport';
 import { touch } from '../touch';
 import { useDevicePreferences } from '@/lib/devicePreferences';
 import { enableAutoUnmount, mount } from '@vue/test-utils';
@@ -94,7 +95,7 @@ function render() {
 const drawer = () => document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
 
 it('MOB-01 不可取消的横移可从新聊天留白右滑打开、从侧栏会话按钮左滑收起', async () => {
-  vi.stubGlobal('innerWidth', 390);
+  mobileViewport(390);
   const { view } = render();
   const blank = view.get('[data-testid="first-question-layout"]').element;
   const input = view.get('textarea').element;
@@ -123,7 +124,7 @@ it('MOB-01 不可取消的横移可从新聊天留白右滑打开、从侧栏会
 });
 
 it('MOB-09 分屏调宽时中断旧拖动，按新宽度判定慢拖距离', async () => {
-  vi.stubGlobal('innerWidth', 390);
+  mobileViewport(390);
   const { view } = render();
   const main = view.get('main').element;
   touch(main, 'touchstart', 100);
@@ -177,7 +178,7 @@ it('宽屏从正文右半边甩出临时抽屉，关闭不改固定偏好，固�
 });
 
 it('窄屏拖回或取消不提交，切换布局清理抽屉，迟到的松手不重开', async () => {
-  vi.stubGlobal('innerWidth', 390);
+  mobileViewport(390);
   const { view } = render();
   const main = view.get('main').element;
   const input = view.get<HTMLTextAreaElement>('textarea').element;
@@ -405,7 +406,7 @@ it('弹窗、失焦和跨过 960 px 断点都清除临时状态，窄屏保留�
   await nextTick();
   expect(view.find(panel).exists()).toBe(false);
   await hover();
-  vi.stubGlobal('innerWidth', 959);
+  mobileViewport(959);
   window.dispatchEvent(new Event('resize'));
   await nextTick();
   await hover();
@@ -418,4 +419,26 @@ it('弹窗、失焦和跨过 960 px 断点都清除临时状态，窄屏保留�
   expect(view.find(panel).exists()).toBe(false);
   await hover();
   expect(phase('open')).toBeTruthy();
+});
+
+it('电脑窄窗保留桌面导航，临时展开、收起和拉宽都不覆盖固定偏好', async () => {
+  useDevicePreferences().write(preference, 'false');
+  const { view } = render();
+  const resize = async (width: number) => {
+    vi.stubGlobal('innerWidth', width);
+    window.dispatchEvent(new Event('resize'));
+    await wait(200);
+  };
+  await resize(390);
+  expect(view.find(panel).exists()).toBe(false);
+  expect(view.find('[data-testid="view-mode-toggle"]').exists()).toBe(true);
+  await view.get(trigger).trigger('click');
+  expect(view.get(panel).attributes('data-phase')).toBe('fixed');
+  expect(drawer()).toBeNull();
+  await view.get(collapse).trigger('click');
+  await wait(200);
+  expect(view.find(panel).exists()).toBe(false);
+  await resize(960);
+  expect(view.get(panel).attributes('data-phase')).toBe('fixed');
+  expect(useDevicePreferences().read(preference)).toBe('false');
 });

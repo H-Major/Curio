@@ -139,6 +139,9 @@ class Instance:
         self.base = ""
 
     async def page(self, width=1280, height=900, **options):
+        if width < 600:
+            # Playwright 的触摸模拟默认保留桌面 UA。
+            options.setdefault("user_agent", "Mozilla/5.0 (Linux; Android 14) Mobile")
         context = await self.browser.new_context(
             viewport={"width": width, "height": height},
             is_mobile=width < 600,

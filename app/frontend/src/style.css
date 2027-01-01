@@ -1,6 +1,9 @@
 @import 'tailwindcss' source('./');
 @import './brand.css';
 
+@custom-variant mobile (&:where([data-mobile-layout] *));
+@custom-variant desktop (&:not(:where([data-mobile-layout] *)));
+
 /* ==========================================================================
    Curio Design Tokens (UI 设计规范 V1.0)
    Neutral Light & Dark Themes
@@ -611,10 +614,8 @@
   }
 
   /* 根元素覆盖挂到 body 的抽屉和浮层，保留双指缩放及组件各自的滑动方向。 */
-  @media (width < 960px) {
-    html {
-      touch-action: manipulation;
-    }
+  html[data-mobile-layout] {
+    touch-action: manipulation;
   }
 
   /* 原生窗口标题栏下沿与 WebView 内容的分界。 */
@@ -655,7 +656,7 @@
 }
 
 /* 横屏平板也可能使用宽屏布局。只锁工作区所在的页面，介绍页也复用了首问布局。 */
-@media (width < 960px), (any-pointer: coarse) {
+@media (any-pointer: coarse) {
   html:has(.workspace-shell, [data-workspace-host]),
   body:has(.workspace-shell, [data-workspace-host]),
   .workspace-shell .first-question-layout {
@@ -683,7 +684,7 @@
   padding-bottom: 1rem;
 }
 
-@media (width < 960px) {
+:where([data-mobile-layout]) {
   .composer-spacing {
     padding-bottom: var(--workspace-bottom-clearance);
   }
@@ -710,7 +711,7 @@
   @apply text-sm;
 }
 
-@media (width < 960px) {
+:where([data-mobile-layout]) {
   .workspace-navigation span.sidebar-heading,
   .workspace-navigation .sidebar-heading > :is(button, span) {
     font-size: 15px;
@@ -1447,7 +1448,7 @@ button.curio-selection-action:active {
   transform-origin: var(--reka-popover-content-transform-origin, right bottom);
 }
 
-@media (width < 960px) {
+:where([data-mobile-layout]) {
   .composer-options-popover {
     /* Scale across phone widths, with caps for larger narrow layouts. */
     --text-sm: clamp(0.9375rem, calc(0.6875rem + 1.25vw), 1.0625rem);
@@ -1705,9 +1706,9 @@ a[data-invalid-citation='true'] {
 }
 
 /* Keep the hit area fixed and compose with existing icon rotations. */
-@media (width < 960px) and (prefers-reduced-motion: no-preference) {
+@media (prefers-reduced-motion: no-preference) {
   @layer base {
-    :where(button, [role='button'], [role='menuitem']) :is(svg, [data-model-icon]) {
+    :where([data-mobile-layout]) :where(button, [role='button'], [role='menuitem']) :is(svg, [data-model-icon]) {
       transition: scale 150ms ease-out;
     }
   }

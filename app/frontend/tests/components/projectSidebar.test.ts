@@ -1,3 +1,4 @@
+import { mobileViewport } from '../mobileViewport';
 import { DOMWrapper, flushPromises } from '@vue/test-utils';
 import { nextTick, ref } from 'vue';
 import { startWorkspaceReads } from '@/api/transport';
@@ -196,7 +197,7 @@ it('MP-10 replaces each sidebar placeholder independently and keeps loaded rows 
 it('MOB-02 returns to the current conversation when its mobile sidebar title is tapped', async ({
   onTestFinished,
 }) => {
-  vi.stubGlobal('innerWidth', 390);
+  mobileViewport(390);
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
@@ -229,7 +230,7 @@ it('MOB-02 returns to the current conversation when its mobile sidebar title is 
 });
 
 it('MOB-06 keeps the mobile header action in the current group', async ({ onTestFinished }) => {
-  vi.stubGlobal('innerWidth', 390);
+  mobileViewport(390);
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });

@@ -7,6 +7,7 @@ import router from '@/router';
 import { guardIdentity } from '@/router/identity';
 import { localHttpOnly } from '@/lib/publicDomains';
 import { APP_VERSION } from '@/lib/appVersion';
+import { installLayoutStyles } from '@/lib/workspaceLayout';
 import { installButtonPress } from '@/lib/buttonPress';
 import { installKeyboardViewport } from '@/lib/keyboardViewport';
 
@@ -86,6 +87,7 @@ function mountWorkspace(view?: Authenticated) {
   createApp(App).use(session).use(router).mount('#root');
 }
 
+installLayoutStyles(document.documentElement);
 installButtonPress();
 installKeyboardViewport();
 

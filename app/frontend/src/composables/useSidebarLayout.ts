@@ -5,16 +5,18 @@ import {
   sidebarWidthKey,
   useDevicePreferences,
 } from '@/lib/devicePreferences';
+import { compactWidth, mobileLayout } from '@/lib/workspaceLayout';
 import { clamp } from '@/lib/utils';
 
 export const sidebarMin = 240;
 export const sidebarMax = 420;
+export const paneMin = 320;
 
 const key: InjectionKey<ReturnType<typeof createLayout>> = Symbol('sidebarLayout');
 
 export function useWorkspaceViewport() {
-  const viewportWidth = ref(typeof window === 'undefined' ? 960 : window.innerWidth);
-  const isMobile = computed(() => viewportWidth.value < 960);
+  const viewportWidth = ref(typeof window === 'undefined' ? compactWidth : window.innerWidth);
+  const isMobile = computed(() => mobileLayout(viewportWidth.value));
   const refresh = () => {
     viewportWidth.value = window.innerWidth;
   };
@@ -29,15 +31,18 @@ function createLayout() {
     const stored = device.preference(key);
     return stored?.trim() && Number.isFinite(Number(stored)) ? Number(stored) : undefined;
   }
-  const isCollapsed = ref(device.preference(sidebarCollapsedKey) === 'true');
+  const preferredCollapsed = ref(device.preference(sidebarCollapsedKey) === 'true');
   const sidebarWidth = ref(clamp(storedWidth(sidebarWidthKey) ?? 260, sidebarMin, sidebarMax));
   const preferredRight = ref(storedWidth(rightSidebarWidthKey));
   const { viewportWidth, isMobile } = useWorkspaceViewport();
+  const compactDesktop = computed(() => !isMobile.value && viewportWidth.value < compactWidth);
+  const isCollapsed = computed(() => compactDesktop.value || preferredCollapsed.value);
   // 只按常驻左栏的占位计算，不让临时预览或窗口变窄覆盖用户调过的宽度。
   const available = computed(
     () => viewportWidth.value - (isCollapsed.value ? 0 : sidebarWidth.value),
   );
-  const rightMax = computed(() => Math.max(sidebarMin, available.value - 320));
+  const overlayRight = computed(() => !isMobile.value && available.value < sidebarMin + paneMin);
+  const rightMax = computed(() => Math.max(sidebarMin, available.value - paneMin));
   function rightWidth(development: boolean) {
     const initial = development ? clamp(Math.round(available.value * 0.4), 296, 680) : 296;
     return clamp(preferredRight.value ?? initial, sidebarMin, rightMax.value);
@@ -60,6 +65,9 @@ function createLayout() {
   return {
     sidebarWidth,
     isCollapsed,
+    preferredCollapsed,
+    compactDesktop,
+    overlayRight,
     isMobile,
     viewportWidth,
     drawerSize,
@@ -74,6 +82,11 @@ export function provideSidebarLayout() {
   const layout = createLayout();
   provide(key, layout);
   return layout;
+}
+
+// 介绍页也复用设备标题，只需布局信息，不读取账号偏好。
+export function useLayoutViewport() {
+  return inject(key, null) ?? useWorkspaceViewport();
 }
 
 export function useSidebarLayout() {

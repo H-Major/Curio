@@ -86,6 +86,7 @@ async def phone(pw, ui):
             "--host-resolver-rules=MAP localhost 127.0.0.1, MAP * ~NOTFOUND",
         ],
         viewport={"width": 360, "height": 740},
+        user_agent=pw.devices["Pixel 7"]["user_agent"],
         is_mobile=True,
         has_touch=True,
         locale="zh-CN",

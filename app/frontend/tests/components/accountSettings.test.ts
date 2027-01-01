@@ -1,3 +1,4 @@
+import { mobileViewport } from '../mobileViewport';
 /// <reference types="vitest/jsdom" />
 // @vitest-environment-options {"url":"https://localhost:8000/"}
 import { webcrypto } from 'node:crypto';
@@ -267,7 +268,7 @@ it('本机设置按常用顺序展示分类并可查看操作记录', async () =
 });
 
 it('手机独立体验入口读取授权，取消不写，修订冲突后不重发', async () => {
-  vi.stubGlobal('innerWidth', 390);
+  mobileViewport(390);
   const { admin, auth, advance, send } = await fixture();
   if (auth.view?.state === 'authenticated')
     auth.view.session.reauth_until = new Date(0).toISOString();

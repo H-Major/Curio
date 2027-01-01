@@ -15,12 +15,13 @@ const props = defineProps<{
 }>();
 
 const sidebar = useRightSidebar();
-const { isMobile, rightWidth } = useSidebarLayout();
+const { isMobile, overlayRight, rightWidth } = useSidebarLayout();
+const floating = computed(() => isMobile.value || overlayRight.value);
 
 const row = ref<HTMLElement>();
 const middleOuter = ref<HTMLElement>();
 
-const initiallyExpanded = sidebar?.coversConversation.value ?? false;
+const initiallyExpanded = !floating.value && !!sidebar?.coversConversation.value;
 const frozenWidth = ref<number | null>(null);
 const midHidden = ref(initiallyExpanded);
 const midInert = ref(initiallyExpanded);
@@ -74,9 +75,9 @@ function runWidthAnimation(
 
 if (sidebar) {
   watch(
-    [() => sidebar.expanded.value, () => sidebar.open.value, isMobile],
-    ([expanded, open, mobile], [wasExpanded, wasOpen, wasMobile]) => {
-      if (mobile) {
+    [() => sidebar.expanded.value, () => sidebar.open.value, floating],
+    ([expanded, open, overlay], [wasExpanded, wasOpen, wasOverlay]) => {
+      if (overlay) {
         cancelAnim();
         frozenWidth.value = null;
         midHidden.value = false;
@@ -84,7 +85,7 @@ if (sidebar) {
         return;
       }
 
-      if (wasMobile && !mobile) {
+      if (wasOverlay) {
         cancelAnim();
         const full = open && expanded;
         frozenWidth.value = null;

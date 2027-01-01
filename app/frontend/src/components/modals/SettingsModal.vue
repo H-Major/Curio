@@ -432,6 +432,7 @@ async function handleConfirmRestore() {
     :menu="mobileMenu"
     :already-visible="alreadyVisible"
     @menu="returnToMenu"
+    @dismiss-menu="mobileMenu = undefined"
     @back="emit('update:open', false)"
     @reveal="revealNav()"
   >

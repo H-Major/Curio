@@ -132,8 +132,8 @@ defineExpose({ focus });
               class="col-span-full flex flex-wrap items-center gap-2"
               :class="
                 pending && !comparing
-                  ? 'min-[960px]:absolute min-[960px]:inset-x-0 min-[960px]:top-full'
-                  : 'min-[960px]:order-last'
+                  ? 'desktop:absolute desktop:inset-x-0 desktop:top-full'
+                  : 'desktop:order-last'
               "
             >
               <span v-if="item.error" role="alert" class="text-[var(--status-warning)]">{{

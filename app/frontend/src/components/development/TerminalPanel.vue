@@ -288,7 +288,7 @@ onBeforeUnmount(() => {
     </div>
     <div
       v-if="selected?.exit_code === null"
-      class="flex gap-1 overflow-auto text-xs min-[960px]:hidden [@media(any-pointer:coarse)]:flex"
+      class="flex gap-1 overflow-auto text-xs desktop:hidden [@media(any-pointer:coarse)]:flex"
     >
       <Button
         v-for="[label, data] of [

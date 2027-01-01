@@ -1,3 +1,4 @@
+import { mobileViewport } from '../mobileViewport';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { h, KeepAlive, ref } from 'vue';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -172,7 +173,7 @@ it('DEV-12 preserves edits with soft wrapping on mobile and desktop while checki
   await flushPromises();
   const input = view.get('textarea');
   expect(input.element.wrap).toBe('soft');
-  vi.stubGlobal('innerWidth', 390);
+  mobileViewport(390);
   window.dispatchEvent(new Event('resize'));
   await flushPromises();
   expect(input.element.wrap).toBe('soft');

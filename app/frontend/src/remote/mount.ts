@@ -8,6 +8,7 @@ import { useProjectStore } from '@/stores/project';
 import { useAuthStore } from '@/stores/auth';
 import { startWorkspaceReads, getWsClient } from '@/api/transport';
 import { hasLocalWork } from '@/composables/useLauncherUpdates';
+import { installLayoutStyles } from '@/lib/workspaceLayout';
 import Workspace from '@/Workspace.vue';
 
 export interface MountOptions {
@@ -54,6 +55,7 @@ export async function mount(
   if (options.voiceDevice) app.provide(voiceDeviceKey, options.voiceDevice);
   app.provide(controlsKey, controls).provide(layerKey, overlay).use(pinia);
   const auth = useAuthStore(pinia);
+  const stopStyles = root instanceof ShadowRoot ? installLayoutStyles(content, overlay) : undefined;
   let mounted = false;
   const dispose = () => {
     if (retiring) return;
@@ -63,6 +65,7 @@ export async function mount(
     auth.client.clear();
     disposePinia(pinia);
     history.destroy();
+    stopStyles?.();
     content.remove();
     overlay.remove();
   };

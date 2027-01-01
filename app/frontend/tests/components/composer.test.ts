@@ -1,3 +1,4 @@
+import { mobileViewport } from '../mobileViewport';
 import { workspacePinia } from '../workspaceAccount';
 import { deferred } from '../workspaceFixture';
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
@@ -385,7 +386,7 @@ it('恢复前台时首击即可打开 Harness，身份复核后原菜单可操�
 });
 
 it('手机选完模型后触碰输入框立即收起提问选项，保留焦点和草稿', async () => {
-  vi.stubGlobal('innerWidth', 390);
+  mobileViewport(390);
   try {
     const view = open();
     const input = view.get('textarea');
@@ -829,8 +830,24 @@ it('AC-48 引导消息显示在当时已生成的回复内容之后，后续回�
   expect(proses[1].textContent?.trim().length).toBeGreaterThan(0);
 });
 
-it.each(['enter', 'ctrl_enter'] as const)('手机回车可换行，仅发送按钮提交（%s）', async (shortcut) => {
+it('电脑缩到手机宽度后原草稿仍可用发送快捷键提交', async ({ onTestFinished }) => {
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  const submit = vi.spyOn(mock.api, 'submitQuestion');
+  const view = open();
+  const input = view.get('textarea');
+  await input.setValue('保留草稿');
   vi.stubGlobal('innerWidth', 390);
+  window.dispatchEvent(new Event('resize'));
+  await flushPromises();
+  expect(view.get('textarea').element).toBe(input.element);
+  await input.trigger('keydown', { key: 'Enter' });
+  await flushPromises();
+  expect(submit).toHaveBeenCalledOnce();
+  expect(submit.mock.calls[0][1].question).toBe('保留草稿');
+});
+
+it.each(['enter', 'ctrl_enter'] as const)('手机回车可换行，仅发送按钮提交（%s）', async (shortcut) => {
+  mobileViewport(390);
   try {
     useSettingsStore().setSendShortcut(shortcut);
     const submit = vi.spyOn(mock.api, 'submitQuestion');
@@ -862,7 +879,7 @@ it.each(['enter', 'ctrl_enter'] as const)('手机回车可换行，仅发送按�
 });
 
 it('AC-56 手机点开、选择和关闭引用会话不唤起输入，主动搜索和 @ 仍可用', async () => {
-  vi.stubGlobal('innerWidth', 390);
+  mobileViewport(390);
   try {
     const view = open();
     const input = view.get('textarea').element;

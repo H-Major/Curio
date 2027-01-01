@@ -3,7 +3,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, ref, useId } from 'vue
 import { Files, FolderTree, GitBranch, LayoutGrid, Terminal } from 'lucide-vue-next';
 import Sheet from '@/components/ui/Sheet.vue';
 import SidebarResizer from '@/components/layout/SidebarResizer.vue';
-import { useSidebarLayout } from '@/composables/useSidebarLayout';
+import { sidebarMax, useSidebarLayout } from '@/composables/useSidebarLayout';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { useRightSidebar } from '@/composables/useRightSidebar';
 import { bindingKey, useSourceDrafts } from '@/composables/useSourceDrafts';
@@ -82,12 +82,14 @@ function choose(kind: RightTab) {
   tabs.open(kind, true);
   strip.value?.focusCurrent();
 }
-const inline = computed(() => !props.standalone && !props.mobile);
+const { viewportWidth, overlayRight, rightWidth, rightMax, resizeRight } = useSidebarLayout();
+const inline = computed(() => !props.standalone && !props.mobile && !overlayRight.value);
 const expanded = computed(() => inline.value && sidebar.expanded.value);
-const { viewportWidth, rightWidth, rightMax, resizeRight } = useSidebarLayout();
 const width = computed(() => {
   if (props.mobile) return viewportWidth.value;
-  return props.standalone ? 640 : rightWidth(!!project.value);
+  if (props.standalone) return 640;
+  if (overlayRight.value) return Math.max(0, Math.min(sidebarMax, viewportWidth.value - 24));
+  return rightWidth(!!project.value);
 });
 const sheetWidth = computed(() => (expanded.value ? '100%' : width.value + 'px'));
 const id = useId();

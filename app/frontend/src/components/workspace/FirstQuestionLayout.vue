@@ -31,7 +31,7 @@ function onPress(event: PointerEvent) {
     :data-sidebar-swipe="centered ? '' : undefined"
     :class="
       centered
-        ? 'first-question-layout flex h-full min-h-0 flex-1 flex-col-reverse overflow-y-auto min-[960px]:flex-col min-[960px]:justify-center-safe min-[960px]:pb-[12dvh]'
+        ? 'first-question-layout flex h-full min-h-0 flex-1 flex-col-reverse overflow-y-auto desktop:flex-col desktop:justify-center-safe desktop:pb-[12dvh]'
         : 'contents'
     "
     @pointerdown.self="onPress"
@@ -39,7 +39,7 @@ function onPress(event: PointerEvent) {
   >
     <div
       v-if="centered"
-      class="pointer-events-none my-auto shrink-0 max-[960px]:order-last min-[960px]:mt-0 min-[960px]:mb-8"
+      class="pointer-events-none my-auto shrink-0 mobile:order-last desktop:mt-0 desktop:mb-8"
       :class="compact ? 'px-3.5' : 'px-4 sm:px-6'"
     >
       <div class="mx-auto w-full max-w-[var(--reading-max-width)]">

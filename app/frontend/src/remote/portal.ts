@@ -1,9 +1,11 @@
 import { createApp, defineAsyncComponent } from 'vue';
 import { createPinia } from 'pinia';
+import { installLayoutStyles } from '@/lib/workspaceLayout';
 import { installButtonPress } from '@/lib/buttonPress';
 import { installKeyboardViewport } from '@/lib/keyboardViewport';
 import '@/style.css';
 
+installLayoutStyles(document.documentElement);
 installButtonPress();
 const connecting = location.pathname === '/connect';
 if (connecting) installKeyboardViewport();

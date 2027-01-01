@@ -1,3 +1,4 @@
+import { mobileViewport } from '../mobileViewport';
 import { workspacePinia } from '../workspaceAccount';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -42,7 +43,8 @@ describe('Curio branding', () => {
 
   it('shows only the Curio wordmark in desktop and mobile sidebar headers', () => {
     for (const width of [1280, 640]) {
-      vi.stubGlobal('innerWidth', width);
+      if (width === 640) mobileViewport(width);
+      else vi.stubGlobal('innerWidth', width);
       const wrapper = mount(AppShell, {
         props: { mobileDrawerOpen: width === 640 },
         global: { stubs: { Teleport: true } },

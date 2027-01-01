@@ -3,9 +3,9 @@ import { isDesktopWindow } from '@/lib/desktopWindow';
 import { useLayer } from '@/remote/controller';
 const machineLayer=useLayer();
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { ArrowLeft, ExternalLink } from 'lucide-vue-next';
+import { ArrowLeft, ExternalLink, PanelLeft } from 'lucide-vue-next';
 import SidebarResizer from '@/components/layout/SidebarResizer.vue';
-import { useSidebarLayout } from '@/composables/useSidebarLayout';
+import { paneMin, sidebarMax, sidebarMin, useSidebarLayout } from '@/composables/useSidebarLayout';
 import { useSidebarSwipe } from '@/composables/useSidebarSwipe';
 
 const props = defineProps<{
@@ -15,9 +15,17 @@ const props = defineProps<{
   loading?: boolean;
   alreadyVisible?: boolean;
 }>();
-const emit = defineEmits<{ back: []; menu: []; reveal: [] }>();
+const emit = defineEmits<{ back: []; menu: []; reveal: []; dismissMenu: [] }>();
 const { sidebarWidth, isMobile, viewportWidth, resize } = useSidebarLayout();
 const desktop = isDesktopWindow();
+const compactNav = computed(() => !isMobile.value && viewportWidth.value < sidebarMin + paneMin);
+const navMax = computed(() =>
+  Math.min(sidebarMax, viewportWidth.value - (compactNav.value ? 24 : paneMin)),
+);
+const navWidth = computed(() => Math.max(0, Math.min(sidebarWidth.value, navMax.value)));
+watch(compactNav, (compact) => {
+  if (!compact && !isMobile.value && props.menu) emit('dismissMenu');
+});
 const root = ref<HTMLElement>();
 const sidebar = ref<HTMLElement>();
 const menuButton = ref<HTMLButtonElement>();
@@ -104,7 +112,8 @@ function keydown(event: KeyboardEvent) {
   }
   if (event.key === 'Escape') {
     event.preventDefault();
-    if (isMobile.value && !props.menu) emit('menu');
+    if (compactNav.value && props.menu) emit('dismissMenu');
+    else if (isMobile.value && !props.menu) emit('menu');
     else emit('back');
   }
 }
@@ -133,14 +142,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
         @compositionstart.capture="composition"
         @compositionend.capture="composition"
       >
+        <div
+          v-if="compactNav && menu"
+          class="absolute inset-0 z-10"
+          @click="emit('dismissMenu')"
+        />
         <aside
+          v-show="!compactNav || menu"
           id="settings-sidebar"
           ref="sidebar"
           aria-label="设置导航"
           :inert="(isMobile && !menu) || undefined"
-          :style="{ width: isMobile ? '100%' : sidebarWidth + 'px' }"
+          :style="{ width: isMobile ? '100%' : navWidth + 'px' }"
           class="flex h-full shrink-0 flex-col bg-[var(--bg-sidebar)] p-2"
-          :class="isMobile ? 'absolute inset-0' : 'relative z-20'"
+          :class="isMobile ? 'absolute inset-0' : compactNav ? 'absolute inset-y-0 left-0 z-20 shadow-lg' : 'relative z-20'"
         >
           <button type="button" class="back-button mb-3" @click="emit('back')">
             <ArrowLeft :size="18" :stroke-width="1.75" />返回对话
@@ -156,7 +171,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
             <ExternalLink :size="17" :stroke-width="1.75" />在浏览器中打开
           </a>
           <slot name="footer" />
-          <SidebarResizer v-if="!isMobile" :width="sidebarWidth" @resize="resize" />
+          <SidebarResizer
+            v-if="!isMobile && !compactNav"
+            :width="navWidth"
+            :max="navMax"
+            @resize="resize"
+          />
         </aside>
         <div
           v-if="menu !== 'initial'"
@@ -170,12 +190,25 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
             </button>
             <button type="button" class="back-button" @click="emit('back')">返回对话</button>
           </header>
+          <header v-else-if="compactNav" class="flex shrink-0 items-center justify-between px-2">
+            <button
+              ref="menuButton"
+              class="back-button"
+              aria-controls="settings-sidebar"
+              :aria-expanded="!!menu"
+              :disabled="loading"
+              @click="emit('menu')"
+            >
+              <PanelLeft :size="17" />设置分组
+            </button>
+            <button class="back-button" @click="emit('back')">返回对话</button>
+          </header>
           <main
             ref="content"
             tabindex="-1"
             :aria-label="title ?? 'Harness 设置'"
             class="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none"
-            :class="isMobile ? 'px-4 pt-4' : 'px-6 pt-12'"
+            :class="isMobile || compactNav ? 'px-4 pt-4' : 'px-6 pt-12'"
           >
             <div class="settings-column mx-auto w-full max-w-[800px] pb-16">
               <div v-if="title" class="mb-3 flex flex-wrap items-center gap-y-1">
