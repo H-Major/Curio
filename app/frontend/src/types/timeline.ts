@@ -77,6 +77,8 @@ export type ToolBody = {
     | 'unconfirmed';
   exit_code: number | null;
   duration_ms: Nat | null;
+  start_ms?: Nat | null;
+  end_ms?: Nat | null;
   detail_revision: Nat;
   truncated: boolean;
 };

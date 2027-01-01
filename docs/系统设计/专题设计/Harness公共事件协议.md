@@ -95,6 +95,8 @@ type ToolBody = {
   state: "pending" | "in_progress" | "completed" | "failed" | "cancelled" | "interrupted" | "unconfirmed"
   exit_code: number | null
   duration_ms: Nat | null
+  start_ms?: Nat | null
+  end_ms?: Nat | null
   detail_revision: Nat
   truncated: boolean
 }
@@ -147,6 +149,7 @@ type Change =
 | 轮次 | `turn.started` 首次创建执行，可处于排队。`turn.updated` 表示阶段或进度变化，`turn.finished` 只提交一次。`turn.visibility` 只用于已完成后的合法撤销。四类均从本批 `head` 读取事实，不产生卡片 |
 | 正文 | `text.delta` 只追加非空片段。`text.replace` 覆盖指定段，可清空撤回。`text.closed` 携带最终整段且 `closed=true`。同 ID 的整包校正不得重复拼接。仅主回答根生产者的 `assistant` 文本进入正文，按位置拼接并保留协议插入的换行。`summary` 只表示可公开的过程摘要，禁止混入原始推理 |
 | 工具 | 退出码为有符号 32 位整数或 null，未知不能填 0。无开始包时用同 ID 补一次开始再结束。详情单独版本化，只有输出或 Diff 变化才推进 `detail_revision`。非零退出与外层完成冲突时按真实工具结果显示失败 |
+| 工具计时 | 快照和增量中的 `start_ms`、`end_ms` 记录首次观察到工具及其终态时的执行头 `duration_ms`，活动时结束值为 null。组耗时取最晚结束减最早开始，活动组用当前执行时钟作为终点，暂停期间停表。旧记录缺少偏移时单步沿用工具 `duration_ms`，多步省略组耗时。 |
 | 图片与任务 | 父项必须同执行且先出现。工具图片挂到来源工具，助手图片可在根级。按 `slot` 排序，保留首次占位。可用时 MIME、尺寸和字节数必填。子 Agent 的独立标识限定其所有内容，未携带 `agent_id` 的根项写 null |
 | 交互与引导 | 一次交互只接受第一次合法应答。过期或撤销后不再可操作。引导原文和附件按已有 `run_guidance` 读取，`answer_offset` 为接收时原始 Markdown 的 Unicode 码点偏移。正文修正后按段和位置重新投影，不按选文搜索 |
 | 快照更新 | 除增量文本，所有写入都带该块完整的可展示状态。上游省略、null 清除、整包替换与增量在插件层区分。更新不能修改块类型、位置、父项或生产者。显示用标签最多 256 码点，截断不更改工具输入。输出、命令全文、图片字节、用户答复和授权句柄不进事件 |
@@ -189,7 +192,7 @@ type Change =
       "body": {
         "kind": "read",
         "label": "查看预览图", "state": "completed",
-        "exit_code": null, "duration_ms": 850,
+        "exit_code": null, "duration_ms": 850, "start_ms": 5150, "end_ms": 6000,
         "detail_revision": 1, "truncated": false
       }
     },

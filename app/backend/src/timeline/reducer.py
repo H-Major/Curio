@@ -163,6 +163,12 @@ class Execution:
             rev += 1
         code = step["exit_code"]
         kind = step["kind"]
+        # Share the execution clock across collectors and freeze the first terminal event.
+        point = self.clock.fields()["duration_ms"]
+        start = old["body"]["start_ms"] if old else point
+        end = old["body"]["end_ms"] if old else None
+        if end is None and step["status"] not in ("pending", "in_progress"):
+            end = point
         item = self.put(
             "tool",
             key,
@@ -179,6 +185,8 @@ class Execution:
                 if type(code) is int and -(2**31) <= code < 2**31
                 else None,
                 "duration_ms": step["duration_ms"],
+                "start_ms": start,
+                "end_ms": end,
                 "detail_revision": rev,
                 "truncated": step["output_truncated"],
             },
@@ -342,6 +350,8 @@ class Execution:
                 state = (
                     status if status in ("cancelled", "interrupted") else "unconfirmed"
                 )
+                if kind == "tool":
+                    body = dict(body, end_ms=self.clock.fields()["duration_ms"])
                 self.put(kind, key, dict(body, state=state))
 
     def freeze(self, row=None):

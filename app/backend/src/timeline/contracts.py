@@ -122,6 +122,8 @@ class Tool(Strict):
     ]
     exit_code: Annotated[int, Field(ge=-(2**31), lt=2**31)] | None
     duration_ms: Nat | None
+    start_ms: Nat | None = None
+    end_ms: Nat | None = None
     detail_revision: Nat
     truncated: bool
 

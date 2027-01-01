@@ -49,6 +49,7 @@ import AnswerActions from './AnswerActions.vue';
 import AnswerBranchMenu from './AnswerBranchMenu.vue';
 
 import { useTimelineStore } from '@/stores/timeline';
+import { useTimelineElapsed } from '@/composables/useTimelineElapsed';
 import { blocks } from '@/engine/timeline';
 import { formatDuration } from '@/engine/runDetails';
 import ChangedFiles from '@/components/development/ChangedFiles.vue';
@@ -176,13 +177,6 @@ const inlineGuidanceKey = computed(() =>
 const stepCount = computed(
   () => timeline.value?.items.filter((i) => i.kind === 'tool').length ?? 0,
 );
-const timer = ref(0);
-const elapsed = computed(() =>
-  formatDuration(
-    (timeline.value?.head.duration_ms ?? 0) + (isStreamingRun.value ? timer.value : 0),
-  ),
-);
-
 let flashClearTimer: ReturnType<typeof setTimeout> | null = null;
 let questionFlashTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -234,17 +228,7 @@ const savedChangedFiles = computed(() =>
     ? props.version?.changed_files
     : undefined,
 );
-watch(
-  [() => timeline.value?.head, isStreamingRun],
-  ([h], _, cleanup) => {
-    timer.value = 0;
-    if (!h?.ticking || !isStreamingRun.value) return;
-    const start = performance.now();
-    const interval = setInterval(() => (timer.value = performance.now() - start), 1000);
-    cleanup(() => clearInterval(interval));
-  },
-  { immediate: true },
-);
+const elapsed = useTimelineElapsed(() => timeline.value?.head, isStreamingRun);
 const effectiveRawText = computed(() => shownRun.value?.text ?? props.version?.raw_text ?? '');
 const effectiveStatus = computed(
   () => shownRun.value?.visible_status ?? props.version?.status ?? 'completed',
@@ -1094,7 +1078,7 @@ v-for="(warning, index) in version.file_warnings" :key="index"
     <div v-if="timeline && (stepCount || timelineBlocks.length)" class="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]" data-non-selectable="true">
       <span>{{timeline.head.phase==='waiting_user'?'等待答复':timeline.head.phase==='settling'?'等待交付':isStreamingRun && timeline.head.ticking?'执行中':timeline.head.visible_status==='completed'?'执行完成':'执行结束'}}</span>
       <span v-if="stepCount">· {{stepCount}} 步</span>
-      <span class="tabular-nums">· {{elapsed}}</span>
+      <span class="tabular-nums">· {{formatDuration(elapsed)}}</span>
       <span v-if="timeline.head.background_count">· 后台运行 {{timeline.head.background_count}} 项</span>
     </div>
     <div v-else-if="version?.execution_summary?.total_steps" class="mt-2 text-xs text-[var(--text-muted)]">

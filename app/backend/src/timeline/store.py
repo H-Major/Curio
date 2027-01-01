@@ -389,6 +389,7 @@ def save(d, execution, frozen):
                 item["body"],
                 state="pending",
                 duration_ms=None,
+                end_ms=None,
                 exit_code=None,
                 detail_revision=0,
             )
@@ -597,6 +598,8 @@ def recover(d, run_id=None, auxiliary=None):
                 "pending",
                 "in_progress",
             ):
+                if item["kind"] == "tool" and body.get("start_ms") is not None:
+                    body["end_ms"] = head["duration_ms"]
                 body.update(
                     state="cancelled"
                     if head["status"] == "cancelled"

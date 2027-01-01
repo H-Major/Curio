@@ -1,4 +1,4 @@
-import type { Batch, Head, Item, Snapshot } from '@/types/timeline';
+import type { Batch, Head, Item, Snapshot, ToolBody } from '@/types/timeline';
 
 const kinds = [
   'tool',
@@ -270,10 +270,7 @@ export function blocks(timeline?: Snapshot): Block[] {
       group = undefined;
       continue;
     }
-    const grouped =
-      item.kind === 'tool' &&
-      ['read', 'search', 'fetch'].includes(item.body.kind) &&
-      !['failed', 'cancelled', 'unconfirmed', 'interrupted'].includes(item.body.state);
+    const grouped = item.kind === 'tool';
     if (!grouped || !group || group.items[0].agent_id !== item.agent_id) {
       group = { id: item.item_id, answer_offset: offset, items: [] };
       rows.push(group);
@@ -282,4 +279,32 @@ export function blocks(timeline?: Snapshot): Block[] {
     if (!grouped) group = undefined;
   }
   return rows;
+}
+
+// Offsets are relative to the execution clock. Legacy snapshots only have individual durations.
+export function toolSummary(items: Item[], ended: boolean) {
+  const first = items[0];
+  if (first?.kind !== 'tool') return;
+  let start = Infinity;
+  let end = 0;
+  let timed = true;
+  let current: ToolBody | undefined;
+  for (const item of items) {
+    if (item.kind !== 'tool') return;
+    const tool = item.body;
+    if (tool.start_ms == null) timed = false;
+    else start = Math.min(start, tool.start_ms);
+
+    if (!ended && (tool.state === 'in_progress' || tool.state === 'pending')) {
+      if (tool.state === 'in_progress' || current?.state !== 'in_progress') current = tool;
+    } else if (tool.end_ms == null) timed = false;
+    else end = Math.max(end, tool.end_ms);
+  }
+  return {
+    current,
+    duration(elapsed: number) {
+      if (!timed) return items.length === 1 ? first.body.duration_ms : null;
+      return (current ? elapsed : end) - start;
+    },
+  };
 }

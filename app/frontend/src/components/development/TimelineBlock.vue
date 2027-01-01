@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { formatDuration, stepKindLabel } from '@/engine/runDetails';
+import { toolSummary } from '@/engine/timeline';
+import { useTimelineElapsed } from '@/composables/useTimelineElapsed';
 import { useRunDetailsMotion } from '@/composables/useRunDetailsMotion';
 import { ChevronRight, Loader2, Check, SquareTerminal } from 'lucide-vue-next';
 import { getApiClient } from '@/api/transport';
@@ -19,11 +22,13 @@ const open = ref(false);
 const groupBody = useRunDetailsMotion(() => (open.value ? 'open' : 'closed'));
 const stopping = ref(false);
 const issue = ref('');
-const running = computed(
-  () =>
-    !props.ended &&
-    props.items.some((i) => i.kind === 'tool' && ['pending', 'in_progress'].includes(i.body.state)),
+const group = computed(() => toolSummary(props.items, props.ended));
+const current = computed(() => group.value?.current);
+const elapsed = useTimelineElapsed(
+  () => (current.value ? timelines.views[props.run]?.head : undefined),
+  computed(() => !!current.value),
 );
+const duration = computed(() => formatDuration(group.value?.duration(elapsed.value)));
 const labels = {
   running: '运行中',
   waiting_user: '等待答复',
@@ -50,20 +55,34 @@ async function stop(id: string) {
 <template>
   <div class="min-w-0 text-xs leading-5 text-[var(--text-secondary)]" data-timeline-block>
     <button
-      v-if="items.length > 1"
+      v-if="group"
       type="button"
-      class="flex min-h-8 items-center gap-2 rounded-md px-2 hover:bg-[var(--bg-subtle)]"
+      class="block w-full cursor-pointer rounded-md px-2 text-left hover:bg-[var(--bg-subtle)]"
       :aria-expanded="open"
       @click="open = !open"
     >
-      <Loader2 v-if="running" class="motion-safe:animate-spin" :size="13" />
-      {{ running ? '正在读取和搜索' : '读取和搜索' }} · {{ items.length }} 项
-      <ChevronRight :size="13" aria-hidden="true" class="shrink-0" :class="{ 'rotate-90': open }" />
+      <span class="flex min-h-8 items-center gap-1.5 whitespace-nowrap">
+        <SquareTerminal :size="16" aria-hidden="true" class="shrink-0" />
+        <span class="text-sm font-medium">{{ current ? '执行中' : '执行详情' }}</span>
+        <ChevronRight
+          :size="14"
+          aria-hidden="true"
+          class="shrink-0 transition-transform duration-150 motion-reduce:transition-none"
+          :class="{ 'rotate-90': open }"
+        />
+        <span class="ml-auto tabular-nums text-[var(--text-muted)]">{{ items.length }} 步</span>
+        <span v-if="duration" class="ml-1 tabular-nums text-[var(--text-muted)]">{{
+          duration
+        }}</span>
+      </span>
+      <span v-if="current && !open" class="block truncate pb-1 pl-[22px]" :title="current.label">
+        {{ current.label || stepKindLabel(current.kind) }}
+      </span>
     </button>
     <div ref="groupBody" class="overflow-hidden">
       <div
-        v-show="items.length === 1 || open"
-        :class="{ 'ml-3 border-l border-[var(--border-default)] pl-2': items.length > 1 }"
+        v-if="!group || open"
+        :class="{ 'ml-4 border-l border-[var(--border-default)] pl-1': group }"
       >
         <template v-for="item in items" :key="item.item_id">
           <TimelineTool
@@ -96,7 +115,8 @@ async function stop(id: string) {
             v-else-if="item.kind === 'background' || item.kind === 'agent'"
             class="flex flex-wrap items-center gap-2 p-2"
           >
-            <SquareTerminal :size="13" aria-hidden="true" />{{ item.body.label }} · {{ labels[item.body.state] }}
+            <SquareTerminal :size="13" aria-hidden="true" />{{ item.body.label }} ·
+            {{ labels[item.body.state] }}
             <template v-if="item.body.role === 'independent' && item.body.state === 'running'">
               <button
                 v-if="sidebar?.project.value"

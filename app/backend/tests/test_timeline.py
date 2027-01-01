@@ -67,6 +67,7 @@ def test_inline_image_and_reconnect(ui, monkeypatch):
     first, tool, preview, last = snap["items"]
     assert first["range"] == {"start_cp": 0, "end_cp": 2}
     assert tool["body"]["state"] == "completed" and tool["body"]["exit_code"] == 0
+    assert 0 <= tool["body"]["start_ms"] <= tool["body"]["end_ms"] <= snap["head"]["duration_ms"]
     assert last["body"]["text"] == "\n\n乙" and last["range"]["start_cp"] == 2
     assert preview["parent_item_id"] == tool["item_id"]
     assert preview["body"]["state"] == "available", preview
@@ -77,6 +78,15 @@ def test_inline_image_and_reconnect(ui, monkeypatch):
     assert ui.http.get(path.replace(run, uid())).status_code == 404
     delta = ui.get(url + "/timeline?epoch=" + snap["epoch"] + "&after=0")
     assert delta["through"] == snap["cursor"]
+    events = [
+        c["body"]
+        for b in delta["batches"]
+        for c in b["changes"]
+        if c.get("item_id") == tool["item_id"]
+    ]
+    assert events[0]["end_ms"] is None
+    assert events[0]["start_ms"] == events[-1]["start_ms"]
+    assert events[-1] == tool["body"]
     assert [b["from_cursor"] for b in delta["batches"]] == list(range(snap["cursor"]))
     assert (
         sum(

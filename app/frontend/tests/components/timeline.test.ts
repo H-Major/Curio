@@ -141,7 +141,7 @@ it('applies 8,10,10,9 atomically and drops old epochs', () => {
   expect(() => applyBatch(before, { ...ninth, to_cursor: Number.MAX_SAFE_INTEGER + 1 })).toThrow();
 });
 
-it('keeps pictures and failures visible when adjacent reads are folded', () => {
+it('groups mixed tools including failures without crossing images, text or agent boundaries', () => {
   const items: Item[] = [
     ...before.items,
     { ...key(3), kind: 'tool', body: { ...tool, kind: 'search' } },
@@ -160,14 +160,68 @@ it('keeps pictures and failures visible when adjacent reads are folded', () => {
         has_thumbnail: false,
       },
     },
-    { ...key(5), kind: 'tool', body: { ...tool, state: 'failed' } },
-    { ...key(6), kind: 'tool', body: tool },
+    { ...key(5), kind: 'tool', body: { ...tool, kind: 'execute', state: 'failed' } },
+    { ...key(6), kind: 'tool', body: { ...tool, kind: 'edit' } },
+    {
+      ...key(7),
+      kind: 'text',
+      body: { channel: 'assistant', text: '乙', closed: true },
+      range: null,
+    },
+    { ...key(8), kind: 'tool', body: tool },
+    { ...key(9), kind: 'tool', agent_id: 'child', body: tool },
   ];
   const rows = blocks({ ...before, items });
-  expect(rows.map((r) => r.items.length)).toEqual([2, 1, 1, 1]);
-  expect(rows[0].answer_offset).toEqual(2);
+  expect(rows.map((r) => r.items.length)).toEqual([2, 1, 2, 1, 1]);
+  expect(rows.map((r) => r.answer_offset)).toEqual([2, 2, 2, 3, 3]);
   const view = mount(TimelineBlock, { props: { run: 'run', items: rows[1].items, ended: true } });
   expect(view.text()).toContain('图片无法预览');
+});
+
+it('previews one active tool and preserves expansion as parallel steps arrive and finish', async () => {
+  useTimelineStore().hydrate([before], [before]);
+  const first: Item = { ...key(2), kind: 'tool', body: { ...tool, start_ms: 200 } };
+  const command: Item = {
+    ...key(3),
+    kind: 'tool',
+    body: { ...tool, kind: 'execute', label: '运行命令', start_ms: 400 },
+  };
+  const view = mount(TimelineBlock, { props: { run: 'run', items: [first], ended: false } });
+  const button = view.get('button');
+  expect(button.attributes('aria-expanded')).toBe('false');
+  expect(button.text()).toContain('检查页面');
+  expect(button.text()).toContain('1.2s');
+  await view.setProps({ items: [first, command] });
+  expect(button.text()).toContain('运行命令');
+  expect(button.text()).not.toContain('检查页面');
+  await button.trigger('click');
+  expect(button.text()).not.toContain('运行命令');
+  const items: Item[] = [
+    { ...first, body: { ...first.body, state: 'completed', end_ms: 1800, duration_ms: 1600 } },
+    {
+      ...command,
+      body: { ...command.body, state: 'failed', exit_code: 1, end_ms: 1100, duration_ms: 700 },
+    },
+    {
+      ...key(4),
+      kind: 'tool',
+      body: {
+        ...tool,
+        kind: 'search',
+        state: 'completed',
+        start_ms: 1200,
+        end_ms: 1500,
+        duration_ms: 300,
+      },
+    },
+  ];
+  await view.setProps({ items, ended: true });
+  expect(button.attributes('aria-expanded')).toBe('true');
+  expect(view.text()).toContain('退出 1');
+  expect(button.text()).toContain('3 步');
+  expect(button.text()).toContain('1.6s');
+  await button.trigger('click');
+  expect(view.text()).not.toMatch(/失败|退出|运行命令/);
 });
 
 it('renders a step between two selectable paragraphs and loads details only on expansion', async () => {
@@ -190,10 +244,15 @@ it('renders a step between two selectable paragraphs and loads details only on e
   });
   await vi.waitFor(() => expect(wrapper.find('[data-timeline-block]').exists()).toBe(true));
   const text = wrapper.get('[data-testid="answer-bubble"]').text();
-  expect(text.indexOf('检查页面')).toBeGreaterThan(text.indexOf('甲🔥'));
-  expect(text.indexOf('乙')).toBeGreaterThan(text.indexOf('检查页面'));
+  expect(text.indexOf('执行详情')).toBeGreaterThan(text.indexOf('甲🔥'));
+  expect(text.indexOf('乙')).toBeGreaterThan(text.indexOf('执行详情'));
+  expect(text).not.toContain('检查页面');
+  const group = wrapper.get('[data-timeline-block]');
+  expect(group.text()).toContain('42ms');
+  await group.get('button').trigger('click');
+  expect(group.text()).toContain('检查页面');
   expect(read).not.toHaveBeenCalled();
-  await wrapper.get('[data-timeline-block] button').trigger('click');
+  await group.findAll('button')[1].trigger('click');
   await flushPromises();
   expect(wrapper.text()).toContain('command output');
   expect(
