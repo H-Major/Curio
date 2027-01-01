@@ -2043,14 +2043,10 @@ export class MockCurioServer {
           }
           case 'import_projects': {
             const paths = new Set(c.projects.map((item) => item.development?.path));
-            const titles = new Set(c.projects.map((item) => item.title.normalize().toLowerCase()));
             for (const item of action.imports) {
               if (paths.has(item.working_directory)) failure('CATALOG_CONFLICT');
               paths.add(item.working_directory);
-              const key = item.title.trim().normalize().toLowerCase();
-              if (!key) failure('VALIDATION_ERROR');
-              if (titles.has(key)) failure('PROJECT_TITLE_TAKEN');
-              titles.add(key);
+              if (!item.title.trim()) failure('VALIDATION_ERROR');
             }
             for (const item of action.imports) {
               const title = item.title.trim();
@@ -2066,14 +2062,6 @@ export class MockCurioServer {
           case 'rename_project': {
             const title = action.title.trim();
             if (!title) failure('VALIDATION_ERROR');
-            if (
-              c.projects.some(
-                (x) =>
-                  x.title.normalize().toLowerCase() === title.normalize().toLowerCase() &&
-                  (action.kind === 'create_project' || x.id !== action.id),
-              )
-            )
-              failure('PROJECT_TITLE_TAKEN');
             if (action.kind === 'create_project') {
               if (action.import_id && c.projects.some((x) => x.development?.path === action.working_directory))
                 failure('CATALOG_CONFLICT');

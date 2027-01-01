@@ -125,12 +125,18 @@ def test_catalog_contract_and_replay(ui):
         == "CATALOG_CONFLICT"
     )
     target = add(ui, " Å ")
-    assert (
-        ui.http.post("projects", json={"title": "a\u030a"}, headers=headers(ui)).json()[
-            "code"
-        ]
-        == "PROJECT_TITLE_TAKEN"
+    duplicate = add(ui, "Å")
+    assert duplicate != target
+    other = add(ui, "a\u030a")
+    renamed = (
+        ui.http.patch(f"projects/{other}", json={"title": " Å "}, headers=headers(ui))
+        .raise_for_status()
+        .json()["project"]
     )
+    assert renamed["id"] == other and renamed["title"] == "Å"
+    assert {p["id"] for p in ui.get("projects")["projects"] if p["title"] == "Å"} == {
+        target, duplicate, other
+    }
     assert ui.get(f"projects/{target}/export")["trees"] == []
     moved = move(ui, tree, target)
     assert moved["id"] == tree["id"] and not ui.get("trees")

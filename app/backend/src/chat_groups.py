@@ -26,8 +26,6 @@ def ensure_group(d, pid):
         "projects",
         id=pid,
         title="已归档聊天" if archived else "聊天",
-        # User keys are case-folded, so this never reserves a display name.
-        title_key="CURIO:" + pid,
         position=d.value("select count(*) from projects"),
         state="archived" if archived else "active",
         archived_at=ts if archived else None,

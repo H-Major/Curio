@@ -151,15 +151,17 @@ def _files(d: Query, root: Path):
 
 def _catalog(d: Query):
     ts = {"created_at": STAMP, "updated_at": STAMP}
-    color = {}
-    if d.value("SELECT 1 FROM pragma_table_info('projects') WHERE name='icon_color'"):
-        color["icon_color"] = "#007788"
+    columns = {row[1] for row in d.execute("PRAGMA table_info(projects)")}
+    fields = {}
+    if "icon_color" in columns:
+        fields["icon_color"] = "#007788"
+    if "title_key" in columns:
+        fields["title_key"] = "旧归档"
     d.insert(
         "projects",
         id=sample_id("archive"),
         title="旧归档",
-        title_key="旧归档",
-        **color,
+        **fields,
         state="archived",
         position=1,
         archived_at=STAMP,

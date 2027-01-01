@@ -26,9 +26,9 @@ def run(conn, owner, target):
         "select count(*) from sqlite_master where type='table'"
     ).scalar():
         raise RuntimeError("Only account libraries can be upgraded")
-    # Replacing drafts with FK actions enabled would cascade into uploads.
+    # Rebuilding drafts (0010) or projects (0025) requires disabling FK actions.
     # This connection is private to Alembic. Check all links before commit.
-    if current is None:
+    if current is None or (current in LEGACY and target == VERSION):
         conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
     conn.commit()
     with context.begin_transaction():

@@ -916,8 +916,12 @@ it('首次导入按真实目录默认全选，拖动改变命名优先级，手�
   await source.trigger('pointerdown', { button: 0, pointerId: 1, clientX: 120, clientY: 10 });
   await source.trigger('pointermove', { pointerId: 1, clientX: 20, clientY: 10 });
   await source.trigger('pointerup', { pointerId: 1, clientX: 20, clientY: 10 });
-  expect(page.findAll('article[data-conflict]')).toHaveLength(2);
-  expect(button('导入（2）').element.disabled).toBe(true);
+  expect(page.findAll('article').map((row) => row.get('[aria-expanded]').text())).toEqual([
+    '官网',
+    '官网',
+  ]);
+  expect(page.find('[role=alert]').exists()).toBe(false);
+  expect(button('导入（2）').element.disabled).toBe(false);
   const current = () => page.get('article button[aria-expanded]');
   expect(current().text()).toBe('官网');
   await current().trigger('click');

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
 import { useLayer } from '@/remote/controller';
 import ImportCheckbox from '@/components/ui/ImportCheckbox.vue';
@@ -64,7 +64,6 @@ watch(filter, () => {
 const picked = ref(new Map<string, string>());
 const progress = ref('');
 const error = ref('');
-const list = ref<HTMLElement>();
 const busy = computed(() => props.disabled || !!progress.value);
 const rows = computed(() =>
   candidates.value.map((item) => {
@@ -94,17 +93,6 @@ const visible = computed(() =>
   rows.value.filter((r) => filter.value === 'all' || r.sources.includes(filter.value)),
 );
 const checked = computed(() => rows.value.filter((r) => r.checked));
-const key = (s: string) => s.trim().normalize().toLowerCase();
-const conflicts = computed(() => {
-  const names = new Set([...projects.projects, ...projects.archived].map((p) => key(p.title)));
-  const duplicates = new Set<string>();
-  for (const row of checked.value) {
-    const name = key(row.title);
-    if (names.has(name)) duplicates.add(name);
-    names.add(name);
-  }
-  return duplicates;
-});
 const all = computed(() => checked.value.length === rows.value.length);
 watch(
   [order, excluded, excludedSources, picked],
@@ -141,20 +129,12 @@ function toggleAll() {
   }
 }
 
-async function locateConflict() {
-  filter.value = 'all';
-  await nextTick();
-  const target = list.value?.querySelector<HTMLElement>('[data-conflict] input');
-  target?.focus({ preventScroll: true });
-  target?.scrollIntoView?.({ block: 'nearest' });
-}
-
 function remove(ids: Set<string>) {
   candidates.value = candidates.value.filter((item) => !ids.has(item.import_id));
 }
 
 async function submit() {
-  if (busy.value || !checked.value.length || conflicts.value.size) return;
+  if (busy.value || !checked.value.length) return;
   const plan = checked.value.map(({ id, path, title }) => ({
     import_id: id,
     working_directory: path,
@@ -179,9 +159,6 @@ async function submit() {
     const notice = problem(cause, '尚未确认导入结果，请核对剩余项目。');
     error.value = notice.message;
     const code = cause instanceof ApiError ? cause.code : '';
-    if (code === 'PROJECT_TITLE_TAKEN') {
-      await projects.refresh('archived').catch(() => {});
-    }
     if (notice.uncertain || code === 'DIRECTORY_CHANGED' || code === 'CATALOG_CONFLICT') {
       await projects.refresh().catch(() => {});
       const fresh = await importCandidates(signal).catch(() => null);
@@ -221,7 +198,6 @@ async function submit() {
     </div>
     <slot />
     <div
-      ref="list"
       class="project-list min-h-0 flex-1 overflow-y-auto overscroll-contain border-b border-[var(--border-default)]"
     >
       <div
@@ -235,7 +211,6 @@ async function submit() {
         v-for="row in visible"
         :key="row.id"
         class="border-t border-[var(--border-default)] py-2.5"
-        :data-conflict="row.checked && conflicts.has(key(row.title)) ? '' : undefined"
       >
         <div class="project-grid grid items-center">
           <div class="flex min-w-0 items-center gap-2">
@@ -333,25 +308,10 @@ async function submit() {
             </button>
           </div>
         </div>
-        <p
-          v-if="row.checked && conflicts.has(key(row.title))"
-          class="mt-1 pl-7 text-xs text-[var(--status-danger)]"
-        >
-          项目名重复，请另选名称或取消勾选。
-        </p>
       </article>
       <p v-if="!visible.length" class="py-6 text-sm text-[var(--text-muted)]">暂无可导入的项目</p>
     </div>
     <p v-if="error" role="alert" class="mt-3 text-sm text-[var(--status-danger)]">{{ error }}</p>
-    <p v-else-if="conflicts.size" role="alert" class="mt-3 text-xs text-[var(--status-danger)]">
-      已选项目中有重名。<button
-        type="button"
-        class="cursor-pointer underline"
-        @click="locateConflict"
-      >
-        查看重名项目
-      </button>
-    </p>
     <p v-else class="mt-3 text-xs text-[var(--text-secondary)]">
       导入后直接使用原目录。<template v-if="firstUse"
         >稍后也可在「设置 → 导入项目」中添加。</template
@@ -368,7 +328,7 @@ async function submit() {
       >
       <Button
         :class="firstUse ? 'h-11 flex-1 rounded-xl' : 'min-w-28'"
-        :disabled="busy || !checked.length || !!conflicts.size"
+        :disabled="busy || !checked.length"
         @click="submit"
       >
         {{ progress || '导入（' + checked.length + '）' }}

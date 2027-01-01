@@ -1,6 +1,5 @@
 """Project directory. The route table mirrors the public catalog protocol."""
 
-import unicodedata
 from typing import Annotated, Literal
 
 from fastapi import Header, Request, Response
@@ -221,13 +220,6 @@ def make_room(d, count):
 def project_title(d, pid, title, *, import_position=None):
     title = title.strip()
     require(title, "VALIDATION_ERROR", 422)
-    key = unicodedata.normalize("NFC", unicodedata.normalize("NFC", title).casefold())
-    require(
-        not d.value(
-            "select id from projects where title_key=? and id is not ?", key, pid
-        ),
-        "PROJECT_TITLE_TAKEN",
-    )
     ts = now()
     if pid is None:
         pid = uid()
@@ -237,7 +229,6 @@ def project_title(d, pid, title, *, import_position=None):
             "projects",
             id=pid,
             title=title,
-            title_key=key,
             icon_color=project_colors.random_color(d),
             position=import_position or 0,
             created_at=ts,
@@ -247,7 +238,7 @@ def project_title(d, pid, title, *, import_position=None):
         active(d, pid)
         if d.get("projects", pid)["title"] == title:
             return pid
-        d.update("projects", pid, title=title, title_key=key, updated_at=ts)
+        d.update("projects", pid, title=title, updated_at=ts)
     d.catalog_changed([pid])
     return pid
 

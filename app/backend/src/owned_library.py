@@ -21,12 +21,13 @@ from identity.storage import require_owned
 from private_files import is_link
 from project_export import connection
 
-VERSION = "0024"
-LEGACY = ("0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023")
+VERSION = "0025"
+LEGACY = ("0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", "0024")
 PREVIOUS = "0013"
 # Approved schema projections, including every table, index and trigger.
 # Generate each from an empty DB upgraded to that exact Alembic revision.
 _SCHEMAS = {
+    "0025": "66809ddee3d7b942942371b8a6b04bff1a1722ffc377976c56cea92d276470aa",
     "0024": "fddb30912bc5788413e9cdf7c5e557ed6cf8ef2b37a6b3c8aaea689611abaf59",
     "0023": "8b0dbcf8fe3f9aae9a9a704ff067721287b1ac5f879c546a29ba2c5f9ad26093",
     "0022": "6c7009714523f2e7d0a4c933dff67f31f247687c7a6d5c0735e370577c780c15",
@@ -289,7 +290,8 @@ def _digest(
         )
     }
     version = d.value("SELECT version_num FROM alembic_version")
-    has_timeline = version in ("0022", "0023", VERSION)
+    has_side = version in ("0024", VERSION)
+    has_timeline = has_side or version in ("0022", "0023")
     has_mail = has_timeline or version == "0021"
     has_queue = has_mail or version in ("0017", "0018", "0019", "0020")
     require(
@@ -299,11 +301,11 @@ def _digest(
         | (_QUEUE_TABLES if has_queue else set())
         | (_MAIL_TABLES if has_mail else set())
         | (_TIMELINE if has_timeline else set())
-        | (_SIDE if version == VERSION else set()),
+        | (_SIDE if has_side else set()),
         *_INVALID,
     )
     colors = None
-    if version in LEGACY and version not in ("0020", "0021", "0022", "0023"):
+    if not has_mail and version != "0020":
         colors = project_colors.colors_0020(
             pid for (pid,) in d.execute("SELECT id FROM projects ORDER BY position")
         )
@@ -312,7 +314,7 @@ def _digest(
         digest = sha256()
         count = 0
         if (
-            table in _SIDE and version != VERSION
+            table in _SIDE and not has_side
             or table in _TIMELINE
             and not has_timeline
             or table in _MAIL_TABLES
@@ -338,8 +340,10 @@ def _digest(
                 value = {k: v for k, v in row.items() if k not in mutable}
                 if snapshot and table == "session_mail":
                     value.pop("task_epoch", None)
-                if table == "projects" and colors is not None:
-                    value["icon_color"] = colors.get(value["id"])
+                if table == "projects":
+                    value.pop("title_key", None)  # Removed in 0025.
+                    if colors is not None:
+                        value["icon_color"] = colors.get(value["id"])
                 if table == "anchors":
                     value.setdefault("is_harness_switch", 0)
                 if table == "run_guidance":
@@ -384,11 +388,11 @@ def _validate(d: Query):
     )
     lifecycle.validate(d)
     version = d.value("SELECT version_num FROM alembic_version")
-    if version in ("0022", "0023", VERSION):
+    if version in ("0022", "0023", "0024", VERSION):
         from timeline import store
 
         store.validate(d)
-    if version in ("0020", "0021", "0022", "0023", VERSION):
+    if version in ("0020", "0021", "0022", "0023", "0024", VERSION):
         from chat_groups import GROUPS
 
         require(
@@ -398,11 +402,11 @@ def _validate(d: Query):
             ),
             *_INVALID,
         )
-    if version in ("0017", "0018", "0019", "0020", "0021", "0022", "0023", VERSION):
+    if version in ("0017", "0018", "0019", "0020", "0021", "0022", "0023", "0024", VERSION):
         from question_queue.storage import validate
 
         validate(d)
-    if version in ("0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", VERSION):
+    if version in ("0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", "0024", VERSION):
         require(
             not d.value("""SELECT 1 FROM anchors a
             JOIN branches c ON a.child_branch_id=c.id
@@ -503,7 +507,7 @@ def _prepare(
     snapshot = restore or backup
     live = source in LEGACY and not snapshot
     canonical = conversion = None
-    if source in ("0022", "0023", VERSION) and snapshot:
+    if source in ("0022", "0023", "0024", VERSION) and snapshot:
         # Settle live-only resources on the private copy before comparing the
         # two durable projections. No runtime, credentials or programs exist here.
         from commands import recover
@@ -511,7 +515,7 @@ def _prepare(
         with connection(path, write=True) as copy:
             copy.execute("PRAGMA trusted_schema=OFF")
             _validate(copy)
-            if source == VERSION:
+            if source in ("0024", VERSION):
                 # Only the unpublished backup/restore copy. Shared blobs stay live.
                 copy.execute("PRAGMA secure_delete=ON")
                 copy.execute("""CREATE TEMP TABLE side_copies AS

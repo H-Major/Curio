@@ -119,7 +119,7 @@ def validate(store: SystemStore):
     if schema in ("s0005", "s0006", "s0007", "s0008"):
         versions.update({"0015", "0016", "0017", "0018"})
     if schema in ("s0007", "s0008"):
-        versions.update({"0013", "0019", "0020", "0021", "0022", "0023", owned_library.VERSION})
+        versions.update({"0013", "0019", "0020", "0021", "0022", "0023", "0024", owned_library.VERSION})
         check(
             not db.execute(
                 "SELECT 1 FROM users WHERE role='user' AND is_demo=0"

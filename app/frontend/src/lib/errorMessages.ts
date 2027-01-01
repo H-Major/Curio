@@ -72,7 +72,6 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   IMPACT_CHANGED: '要操作的内容刚发生变化，请重新确认。',
   PROJECT_ORDER_MANAGED: '项目已自动排序，请刷新页面。',
   INVALID_ORDER: '排序信息不完整，请刷新后重试。',
-  PROJECT_TITLE_TAKEN: '已经有同名项目了，请换个名字（也可以去「设置 → 已归档内容」看看）。',
   LAST_ACTIVE_PROJECT: '至少需要保留一个使用中的项目，请先新建或恢复其他项目。',
   INVALID_PROJECT_STATE: '当前项目状态不允许这样做。',
   PROJECT_ARCHIVED: '该项目或聊天已归档，可前往「设置 → 已归档内容」恢复。',

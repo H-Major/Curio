@@ -1125,7 +1125,7 @@ async def test_import_harness_projects(tmp_path, monkeypatch):
             headers={"idempotency-key": uid(), "x-catalog-revision": "1"},
             status=403,
         )
-        await add(shared, "Custom")
+        await add(shared, "Batch")
         assert await admin.request("POST", url) == [by_path[str(single)]]
         assert (await add(shared, "Again", 409))["code"] == "CATALOG_CONFLICT"
         single.rename(tmp_path / "moved")
@@ -1153,19 +1153,16 @@ async def test_import_harness_projects(tmp_path, monkeypatch):
         batch["imports"][1].update(
             working_directory=str(extra), import_id=item["import_id"]
         )
-        collision = await admin.request(
-            "POST", "/projects", batch, headers=headers, status=409
-        )
-        assert collision["code"] == "PROJECT_TITLE_TAKEN"
-        batch["imports"][1]["title"] = "Extra"
         receipt = await admin.request(
             "POST", "/projects", batch, headers=headers, status=201
         )
         assert receipt["catalog_revision"] == int(headers["x-catalog-revision"]) + 1
-        assert [p["title"] for p in (await admin.get("/projects"))["projects"]][:3] == [
-            "Extra",
-            "Batch",
-            "Custom",
+        projects = (await admin.get("/projects"))["projects"][:3]
+        assert len({p["id"] for p in projects}) == 3
+        assert [(p["title"], p["development"]["path"]) for p in projects] == [
+            ("Batch", str(extra)),
+            ("Batch", str(single)),
+            ("Batch", str(shared)),
         ]
         extra.rmdir()
         replay = await admin.request(
