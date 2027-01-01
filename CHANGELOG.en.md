@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+## [0.5.7] - 2027-01-02
+
+Stop Curio and back up your instance before upgrading. The personal database migrates to 0024 automatically. For self-hosted relays, stop the service and back up the binary, configuration and entire data directory before upgrading the relay and clients together. The relay database migrates to r0006. Restore both the previous binary and its backup to roll back. Sites older than r0003 should review the [legacy account migration notes](https://github.com/H-Major/Curio/blob/v0.5.7/app/remote/deploy/README.md) first to avoid losing anonymous account data.
+
+### Added
+
+- Open a side chat in the right sidebar or type `/btw`. Ask follow-up questions while the main answer is streaming and switch harnesses independently. Closing a side chat deletes its history.
+- Import local projects in batches by source during setup or in Settings. From a project menu, preview and select local conversations from all four harnesses or select the most recent ones by count.
+- Manage local and saved API keys in one place and configure connections per harness. Add multiple Codex subscriptions, choose an account per conversation and check its quota.
+- On desktop, add selected text to a chat and double-click sidebar titles to rename them. Edit unfinished questions in place and keep the original draft for each answer version.
+
+### Changed
+
+- Configure an API key and install a harness on demand during setup. Choose an available model to enter the workspace. Messages sent during generation now guide the current answer by default or queue when guidance is unavailable. Turn this off in input settings.
+- Select file references per turn. When an answer finishes successfully in the background with no viewers on any device, the conversation and project move up and retain their positions after reading. Project connection lights appear only in All Devices.
+- Relay administrators can manage registration and plans separately. Assign a plan to code-free signups. An invitation code takes priority when supplied. Failed remote connections can now prompt a version check and client update.
+
+### Fixed
+
+- Improved scrolling during streaming, mobile keyboard transitions and narrow desktop layouts. Desktop windows bundle offline fonts and sidebar projects expand and collapse smoothly.
+- Read project history under the development account and skip unfinished OpenCode answers. Restored compatibility with retries of legacy code-free registrations after upgrades from r0003 or r0004.
+
 ## [0.5.6] - 2027-01-01
 
 Stop Curio and back up your instance before upgrading. Update self-hosted relays as well so the public portal serves the workspace interface from this release.
