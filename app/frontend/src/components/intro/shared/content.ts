@@ -112,17 +112,17 @@ export const introQuestions = (demo: boolean) => demo
       {
         title: '需要安装所有 Harness 吗？',
         answer:
-          '不用，接入一款就能开始。Curio 会自动查找电脑上已有的 AI 工具。如果输入框里还没有可用模型，打开「设置 → Harness 设置」，选一款工具安装并连接。',
+          '不用，接入一款就能开始。Curio 会自动查找电脑上已有的 AI 工具，也可以在欢迎页一键安装。',
       },
       {
         title: '订阅 ChatGPT 还要 API Key 吗？',
         answer:
-          '如果订阅包含 Codex，就不用另配 API Key。在「设置 → Harness 设置 → Codex」里点「添加连接」，选择「登录 Codex」，按提示用 ChatGPT 账号授权。',
+          '如果订阅包含 Codex，就不用另配 API Key。首次使用前可先在电脑上登录 Codex，Curio 会自动查找已有连接。进入工作区后也能在「设置 → Harness 设置 → Codex」添加账号。',
       },
       {
         title: '我有 API Key，怎么接入想用的模型？',
         answer:
-          '打开「设置 → API Key 管理」，选择供应商，填入 Key，勾选要使用的 Harness 后点「配置」。已识别的本机 Key 可以直接修改应用范围。回到对话输入框即可选择模型。',
+          '首次使用时，如果没有可选模型，点欢迎页的「使用 API Key」。选择供应商，填写或复用 Key，按需安装兼容的 Harness，再点「配置并继续」。进入工作区后可在「设置 → API Key 管理」添加或调整连接。',
       },
       {
         title: '怎么用手机接着电脑上的任务？',

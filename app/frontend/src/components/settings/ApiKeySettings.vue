@@ -1,17 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import {
-  Check,
-  ChevronDown,
-  Eye,
-  EyeOff,
-  LoaderCircle,
-  Ellipsis,
-  RefreshCw,
-  CircleAlert,
-} from 'lucide-vue-next';
+import { Check, LoaderCircle, Ellipsis, RefreshCw, CircleAlert } from 'lucide-vue-next';
 import { harnessLabel } from '@/lib/harnessLabel';
-import Input from '@/components/ui/Input.vue';
+import KeyProviderPicker from './KeyProviderPicker.vue';
+import ApiKeyInput from './ApiKeyInput.vue';
 import Button from '@/components/ui/Button.vue';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
@@ -60,17 +52,8 @@ function showDetails(h: string) {
   void nextTick(() => details.value?.scrollIntoView?.({ block: 'nearest' }));
 }
 const host = computed(() => choice.value && new URL(choice.value.url).hostname);
-const visible = ref(false);
-const search = ref('');
-const filter = ref<HTMLInputElement>();
 const form = ref<HTMLFormElement>();
 const fixed = computed(() => actions.busy || !!retry.value.length);
-const choices = computed(
-  () =>
-    page.value?.providers.filter((p) =>
-      (p.name + ' ' + p.id).toLowerCase().includes(search.value.trim().toLowerCase()),
-    ) ?? [],
-);
 const title = computed(
   () =>
     ({
@@ -80,13 +63,6 @@ const title = computed(
       delete: '删除 API Key',
     })[mode.value],
 );
-function opening() {
-  search.value = '';
-  void nextTick(() => filter.value?.focus());
-}
-watch([provider, mode], () => {
-  visible.value = false;
-});
 watch(
   original,
   (g) => {
@@ -103,90 +79,26 @@ watch(
       <div class="fields">
         <div class="min-w-0 space-y-1.5">
           <span class="text-xs text-[var(--text-secondary)]">供应商</span>
-          <DropdownMenu
-            wrapper-class="w-full"
-            class="w-full min-w-0"
-            :disabled="fixed || !!original"
-            @opening="opening"
-          >
-            <template #trigger="{ open }">
-              <button
-                type="button"
-                aria-label="选择供应商"
-                aria-haspopup="menu"
-                :aria-expanded="open"
-                :disabled="fixed || !!original"
-                class="curio-input flex h-10 w-full items-center gap-2 px-2 text-left"
-              >
-                <ProviderIcon v-if="choice" :provider="choice.id" :name="choice.name" />
-                <span class="min-w-0 flex-1 truncate">{{ choice?.name ?? '请选择供应商' }}</span>
-                <ChevronDown v-if="!original" :size="15" />
-              </button>
-            </template>
-            <template #default="{ close }">
-              <input
-                ref="filter"
-                v-model="search"
-                aria-label="搜索供应商"
-                placeholder="搜索供应商"
-                class="curio-input mb-1 h-9 w-full px-2"
-                @keydown.enter.prevent="choices[0] && (choose(choices[0].id), close())"
-                @keydown.esc.stop="close"
-              />
-              <div class="max-h-[min(54dvh,420px)] overflow-y-auto">
-                <button
-                  v-for="p in choices"
-                  :key="p.id"
-                  type="button"
-                  role="menuitem"
-                  class="menu-row"
-                  @click="
-                    choose(p.id);
-                    close();
-                  "
-                >
-                  <ProviderIcon :provider="p.id" :name="p.name" />{{ p.name
-                  }}<Check v-if="p.id === provider" :size="14" />
-                </button>
-                <p v-if="!choices.length" class="meta p-2">没有匹配的供应商</p>
-              </div>
-            </template>
-          </DropdownMenu>
+          <KeyProviderPicker
+            :providers="page?.providers ?? []"
+            :choice="choice"
+            :readonly="!!original"
+            :disabled="fixed"
+            @choose="choose"
+          />
         </div>
         <div class="min-w-0 space-y-1.5">
           <label for="managed-key" class="text-xs text-[var(--text-secondary)]">{{
             mode === 'replace' ? '新 API Key' : 'API Key'
           }}</label>
-          <div class="relative">
-            <Input
-              v-if="mode === 'new' || mode === 'replace'"
-              id="managed-key"
-              v-model="key"
-              class="h-10 pr-11"
-              :type="visible ? 'text' : 'password'"
-              placeholder="请输入 API Key"
-              autocomplete="off"
-              autocapitalize="off"
-              :spellcheck="false"
-              :disabled="fixed"
-            />
-            <Input
-              v-else
-              id="managed-key"
-              class="h-10"
-              :model-value="'•••• ' + original?.suffix"
-              readonly
-            />
-            <button
-              v-if="mode === 'new' || mode === 'replace'"
-              type="button"
-              class="absolute inset-y-0 right-0 grid w-10 place-items-center text-[var(--text-secondary)]"
-              :aria-label="visible ? '隐藏 API Key' : '显示 API Key'"
-              @click="visible = !visible"
-            >
-              <component :is="visible ? EyeOff : Eye" :size="16" />
-            </button>
-          </div>
+          <ApiKeyInput
+            id="managed-key"
+            :key="provider + mode"
+            v-model="key"
+            :readonly="mode !== 'new' && mode !== 'replace'"
+            :suffix="original?.suffix"
+            :disabled="fixed"
+          />
         </div>
       </div>
       <p v-if="key && !/^[!-~]{1,8192}$/.test(key)" class="text-xs text-[var(--status-danger)]">

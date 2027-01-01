@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { ArrowRight, Check } from 'lucide-vue-next';
+import { ArrowRight, Check, KeyRound } from 'lucide-vue-next';
+import FirstUseKey from './FirstUseKey.vue';
 import FirstUseInstall from './FirstUseInstall.vue';
 import { supported } from '@/composables/usePrograms';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
@@ -11,7 +12,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import type { AccountHarnessV2 } from '@/types/api';
 
-defineEmits<{ enter: [] }>();
+const configuringKey = ref(false);
 const auth = useAuthStore();
 const settings = useSettingsStore();
 const admin = computed(
@@ -52,7 +53,8 @@ const hasDetectedHarness = computed(() =>
 );
 const loading = ref(true);
 const retry = ref(0);
-const installed = ref(0);
+const refresh = ref(0);
+const resuming = new Set<string>();
 const error = ref('');
 const saving = ref(false);
 const harnessId = ref('');
@@ -116,6 +118,7 @@ function connectionStatus(h: AccountHarnessV2): HarnessStatus {
   if (pending.value.includes(h.harness_id)) return scanProgress(h.harness_id);
   const message = detectionMessages[report.value.get(h.harness_id)?.reason ?? ''];
   if (!h.available && message) return { text: message };
+  if (programDetected(h) && h.reason === 'PERSONAL_DISABLED') return { text: '程序尚未就绪' };
   if (!h.available && unconfirmed(h)) return { text: '暂时无法确认连接' };
   if (!h.available) return programDetected(h) ? { text: '无有效连接' } : uninstalledStatus;
   const labels = report.value.get(h.harness_id)?.connection_labels;
@@ -153,7 +156,7 @@ function chooseModel(id: string) {
 
 // A status read observes existing work without resubmitting probes.
 watch(
-  [() => auth.masked, retry, installed],
+  [() => auth.masked, retry, refresh],
   ([masked, attempt, revision], previous, cleanup) => {
     // Restoring this session must not restart a completed first-use scan.
     if (masked) return;
@@ -175,13 +178,37 @@ watch(
           .filter(
             (h) =>
               h.discovery_pending ||
-              (!admin.value && (h.catalog_state === 'loading' || h.catalog_state === 'refreshing')),
+              ((!admin.value || (configuringKey.value && !h.available)) &&
+                (h.catalog_state === 'loading' || h.catalog_state === 'refreshing')),
           )
           .map((h) => h.harness_id);
         if (pending.value.length && (!snapshot.progressive_discovery || !choices.value.length)) {
           loading.value = true;
           timer = setTimeout(collect, 1500);
           return;
+        }
+        // Only an unconfirmed owner's welcome page can resume a detected tool.
+        // Never change individual connections or replay an uncertain activation.
+        const inactive = snapshot.harnesses.filter(
+          (h) =>
+            canInstall.value &&
+            settings.needsFirstUseConfirmation &&
+            h.program_detected &&
+            !h.discovery_pending &&
+            h.reason === 'PERSONAL_DISABLED' &&
+            !resuming.has(h.harness_id),
+        );
+        if (inactive.length) {
+          void Promise.allSettled(
+            inactive.map(async ({ harness_id: id }) => {
+              resuming.add(id);
+              const page = await auth.client.personalPage(id);
+              if (live && !auth.masked && !page.enabled && settings.needsFirstUseConfirmation)
+                await auth.client.setPersonalEnabled(id, page.revision, true);
+            }),
+          ).then(() => {
+            if (live) refresh.value++;
+          });
         }
         const first = choices.value[0]?.harness_id;
         if (first && !available.value.has(harnessId.value)) {
@@ -233,7 +260,7 @@ async function confirm() {
 
 <template>
   <main
-    class="flex h-dvh overflow-y-auto bg-[var(--bg-canvas)] px-4 py-8 text-[var(--text-primary)]"
+    class="welcome flex h-dvh overflow-y-auto bg-[var(--bg-canvas)] px-4 py-8 text-[var(--text-primary)]"
   >
     <div class="m-auto w-full max-w-[40rem]">
       <header class="mb-6 text-center">
@@ -244,7 +271,15 @@ async function confirm() {
         class="rounded-3xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-sm sm:p-7"
         aria-label="首次选择"
       >
-        <template v-if="!loading || !error">
+        <FirstUseKey
+          v-if="configuringKey && admin"
+          :report="report"
+          :can-install="canInstall"
+          :has-models="!!choices.length"
+          @refresh="refresh++"
+          @close="configuringKey = false"
+        />
+        <template v-else-if="!loading || !error">
           <h2 v-if="loading" class="text-base font-medium">
             <span role="status">正在检测 Harness 和连接</span>
           </h2>
@@ -299,7 +334,7 @@ async function confirm() {
                   "
                   :id="h.harness_id"
                   :name="h.display_name"
-                  @installed="installed++"
+                  @installed="refresh++"
                 />
                 <p
                   v-else
@@ -318,7 +353,7 @@ async function confirm() {
             </li>
           </ul>
         </template>
-        <template v-if="!loading">
+        <template v-if="!configuringKey && !loading">
           <template v-if="choices.length">
             <div
               class="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] gap-3 border-t border-[var(--border-default)] pt-5"
@@ -350,14 +385,20 @@ async function confirm() {
               {{ saving ? '正在保存…' : '开始聊天' }} <ArrowRight :size="16" />
             </Button>
           </template>
-          <Button
+          <div
             v-else-if="admin"
-            class="mt-6 h-11 w-full rounded-xl"
-            :disabled="disabled"
-            @click="$emit('enter')"
+            class="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-default)] pt-5"
           >
-            进入工作区 <ArrowRight :size="16" />
-          </Button>
+            <span class="text-sm text-[var(--text-secondary)]">已有 API Key？</span>
+            <Button
+              variant="outline"
+              class="h-10 rounded-xl"
+              :disabled="disabled"
+              @click="configuringKey = true"
+            >
+              <KeyRound :size="16" />使用 API Key<ArrowRight :size="15" />
+            </Button>
+          </div>
           <div v-else class="mt-3 flex items-center justify-between gap-2 text-sm">
             请联系分享者开放可用模型。
             <Button variant="outline" @click="auth.logout()">退出登录</Button>
@@ -373,6 +414,14 @@ async function confirm() {
 </template>
 
 <style scoped>
+.welcome {
+  --accent-primary: var(--text-primary);
+  --accent-primary-foreground: var(--bg-canvas);
+  --accent-primary-hover: color-mix(in srgb, var(--text-primary) 85%, var(--bg-canvas));
+  --accent-primary-soft: var(--bg-subtle);
+  accent-color: var(--text-primary);
+}
+
 .harness-status {
   color: var(--text-secondary);
 }

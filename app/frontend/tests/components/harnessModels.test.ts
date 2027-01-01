@@ -1,3 +1,6 @@
+import { mockPage } from '@/api/mock/personal';
+import type { KeyPage } from '@/types/apiKeys';
+import { ApiError } from '@/api/errors';
 import { workspacePinia } from '../workspaceAccount';
 import { deferred } from '../workspaceFixture';
 import { setActivePinia } from 'pinia';
@@ -321,7 +324,7 @@ it('首次检测区分扫描为空、无法确认、认证失败和配置读取�
   ]);
 });
 
-it('首次检测无可用项时管理员可以进入工作区，且不保存空选择', async () => {
+it('首次检测无可用项时只提供 API Key 引导，不允许跳过或保存空选择', async () => {
   const settings = useSettingsStore();
   const harnesses = [
     { ...mockHarness('codex'), available: false, program_detected: false },
@@ -350,12 +353,202 @@ it('首次检测无可用项时管理员可以进入工作区，且不保存空�
   ]);
   expect(page.text()).toContain('已检测到程序，接入失败');
   expect(page.text()).toContain('已发现连接，网络异常，暂时无法验证');
-  await page
-    .findAll('button')
-    .find((b) => b.text().includes('进入工作区'))!
-    .trigger('click');
-  expect(page.emitted('enter')).toHaveLength(1);
+  expect(page.text()).not.toContain('进入工作区');
+  expect(page.text()).toContain('使用 API Key');
   expect(confirm).not.toHaveBeenCalled();
+});
+
+it('首次引导仅恢复已发现且关闭的工具，未安装的继续等待用户选择', async () => {
+  const settings = useSettingsStore();
+  const { client } = useAuthStore();
+  const harnesses = ['opencode', 'dsh'].map((id) => ({
+    ...mockHarness(id),
+    program_detected: id === 'opencode',
+    available: false,
+    personal_enabled: false,
+    reason: 'PERSONAL_DISABLED',
+  }));
+  settings.accountSettings = mockAccount(harnesses).settings;
+  settings.accountCapabilities = { harnesses };
+  vi.spyOn(settings, 'refreshCapabilities').mockResolvedValue({ harnesses });
+  vi.spyOn(client, 'managementRequest').mockResolvedValue(missingProgram);
+  const before = mockPage('opencode', false);
+  vi.spyOn(client, 'personalPage').mockResolvedValue(before);
+  const enable = vi
+    .spyOn(client, 'setPersonalEnabled')
+    .mockResolvedValue(mockPage('opencode', true));
+  mount(FirstUsePage);
+  await flushPromises();
+  expect(enable).toHaveBeenCalledExactlyOnceWith('opencode', before.revision, true);
+});
+
+async function firstKey(installed: string[], setup?: (keys: KeyPage) => void) {
+  const settings = useSettingsStore();
+  const { client } = useAuthStore();
+  const harnesses = ['codex', 'opencode', 'dsh'].map((id) => ({
+    ...mockHarness(id),
+    available: false,
+    program_detected: installed.includes(id),
+  }));
+  const keys: KeyPage = {
+    providers: [
+      {
+        id: 'deepseek',
+        name: 'DeepSeek',
+        url: 'https://deepseek.invalid',
+        targets: ['opencode', 'dsh'],
+      },
+      {
+        id: 'openai',
+        name: 'OpenAI',
+        url: 'https://openai.invalid',
+        targets: ['codex', 'opencode', 'dsh'],
+      },
+    ],
+    harnesses: Object.fromEntries(
+      harnesses.map((h) => [
+        h.harness_id,
+        { revision: 1, entries: [], reason: h.program_detected ? null : 'disabled' },
+      ]),
+    ),
+  };
+  setup?.(keys);
+  settings.accountCapabilities = { harnesses };
+  settings.accountSettings = mockAccount(harnesses).settings;
+  vi.spyOn(settings, 'refreshCapabilities').mockImplementation(async () => {
+    settings.accountCapabilities = structuredClone({ harnesses });
+    return { harnesses };
+  });
+  const confirm = vi.spyOn(settings, 'confirmChoice').mockResolvedValue();
+  vi.spyOn(client, 'apiKeys').mockImplementation(async () => structuredClone(keys));
+  const program = vi.spyOn(client, 'managementRequest').mockResolvedValue(missingProgram);
+  const save = vi.spyOn(client, 'changeApiKey').mockImplementation(async (h) => {
+    const target = harnesses.find((row) => row.harness_id === h)!;
+    target.available = true;
+    target.models = [{ ...first, files: null, supports_title: true, supports_summary: true }];
+    return keys.harnesses[h];
+  });
+  const page = mount(FirstUsePage);
+  await flushPromises();
+  const click = async (label: string) => {
+    await page
+      .findAll('button')
+      .find((b) => b.text().includes(label))!
+      .trigger('click');
+    await flushPromises();
+  };
+  await click('使用 API Key');
+  const picker = '[aria-label="选择供应商"]';
+  async function choose(index: number) {
+    await page.get(picker).trigger('click');
+    await page.findAll('[role=menuitem]')[index].trigger('click');
+    await flushPromises();
+  }
+  return { page, keys, program, save, confirm, harnesses, click, choose, picker };
+}
+
+it('首次 Key 安装期间锁定供应商但允许输入，安装后保留手动取消项并只配置所选工具', async ({
+  onTestFinished,
+}) => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { page, keys, program, save, confirm, harnesses, click, choose, picker } = await firstKey([
+    'opencode',
+  ]);
+  await choose(0);
+  expect(page.find('[aria-label="一键安装 Codex"]').exists()).toBe(false);
+  const open = page.get('[aria-label="OpenCode"]');
+  expect(open.attributes('aria-pressed')).toBe('true');
+  await open.trigger('click');
+  program.mockResolvedValue({
+    readiness: 'busy',
+    installation: { stage: 'preparing', target: 'cli' },
+  });
+  await click('一键安装');
+  expect(page.get(picker).attributes('disabled')).toBeDefined();
+  const key = page.get('#first-key');
+  expect(key.attributes('disabled')).toBeUndefined();
+  const sample = crypto.randomUUID();
+  await key.setValue(sample);
+  expect(page.get('[type=submit]').attributes('disabled')).toBeDefined();
+  keys.harnesses.dsh.reason = null;
+  harnesses[2].program_detected = true;
+  program.mockResolvedValue({ readiness: 'ready', installation: { stage: 'completed' } });
+  await vi.advanceTimersByTimeAsync(1500);
+  await flushPromises();
+  expect(page.get(picker).attributes('disabled')).toBeUndefined();
+  expect(open.attributes('aria-pressed')).toBe('false');
+  expect(page.get('[aria-label="DeepSeek Harness"]').attributes('aria-pressed')).toBe('true');
+  await page.get('form').trigger('submit');
+  await flushPromises();
+  expect(save).toHaveBeenCalledExactlyOnceWith('dsh', 1, { provider: 'deepseek', key: sample });
+  expect(confirm).not.toHaveBeenCalled();
+  await click('开始聊天');
+  expect(confirm).toHaveBeenCalledWith('dsh', 'one', null);
+});
+
+it('首次 Key 没有兼容程序时提示安装，切换供应商丢弃原 Key', async () => {
+  const { page, choose } = await firstKey(['codex']);
+  await choose(0);
+  expect(page.text()).toContain('至少安装');
+  await page.get('#first-key').setValue(crypto.randomUUID());
+  expect(page.get('[type=submit]').attributes('disabled')).toBeDefined();
+  await choose(1);
+  expect((page.get('#first-key').element as HTMLInputElement).value).toBe('');
+  expect(page.get('[aria-label="Codex"]').attributes('aria-pressed')).toBe('true');
+});
+
+it('首次 Key 部分成功可继续，也能只重试失败的 Harness', async () => {
+  const { page, save, choose } = await firstKey(['opencode', 'dsh']);
+  await choose(0);
+  save.mockRejectedValueOnce(
+    new ApiError(409, { code: 'REVISION_CONFLICT', message: '请核对连接', retryable: true }),
+  );
+  await page.get('#first-key').setValue(crypto.randomUUID());
+  await page.get('form').trigger('submit');
+  await flushPromises();
+  expect(page.text()).toContain('继续选择模型');
+  await page.get('[aria-label="重试 OpenCode"]').trigger('click');
+  await flushPromises();
+  expect(save.mock.calls.map(([h]) => h)).toEqual(['opencode', 'dsh', 'opencode']);
+  expect(page.text()).toContain('开始聊天');
+});
+
+it('首次复用本机 Key 仅向新目标传来源，丢失回执后核对同组而不重复写入', async () => {
+  const local = {
+    id: 'native',
+    revision: 4,
+    group: 'group',
+    alias: '本机',
+    origin: 'host',
+    enabled: true,
+    shareable: true,
+    provider: 'deepseek',
+    suffix: '1234',
+  };
+  const { page, save, keys, choose } = await firstKey(['opencode', 'dsh'], (snapshot) => {
+    snapshot.harnesses.opencode.entries = [local, { ...local, id: 'other', shareable: false }];
+  });
+  await choose(0);
+  const options = page.findAll('option');
+  expect(options).toHaveLength(2);
+  await page.get('select').setValue((options[1].element as HTMLOptionElement).value);
+  expect(page.find('#first-key').exists()).toBe(false);
+  save.mockImplementationOnce(async () => {
+    keys.harnesses.dsh.entries = [{ ...local, id: 'stored', origin: null }];
+    throw new Error('lost receipt');
+  });
+  await page.get('form').trigger('submit');
+  await flushPromises();
+  expect(save).toHaveBeenCalledExactlyOnceWith('dsh', 1, {
+    provider: 'deepseek',
+    source: { harness: 'opencode', native: true, id: 'native', revision: 4, group: 'group' },
+  });
+  expect(page.find('[aria-label="重试 DeepSeek Harness"]').exists()).toBe(false);
+  expect(page.get('[type=submit]').attributes('disabled')).toBeDefined();
+  expect(page.text()).not.toContain('开始聊天');
 });
 
 it.each(['title', 'summary', 'configuration'] as const)('%s 用分组区分同名模型，选中后只显示模型名', async (purpose) => {

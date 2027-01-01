@@ -182,10 +182,8 @@ watch([confirmed, confirmedChild], () => rightSwipe?.cancel(), { flush: 'sync' }
 watch(mobileDrawerOpen, (open) => {
   if (open && isMobile.value) rightSidebar.change(false);
 });
-// An empty scan can be dismissed for this workspace without persisting a fake choice.
-const deferredFirstChoice = ref(false);
 const showFirstUse = computed(
-  () => !!settings.accountSettings && settings.needsFirstUseConfirmation && !deferredFirstChoice.value,
+  () => !!settings.accountSettings && settings.needsFirstUseConfirmation,
 );
 watch(
   showFirstUse,
@@ -777,10 +775,7 @@ function selectNode(id: string) {
 <template>
   <template v-if="!revoked">
     <ClientUpdatePrompt v-if="confirmed && !showFirstUse" />
-    <FirstUsePage
-      v-if="showFirstUse && settings.isInitialized"
-      @enter="deferredFirstChoice = true"
-    />
+    <FirstUsePage v-if="showFirstUse && settings.isInitialized" />
     <main v-else-if="showFirstUse" class="grid h-full place-items-center">
       <Button v-if="settingsError" variant="outline" @click="loadSettings()">
         {{ settingsError }}，重试
