@@ -120,6 +120,7 @@ class Grant:
     task: asyncio.Task | None = field(default=None)
     timing: Timing | None = None
     observing: bool = False
+    key_source: Grant | None = None
     discovery: Discovery = field(default_factory=Discovery)
 
     @property
@@ -181,6 +182,8 @@ class Grant:
             self.task.cancel()
 
     def check(self):
+        if self.key_source:
+            self.key_source.check()
         auth = self.service.auth
         if self.timing:
             self.timing.check()

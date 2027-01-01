@@ -58,7 +58,16 @@ class Model(Record):
     program_fingerprint: Annotated[str, Field(max_length=256)] | None = None
 
 
+class ManagedKey(Record):
+    provider: Tag
+    group: Identifier
+    suffix: str = Field(max_length=4)
+
+
 class Profile(Record):
+    managed_key: ManagedKey | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     alias: Name
     kind: Tag
     provider: Tag
@@ -82,6 +91,8 @@ class Profile(Record):
 
     @model_validator(mode="after")
     def _destination(self) -> Self:
+        if self.managed_key and self.purpose != "api_key":
+            raise ValueError("invalid key binding")
         if self.direct_endpoint and (
             self.kind != "custom" or not self.endpoint_id or self.intranet_pin
         ):

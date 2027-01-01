@@ -18,6 +18,7 @@ import {
   RefreshCw,
   ClipboardCheck,
   KeyRound,
+  KeySquare,
   Users,
   ListChecks,
   Check,
@@ -102,12 +103,14 @@ const localAdmin = computed(() => admin.value && viewer.value?.entry === 'local'
 const DemoSettings = defineAsyncComponent(() => import('@/components/settings/DemoSettings.vue'));
 const AuditPanel = defineAsyncComponent(() => import('@/components/settings/AuditPanel.vue'));
 const AcceptanceSettings = defineAsyncComponent(() => import('@/components/settings/AcceptanceSettings.vue'));
+const ApiKeySettings = defineAsyncComponent(() => import('@/components/settings/ApiKeySettings.vue'));
 const RemoteSettings = defineAsyncComponent(()=>import('@/remote/RemoteSettings.vue'));
 const PublicAccess = defineAsyncComponent(() => import('@/components/settings/PublicAccess.vue'));
 
 const allItems = [
   { id: 'appearance', label: '外观与阅读', icon: Palette },
   { id: 'model', label: '模型与搜索', icon: Cpu },
+  { id: 'api-keys', label: 'API Key 管理', icon: KeySquare },
   { id: 'harness', label: 'Harness 设置', icon: PlugZap },
   { id: 'input', label: '输入与语音', icon: Keyboard },
   { id: 'account', label: '本地访问密码', icon: KeyRound },
@@ -130,6 +133,7 @@ function visible(id: NavId) {
     case 'demo': return admin.value && can?.includes('demo.manage');
     case 'audit': return admin.value && can?.includes('audit.read');
     case 'public': return localAdmin.value || !!remote?.manage;
+    case 'api-keys': return admin.value && can?.includes('harness.manage');
     case 'harness': return harnessTabs.value.length > 0;
     case 'acceptance': return admin.value && can?.includes('harness.manage') && acceptanceTabs.value.length > 0;
     default: return true;
@@ -950,6 +954,12 @@ async function handleConfirmRestore() {
             </Button>
           </div>
         </section>
+
+        <ApiKeySettings
+          v-if="activeTab === 'api-keys' && visible('api-keys')"
+          :key="viewer?.session.id"
+          @open-harness="openHarness(`provider-${$event}`)"
+        />
 
         <!-- 切换分组时保留尚未保存的程序路径，关闭设置后释放。 -->
         <AccountHarnessPanel

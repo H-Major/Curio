@@ -168,6 +168,7 @@ class Vault:
             item.credential_ref,
             *(["direct"] if item.direct_endpoint else []),
             *([item.intranet_pin] if item.intranet_pin else []),
+            *([item.managed_key.model_dump()] if item.managed_key else []),
         ]
 
     def _path(self, item: Connection, *, create=False):

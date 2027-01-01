@@ -17,6 +17,7 @@ import { trackWrite } from '@/lib/developmentWrites';
 import { callbackForm } from '@/lib/personal';
 import { ManagementClient, pathId } from './admin';
 import { PersonalClient } from './personal';
+import type { KeyChange, KeyPage, KeyState } from '@/types/apiKeys';
 import type { HarnessFeatures } from '@/types/api';
 
 function text(value: unknown): value is string {
@@ -134,7 +135,7 @@ function requestTimeout(path: string, method: string) {
   // The server budgets file verification and local bootstrap separately.
   if (
     (method === 'POST' &&
-      /^\/connection\/(?:[a-zA-Z0-9_-]+\/)?(?:check|connect|connections|local\/confirm)$/.test(
+      /^\/connection\/(?:[a-zA-Z0-9_-]+\/)?(?:check|connect|connections|api-key|local\/confirm)$/.test(
         path,
       )) ||
     (method === 'PATCH' &&
@@ -707,6 +708,20 @@ export class IdentityClient {
   async sessions() {
     this.authenticated();
     return this.request<{ items: DeviceSession[] }>('/auth/sessions');
+  }
+
+  async apiKeys() {
+    this.authenticated();
+    return this.request<KeyPage>('/connection/api-keys');
+  }
+
+  async changeApiKey(harness: string, revision: number, body: KeyChange) {
+    this.authenticated();
+    return this.request<KeyState>('/connection/' + pathId(harness) + '/api-key', {
+      method: 'POST',
+      revision,
+      body,
+    });
   }
 
   async endpointChoices() {

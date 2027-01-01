@@ -613,3 +613,45 @@ it.each([false, true])('体验模型勾选即时反馈并按修订依次写入�
     expect(JSON.parse(String(secondWrite.body)).catalog_revision).toBe(String(revision));
   }
 });
+
+it('API Key 管理按供应商勾选，部分失败只重试失败项，修改范围不回传 Key', async () => {
+  const { auth } = await fixture();
+  const settings = useSettingsStore();
+  settings.accountCapabilities = { harnesses: ['codex', 'opencode', 'dsh'].map(mockHarness) };
+  vi.spyOn(settings, 'refreshCapabilities').mockResolvedValue(settings.accountCapabilities);
+  await show();
+  const nav = page().get('nav').text();
+  expect(nav.indexOf('API Key 管理')).toBeLessThan(nav.indexOf('Harness 设置'));
+  await click('API Key 管理');
+  await vi.waitFor(() => expect(page().find('#managed-key').exists()).toBe(true));
+  const targets = () => page().findAll('form button[aria-pressed]');
+  expect(targets()).toHaveLength(0);
+  await page().get('[aria-label="选择供应商"]').trigger('click');
+  await page().get('[aria-label="搜索供应商"]').setValue('openai');
+  await page().get('[role="menuitem"]').trigger('click');
+  expect(targets().map((t) => t.attributes('aria-pressed'))).toEqual(['true', 'true', 'true']);
+  await targets()[1].trigger('click');
+  const sample = crypto.randomUUID();
+  await page().get('#managed-key').setValue(sample);
+  const save = vi.spyOn(auth.client, 'changeApiKey').mockRejectedValueOnce(new Error());
+  await click('配置');
+  await vi.waitFor(() => expect(page().text()).toContain('重试失败项'));
+  expect(save.mock.calls.map(([h]) => h)).toEqual(['codex', 'dsh']);
+  await click('重试失败项');
+  await vi.waitFor(() => expect(page().find('[aria-label="管理 OpenAI"]').exists()).toBe(true));
+  await vi.waitFor(() =>
+    expect((page().get('#managed-key').element as HTMLInputElement).value).toBe(''),
+  );
+  expect(save.mock.calls.map(([h]) => h)).toEqual(['codex', 'dsh', 'codex']);
+  expect(JSON.stringify(getActivePinia()!.state.value)).not.toContain(sample);
+  await page().get('[aria-label="管理 OpenAI"]').trigger('click');
+  await click('修改应用范围');
+  await targets()[1].trigger('click');
+  await click('保存');
+  expect(save.mock.calls.at(-1)?.[2]).toMatchObject({ source: { harness: 'codex' } });
+  expect(save.mock.calls.at(-1)?.[2].key).toBeUndefined();
+  await page().get('[aria-label="管理 OpenAI"]').trigger('click');
+  await click('删除 API Key');
+  await confirm('删除 API Key');
+  await vi.waitFor(() => expect(page().find('[aria-label="管理 OpenAI"]').exists()).toBe(false));
+});

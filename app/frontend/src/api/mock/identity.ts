@@ -1,3 +1,4 @@
+import type { KeyPage } from '@/types/apiKeys';
 import { passwordError, passwordMinimum } from '@/lib/authForms';
 import { mockAdminDemo } from './experience';
 import { mockHarnessIds } from './accountHarness';
@@ -58,6 +59,25 @@ export class MockIdentityServer {
   private nativeListings = new Map<string, NativeListing>();
   private administrator?: Authenticated['user'];
   private acceptanceJobs = new Map<string, { id: string; items: { harness_id: string }[] }>();
+  private keys: KeyPage = {
+    providers: [
+      {
+        id: 'deepseek',
+        name: 'DeepSeek',
+        url: 'https://deepseek.invalid',
+        targets: ['opencode', 'dsh'],
+      },
+      {
+        id: 'openai',
+        name: 'OpenAI',
+        url: 'https://openai.invalid',
+        targets: ['codex', 'opencode', 'dsh'],
+      },
+    ],
+    harnesses: Object.fromEntries(
+      mockHarnessIds.map((h) => [h, { revision: 1, reason: null, entries: [] }]),
+    ),
+  };
   private connections = new MockConnections();
   private personal = new Map<string, PersonalPage[]>();
   private password?: string;
@@ -280,6 +300,41 @@ export class MockIdentityServer {
           total,
           received: this.speechInstalled ? total : 0,
         });
+      }
+      if (route === '/connection/api-keys' && method === 'GET')
+        return owner.role === 'admin' ? ok(this.keys) : denied();
+      const targetKey = /^\/connection\/([^/]+)\/api-key$/.exec(route)?.[1];
+      if (targetKey && method === 'POST') {
+        if (owner.role !== 'admin') return denied();
+        const { key, provider, source, replace_id, remove_id } = payload;
+        const state = this.keys.harnesses[targetKey];
+        if (!this.keys.providers.some((p) => p.id === provider && p.targets.includes(targetKey)))
+          return absent();
+        const old = state.entries.find((e) => e.id === (replace_id || remove_id));
+        if ((replace_id || remove_id) && old?.provider !== provider) return absent();
+        if (headers.get('If-Match') !== JSON.stringify(String(old?.revision ?? state.revision)))
+          return conflict();
+        if (!remove_id) {
+          const prior =
+            source &&
+            this.keys.harnesses[source.harness]?.entries.find(
+              (e) => e.id === source.id && e.provider === provider,
+            );
+          if (!prior && !key) return denied();
+          const group = prior?.group ?? (await fixtureTag(provider + key));
+          if (state.entries.some((e) => e.group === group)) return ok(state);
+          state.entries.push({
+            id: id(),
+            group,
+            provider,
+            revision: 1,
+            enabled: true,
+            suffix: prior?.suffix ?? (key.length >= 12 ? key.slice(-4) : ''),
+          });
+        }
+        state.entries = state.entries.filter((e) => e !== old);
+        state.revision++;
+        return ok(state);
       }
       if (route === '/connection/endpoints' && method === 'GET')
         return ok({ items: this.endpoints });

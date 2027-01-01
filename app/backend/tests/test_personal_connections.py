@@ -2024,3 +2024,67 @@ async def test_independent_sites_keep_separate_connection_keys(tmp_path, monkeyp
                 identity_version=item.identity_version,
                 authorize=lambda current, expected=item: current == expected,
             ) == {"type": "api", "key": secret}
+
+
+async def test_managed_api_key(tmp_path):
+    from pydantic import SecretStr
+
+    from personal_connections.key_catalog import PRODUCTS, connection
+    from personal_connections.profiles import connect
+
+    secret = token()
+    for name, product in PRODUCTS.items():
+        for h in product.targets:
+            profile, _ = connect(None, h, connection(h, name, SecretStr(secret)))
+            assert profile.purpose == "api_key"
+            if profile.kind == "custom":
+                assert profile.base_url == product.url and profile.models
+    async with site(tmp_path, "codex", "opencode", "dsh", members=0) as (driver, owner):
+        listing = await owner.get("/connection/api-keys")
+        states = listing["harnesses"]
+
+        async def apply(h, body, status=200, revision=None):
+            return await owner.request(
+                "POST",
+                root(h) + "/api-key",
+                body,
+                status=status,
+                headers=condition(revision or states[h]["revision"]),
+            )
+
+        new = {"provider": "openai", "key": secret}
+        codex = await apply("codex", new)
+        assert secret not in str(codex)
+        entry = codex["entries"][0]
+        assert entry["suffix"] == secret[-4:]
+        assert await apply("codex", new, revision=codex["revision"]) == codex
+        source = {"harness": "codex", "id": entry["id"], "revision": entry["revision"]}
+        await apply("opencode", {"provider": "google", "source": source}, 422)
+        linked = await apply("dsh", {"provider": "openai", "source": source})
+        assert linked["entries"][0]["group"] == entry["group"]
+        assert not driver.verifications
+        await apply("codex", {**new, "key": token()}, 409, codex["revision"])
+        replacement = await apply(
+            "codex",
+            {**new, "key": token(), "replace_id": entry["id"]},
+            revision=entry["revision"],
+        )
+        assert replacement["entries"][0]["group"] != entry["group"]
+        await apply("opencode", {"provider": "openai", "source": source}, 404)
+        await apply(
+            "opencode",
+            {"provider": "groq", "key": secret, "base_url": "https://example.invalid"},
+            422,
+        )
+        await apply("dsh", {"provider": "zhipuai-coding-plan", "key": secret}, 422)
+        oc = await apply("opencode", {"provider": "groq", "key": secret})
+        assert oc["entries"][0]["group"] != entry["group"]
+        assert len(vault(owner).list("opencode").connections[0].models) == 2
+        old = linked["entries"][0]
+        removed = await apply(
+            "dsh",
+            {"provider": "openai", "remove_id": old["id"]},
+            revision=old["revision"],
+        )
+        assert not removed["entries"]
+        check_live_files(tmp_path, secret)

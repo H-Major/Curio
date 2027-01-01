@@ -290,6 +290,8 @@ declare(
 declare(
     WORKSPACE,
     Permission(Audience.ADMIN, remote=True),
+    "GET /connection/api-keys",
+    "POST /connection/{harness_id}/api-key",
     "GET /connection/native",
     "PATCH /connection/native",
     "GET /connection/{harness_id}/native",

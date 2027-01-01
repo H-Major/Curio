@@ -7,8 +7,8 @@ from harness_plugins.registry import BUILTINS
 from identity.admin import Match
 from identity.contracts import Activation
 
+from . import api_keys, local, native
 from . import contracts as dto
-from . import local, native
 from .actions import Actions
 from .profiles import valid
 
@@ -177,6 +177,18 @@ def register(router, runtime, registry=BUILTINS):
                 req: Request, id: str, body: dto.Edit, match: Match = None
             ):
                 return await actions(req).update(id, body, match)
+
+    @router.get("/connection/api-keys", response_model=api_keys.Page)
+    async def keys(req: Request):
+        return api_keys.page(lambda h: Actions(runtime, req, h))
+
+    @router.post("/connection/{harness_id}/api-key", response_model=api_keys.State)
+    async def key_change(
+        req: Request, harness_id: str, body: api_keys.Change, match: Match = None
+    ):
+        return await api_keys.change(
+            lambda h: Actions(runtime, req, h), harness_id, body, match
+        )
 
     for spec in registry.all():
         adapter(spec)

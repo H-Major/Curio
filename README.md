@@ -152,6 +152,8 @@ Linux / WSL2 源码版运行 setup 后可用 `curio` 打开浏览器。已有实
 | Antigravity | Google 订阅 / Gemini API Key |
 | DeepSeek Harness | DeepSeek 订阅（本机授权，跨设备可用）/ 官方 API Key / 自定义服务 |
 
+有自己的 API Key 时，打开「设置 → API Key 管理」，选择供应商、填入 Key，确认要使用的 Harness 后点「配置」。可在同一页修改应用范围、更换或删除 Key。[支持的供应商与配置说明](docs/产品设计/APIKey管理PRD.md)
+
 在对应 Harness 的设置页管理程序更新与版本回退。「连接」区自动列出本机来源，可逐条启停或点击「刷新来源」。如需保存独立副本，在服务电脑上选择「添加连接 → 从本机导入」。OpenCode 和 DeepSeek Harness 可在「添加连接 → 自定义服务」直接填写 HTTPS 服务地址、模型 ID 和可选的 API Key。更换地址请使用「替换连接」。
 
 <a id="5-在部署机开发项目"></a>
