@@ -22,7 +22,7 @@ function* play(phone: boolean) {
   yield 650;
   yield* click('model-picker-trigger', phone);
   page.value = 'model';
-  yield 2200;
+  yield phone ? 2200 : 880; // Desktop: 880 ms pause + 440 ms travel = 1320 ms.
 
   if (phone) {
     yield* click('model-option-' + model.value.id, true);
