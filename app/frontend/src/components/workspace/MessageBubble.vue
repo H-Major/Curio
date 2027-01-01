@@ -10,7 +10,7 @@ import {
   ref,
   watch,
 } from 'vue';
-import { AlertTriangle, FileText, Globe, RotateCcw } from 'lucide-vue-next';
+import { AlertTriangle, RotateCcw } from 'lucide-vue-next';
 import AnswerDownload from '@/components/attachments/AnswerDownload.vue';
 import AttachmentTypeIcon from '@/components/attachments/AttachmentTypeIcon.vue';
 import { formatFileSize } from '@/engine/attachmentRules';
@@ -18,7 +18,6 @@ import SessionNote from './SessionNote.vue';
 import FollowupBubble from './FollowupBubble.vue';
 import MessageAttachmentStrip from '@/components/attachments/MessageAttachmentStrip.vue';
 import Alert from '@/components/ui/Alert.vue';
-import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
 import {
   ThrottledRenderController,
@@ -50,9 +49,17 @@ import AnswerBranchMenu from './AnswerBranchMenu.vue';
 
 import { useTimelineStore } from '@/stores/timeline';
 import { useTimelineElapsed } from '@/composables/useTimelineElapsed';
-import { blocks } from '@/engine/timeline';
-import { formatDuration } from '@/engine/runDetails';
+import { blocks, type Block } from '@/engine/timeline';
+import {
+  buildStatusMeta,
+  formatStatusDuration,
+  hasActiveToolInItems,
+  hasTrailingTextAfterOffset,
+  resolveTurnStatus,
+  type ExecutionStatusHeader,
+} from '@/engine/executionStatus';
 import ChangedFiles from '@/components/development/ChangedFiles.vue';
+import ExecutionStatusRow from '@/components/development/ExecutionStatusRow.vue';
 const TimelineBlock = defineAsyncComponent(
   () => import('@/components/development/TimelineBlock.vue'),
 );
@@ -228,7 +235,6 @@ const savedChangedFiles = computed(() =>
     ? props.version?.changed_files
     : undefined,
 );
-const elapsed = useTimelineElapsed(() => timeline.value?.head, isStreamingRun);
 const effectiveRawText = computed(() => shownRun.value?.text ?? props.version?.raw_text ?? '');
 const effectiveStatus = computed(
   () => shownRun.value?.visible_status ?? props.version?.status ?? 'completed',
@@ -237,18 +243,58 @@ const effectiveStatus = computed(
 const runningActivity = computed(() =>
   effectiveStatus.value === 'running' ? shownRun.value?.tool_activity : null,
 );
-const runningLabel = computed(() => {
-  if (effectiveStatus.value === 'queued') return '排队中';
-  if (effectiveStatus.value === 'cancelling') return '取消中';
-  if (timeline.value?.head.phase === 'waiting_user') return '等待答复';
-  if (timeline.value?.head.phase === 'settling') return '正在核实任务结果';
-  if (timeline.value?.head.phase === 'collecting') return '正在整理交付文件';
-  if (timeline.value?.head.phase === 'ended') return '正在同步回答';
-  if (runningActivity.value === 'search') return '网页搜索中';
-  if (runningActivity.value === 'attachment') return '读取附件中';
-  if (timeline.value?.items.some((i) => i.kind === 'tool' && i.body.state === 'in_progress'))
-    return '执行中';
-  return '正在思考';
+const fallbackElapsedActive = computed(
+  () =>
+    isStreamingRun.value &&
+    (effectiveStatus.value === 'running' || effectiveStatus.value === 'cancelling'),
+);
+const elapsed = useTimelineElapsed(() => timeline.value?.head, isStreamingRun, {
+  fallbackTicking: fallbackElapsedActive,
+  resetKey: () => executionId.value || props.version?.id || '',
+});
+const timelineEnded = computed(
+  () => !isStreamingRun.value || timeline.value?.head.phase === 'ended',
+);
+const toolBlocks = computed(() =>
+  timelineBlocks.value.filter((block) => block.items[0]?.kind === 'tool'),
+);
+const hasActiveTool = computed(
+  () =>
+    !timelineEnded.value &&
+    (timeline.value?.items.some(
+      (i) => i.kind === 'tool' && (i.body.state === 'in_progress' || i.body.state === 'pending'),
+    ) ??
+      false),
+);
+const backgroundCount = computed(() => timeline.value?.head.background_count ?? 0);
+const turnElapsedMs = computed<number | null>(() => {
+  if (elapsed.value !== null) return elapsed.value;
+  if (!timeline.value && props.version?.execution_summary?.duration_ms != null) {
+    return props.version.execution_summary.duration_ms;
+  }
+  return null;
+});
+const turnStatus = computed(() =>
+  resolveTurnStatus({
+    effectiveStatus: effectiveStatus.value,
+    isStreamingRun: isStreamingRun.value,
+    head: timeline.value?.head,
+    hasActiveTool: hasActiveTool.value,
+    toolActivity: runningActivity.value,
+  }),
+);
+const turnDurationText = computed(() =>
+  turnStatus.value.showElapsed
+    ? formatStatusDuration(turnElapsedMs.value, isStreamingRun.value)
+    : '',
+);
+const activeTailToolBlockId = computed<string | null>(() => {
+  if (toolBlocks.value.length < 2) return null;
+  if (!isStreamingRun.value || turnStatus.value.label !== '执行中') return null;
+  const last = toolBlocks.value[toolBlocks.value.length - 1];
+  if (!hasActiveToolInItems(last.items, timelineEnded.value)) return null;
+  if (hasTrailingTextAfterOffset(effectiveRawText.value, last.answer_offset)) return null;
+  return last.id;
 });
 
 const effectiveError = computed(() => shownRun.value?.error ?? props.version?.error ?? null);
@@ -273,6 +319,119 @@ const retryRunId = computed(() => {
   }
   return props.activeRun?.run_id ?? props.version?.run_id;
 });
+
+const topStatusHeader = computed<ExecutionStatusHeader | null>(() => {
+  if (toolBlocks.value.length > 0) return null;
+  if (!isStreamingRun.value && !isRemnant.value) return null;
+  const legacySteps =
+    !timeline.value && isRemnant.value ? props.version?.execution_summary?.total_steps : undefined;
+  return {
+    icon: turnStatus.value.icon,
+    label: turnStatus.value.label,
+    tone: turnStatus.value.tone,
+    motion: turnStatus.value.motion,
+    live: turnStatus.value.live,
+    meta: buildStatusMeta({
+      steps: legacySteps,
+      durationText: turnDurationText.value,
+      backgroundCount: backgroundCount.value,
+    }),
+  };
+});
+
+const bottomStatusHeader = computed<ExecutionStatusHeader | null>(() => {
+  if (toolBlocks.value.length === 1) return null;
+  if (toolBlocks.value.length >= 2) {
+    if (activeTailToolBlockId.value !== null) return null;
+    return {
+      icon: turnStatus.value.icon,
+      label: turnStatus.value.label,
+      tone: turnStatus.value.tone,
+      motion: turnStatus.value.motion,
+      live: turnStatus.value.live,
+      meta: buildStatusMeta({
+        steps: stepCount.value,
+        durationText: turnDurationText.value,
+        backgroundCount: backgroundCount.value,
+      }),
+    };
+  }
+  if (isStreamingRun.value || isRemnant.value) return null;
+  if (backgroundCount.value > 0) {
+    return {
+      icon: 'check',
+      label: '已完成',
+      tone: 'muted',
+      motion: 'none',
+      live: false,
+      meta: buildStatusMeta({
+        durationText: turnDurationText.value,
+        backgroundCount: backgroundCount.value,
+      }),
+    };
+  }
+  if (!timeline.value && props.version?.execution_summary?.total_steps) {
+    return {
+      icon: 'terminal',
+      label: '执行摘要',
+      tone: 'muted',
+      motion: 'none',
+      live: false,
+      meta: buildStatusMeta({
+        steps: props.version.execution_summary.total_steps,
+        durationText: formatStatusDuration(props.version.execution_summary.duration_ms, false),
+      }),
+    };
+  }
+  return null;
+});
+
+function blockHeader(block: Block): ExecutionStatusHeader | null {
+  if (block.items[0]?.kind !== 'tool') return null;
+  if (toolBlocks.value.length === 1) {
+    return {
+      icon: turnStatus.value.icon,
+      label: turnStatus.value.label,
+      tone: turnStatus.value.tone,
+      motion: turnStatus.value.motion,
+      live: turnStatus.value.live,
+      meta: buildStatusMeta({
+        steps: stepCount.value || block.items.length,
+        durationText: turnDurationText.value,
+        backgroundCount: backgroundCount.value,
+      }),
+      showPreview: hasActiveToolInItems(block.items, timelineEnded.value),
+    };
+  }
+  if (block.id === activeTailToolBlockId.value) {
+    return {
+      icon: 'spinner',
+      label: '执行中',
+      tone: 'muted',
+      motion: 'spin',
+      live: true,
+      meta: buildStatusMeta({
+        steps: block.items.length,
+        durationText: turnDurationText.value,
+        backgroundCount: backgroundCount.value,
+      }),
+      showPreview: true,
+    };
+  }
+  return {
+    icon: 'terminal',
+    label: '执行步骤',
+    tone: 'muted',
+    motion: 'none',
+    live: false,
+    meta: buildStatusMeta({ steps: block.items.length }),
+    showPreview: false,
+  };
+}
+
+function blockShowsRetry(block: Block): boolean {
+  return toolBlocks.value.length === 1 && block.items[0]?.kind === 'tool' && !!retryRunId.value;
+}
 
 const canBranchFromAnswer = computed(() => {
   if (props.isHistoricalMode || branchStore.versionBusy(props.branchId)) return false;
@@ -917,49 +1076,35 @@ function handleSelectionCheck() {
         @close="closeAnswerMenu"
         @create="createFromAnswerMenu"
       />
-      <!-- 残文/运行状态徽标 -->
-      <div
-        v-if="isStreamingRun || isRemnant"
-        class="mb-2.5 flex flex-wrap items-center justify-between gap-2"
-      >
-        <div class="flex items-center gap-2">
-          <span
-            v-if="isStreamingRun"
-            role="status"
-            class="inline-flex items-center gap-1.5 text-xs leading-4 font-medium text-[var(--text-muted)]"
-          >
-            <span
-              aria-hidden="true"
-              class="grid size-4 shrink-0 place-items-center text-[var(--accent-primary)] curio-status-pulse"
-            >
-              <Globe v-if="runningActivity === 'search'" class="size-full" />
-              <FileText v-else-if="runningActivity === 'attachment'" class="size-full" />
-              <span v-else class="size-2 rounded-full bg-current" />
-            </span>
-            <span>{{ runningLabel }}</span>
-          </span>
-          <Badge v-else-if="effectiveStatus === 'failed'" variant="danger">生成失败</Badge>
-          <Badge v-else-if="effectiveStatus === 'cancelled'" variant="warning">已取消</Badge>
-          <Badge v-else-if="effectiveStatus === 'interrupted'" variant="danger">已中断</Badge>
-        </div>
-
-        <Button
-          v-if="retryRunId"
-          variant="outline"
-          size="xs"
-          :disabled="!!branchStore.commands[branchId]"
-          :aria-busy="branchStore.commands[branchId]?.kind === 'retry'"
-          @click="emit('retry', retryRunId)"
+      <!-- 纯对话运行中 / 无步骤异常终态：统一状态行 -->
+      <div v-if="topStatusHeader" class="mb-2" data-non-selectable="true" data-guidance-slot>
+        <ExecutionStatusRow
+          :icon="topStatusHeader.icon"
+          :label="topStatusHeader.label"
+          :tone="topStatusHeader.tone"
+          :motion="topStatusHeader.motion"
+          :live="topStatusHeader.live"
+          :meta="topStatusHeader.meta"
         >
-          <RotateCcw
-            :size="13"
-            :stroke-width="1.75"
-            :class="{
-              'motion-safe:animate-spin': branchStore.commands[branchId]?.kind === 'retry',
-            }"
-          />
-          重新发送
-        </Button>
+          <template v-if="retryRunId" #trailing>
+            <Button
+              variant="outline"
+              size="xs"
+              :disabled="!!branchStore.commands[branchId]"
+              :aria-busy="branchStore.commands[branchId]?.kind === 'retry'"
+              @click="emit('retry', retryRunId)"
+            >
+              <RotateCcw
+                :size="13"
+                :stroke-width="1.75"
+                :class="{
+                  'motion-safe:animate-spin': branchStore.commands[branchId]?.kind === 'retry',
+                }"
+              />
+              重新发送
+            </Button>
+          </template>
+        </ExecutionStatusRow>
       </div>
 
       <!-- 锚点定位失效降级提示（绝不猜测高亮，展示原始引用片段） -->
@@ -1020,7 +1165,32 @@ function handleSelectionCheck() {
             v-html="renderedSegments[idx] ?? (idx === 0 ? renderedHtml : '')"
           />
           <div data-non-selectable="true" data-guidance-slot :class="slot.note?'my-4':'my-1.5'">
-            <TimelineBlock v-if="slot.block" :run="executionId" :items="slot.block.items" :ended="!isStreamingRun || timeline?.head.phase==='ended'" />
+            <TimelineBlock
+              v-if="slot.block"
+              :run="executionId"
+              :items="slot.block.items"
+              :ended="timelineEnded"
+              :header="blockHeader(slot.block)"
+            >
+              <template v-if="blockShowsRetry(slot.block)" #trailing>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  :disabled="!!branchStore.commands[branchId]"
+                  :aria-busy="branchStore.commands[branchId]?.kind === 'retry'"
+                  @click="emit('retry', retryRunId!)"
+                >
+                  <RotateCcw
+                    :size="13"
+                    :stroke-width="1.75"
+                    :class="{
+                      'motion-safe:animate-spin': branchStore.commands[branchId]?.kind === 'retry',
+                    }"
+                  />
+                  重新发送
+                </Button>
+              </template>
+            </TimelineBlock>
             <FollowupBubble
 v-if="slot.note"
               :flashing="flashingGuidance === slot.note.item_id"
@@ -1037,6 +1207,43 @@ v-if="slot.note"
           class="curio-prose"
           v-html="renderedSegments[inlineSlots.length]"
         />
+      </div>
+
+      <!-- 多段末尾活跃轻行 / 整轮汇总 / 无工具后台提示 / 旧摘要 -->
+      <div
+        v-if="bottomStatusHeader"
+        class="mt-2"
+        data-non-selectable="true"
+        data-guidance-slot
+        data-bottom-status-row
+      >
+        <ExecutionStatusRow
+          :icon="bottomStatusHeader.icon"
+          :label="bottomStatusHeader.label"
+          :tone="bottomStatusHeader.tone"
+          :motion="bottomStatusHeader.motion"
+          :live="bottomStatusHeader.live"
+          :meta="bottomStatusHeader.meta"
+        >
+          <template v-if="retryRunId" #trailing>
+            <Button
+              variant="outline"
+              size="xs"
+              :disabled="!!branchStore.commands[branchId]"
+              :aria-busy="branchStore.commands[branchId]?.kind === 'retry'"
+              @click="emit('retry', retryRunId)"
+            >
+              <RotateCcw
+                :size="13"
+                :stroke-width="1.75"
+                :class="{
+                  'motion-safe:animate-spin': branchStore.commands[branchId]?.kind === 'retry',
+                }"
+              />
+              重新发送
+            </Button>
+          </template>
+        </ExecutionStatusRow>
       </div>
 
       <template v-if="version && !isStreamingRun && effectiveStatus === 'completed'">
@@ -1075,15 +1282,6 @@ v-for="(warning, index) in version.file_warnings" :key="index"
       </Alert>
     </div>
 
-    <div v-if="timeline && (stepCount || timelineBlocks.length)" class="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]" data-non-selectable="true">
-      <span>{{timeline.head.phase==='waiting_user'?'等待答复':timeline.head.phase==='settling'?'等待交付':isStreamingRun && timeline.head.ticking?'执行中':timeline.head.visible_status==='completed'?'执行完成':'执行结束'}}</span>
-      <span v-if="stepCount">· {{stepCount}} 步</span>
-      <span class="tabular-nums">· {{formatDuration(elapsed)}}</span>
-      <span v-if="timeline.head.background_count">· 后台运行 {{timeline.head.background_count}} 项</span>
-    </div>
-    <div v-else-if="version?.execution_summary?.total_steps" class="mt-2 text-xs text-[var(--text-muted)]">
-      执行摘要 · {{version.execution_summary.total_steps}} 步 {{formatDuration(version.execution_summary.duration_ms)}}
-    </div>
     <ChangedFiles v-if="savedChangedFiles?.length" :files="savedChangedFiles" />
 
     <!-- 图标靠左，下一问按自身宽度靠右，放不下时整块下移。末轮图标保留在滚动内容内。 -->

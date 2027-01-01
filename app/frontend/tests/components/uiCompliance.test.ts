@@ -884,57 +884,72 @@ describe('sidebar minimum width and floating tooltip', () => {
   });
 
   it('MessageBubble shows the current reply activity as visible status text', async () => {
-    const wrapper = mount(MessageBubble, {
-      props: {
-        branchId: 'b-stream',
-        questionMessageId: 'q-1',
-        questionText: '测试流式回复状态',
-        questionCreatedAt: '2026-12-14T00:00:00.000Z',
-        version: null,
-        activeRun: {
-          run_id: 'r-1',
-          branch_id: 'b-stream',
-          message_id: 'q-1',
-          status: 'running',
-          pending_approval: null,
-          completed_version_id: null,
-          updated_at: new Date().toISOString(),
-          answer_version_id: 'av-1',
-          visible_status: 'running',
-          seq: 1,
-          text: '',
-          error: null,
-          model: 'gpt-6-luna',
-          effort: 'medium',
+    vi.useFakeTimers();
+    try {
+      const wrapper = mount(MessageBubble, {
+        props: {
+          branchId: 'b-stream',
+          questionMessageId: 'q-1',
+          questionText: '测试流式回复状态',
+          questionCreatedAt: '2026-12-14T00:00:00.000Z',
+          version: null,
+          activeRun: {
+            run_id: 'r-1',
+            branch_id: 'b-stream',
+            message_id: 'q-1',
+            status: 'running',
+            pending_approval: null,
+            completed_version_id: null,
+            updated_at: new Date().toISOString(),
+            answer_version_id: 'av-1',
+            visible_status: 'running',
+            seq: 1,
+            text: '',
+            error: null,
+            model: 'gpt-6-luna',
+            effort: 'medium',
+          },
         },
-      },
-    });
-    await flushPromises();
-    const status = () => wrapper.get('[role="status"]');
-    expect(status().text()).toBe('正在思考');
-    expect(status().classes()).not.toContain('curio-status-pulse');
-    expect(status().get('[aria-hidden="true"]').classes()).toContain('curio-status-pulse');
-    const run = wrapper.props('activeRun')!;
-    await wrapper.setProps({ activeRun: { ...run, tool_activity: 'search' } });
-    expect(status().text()).toBe('网页搜索中');
-    expect(status().find('svg').exists()).toBe(true);
-    await wrapper.setProps({ activeRun: { ...run, tool_activity: 'attachment' } });
-    expect(status().text()).toBe('读取附件中');
-    await wrapper.setProps({ activeRun: { ...run, tool_activity: null } });
-    expect(status().text()).toBe('正在思考');
-    await wrapper.setProps({
-      activeRun: { ...run, visible_status: 'queued', tool_activity: 'search' },
-    });
-    expect(status().text()).toBe('排队中');
-    expect(status().find('svg').exists()).toBe(false);
-    await wrapper.setProps({
-      activeRun: { ...run, visible_status: 'cancelling', tool_activity: 'attachment' },
-    });
-    expect(status().text()).toBe('取消中');
-    expect(status().find('svg').exists()).toBe(false);
-    await wrapper.setProps({ activeRun: { ...run, visible_status: 'completed' } });
-    expect(wrapper.find('[role="status"]').exists()).toBe(false);
-    wrapper.unmount();
+      });
+      await flushPromises();
+      const status = () => wrapper.get('[role="status"]');
+      const row = () => wrapper.get('[data-execution-status-row]');
+      expect(status().text()).toBe('正在思考');
+      expect(status().classes()).not.toContain('curio-status-pulse');
+      expect(status().get('[aria-hidden="true"]').classes()).toContain('curio-status-pulse');
+      expect(row().html()).not.toContain('--accent-primary');
+      expect(row().find('button').exists()).toBe(false);
+      expect(row().text()).toContain('0s');
+      await vi.advanceTimersByTimeAsync(12000);
+      expect(row().text()).toContain('12s');
+      const run = wrapper.props('activeRun')!;
+      await wrapper.setProps({ activeRun: { ...run, tool_activity: 'search' } });
+      expect(status().text()).toBe('网页搜索中');
+      expect(status().find('svg').exists()).toBe(true);
+      await wrapper.setProps({ activeRun: { ...run, tool_activity: 'attachment' } });
+      expect(status().text()).toBe('读取附件中');
+      await wrapper.setProps({ activeRun: { ...run, tool_activity: null } });
+      expect(status().text()).toBe('正在思考');
+      await wrapper.setProps({
+        activeRun: { ...run, visible_status: 'queued', tool_activity: 'search' },
+      });
+      expect(status().text()).toBe('排队中');
+      expect(status().find('svg').exists()).toBe(false);
+      expect(row().text()).not.toContain('12s');
+      expect(row().text()).not.toContain('0s');
+      await wrapper.setProps({
+        activeRun: { ...run, visible_status: 'cancelling', tool_activity: 'attachment' },
+      });
+      expect(status().text()).toBe('取消中');
+      expect(status().find('svg').exists()).toBe(true);
+      expect(status().get('[aria-hidden="true"]').classes()).toContain('motion-safe:animate-spin');
+      await wrapper.setProps({ activeRun: { ...run, visible_status: 'completed' } });
+      expect(wrapper.find('[role="status"]').exists()).toBe(false);
+      expect(wrapper.find('[data-execution-status-row]').exists()).toBe(false);
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('侧栏找回首问，普通输入框独立，显式丢弃只删除这份首问', async () => {

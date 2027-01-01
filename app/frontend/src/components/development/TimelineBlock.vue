@@ -1,20 +1,26 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { formatDuration, stepKindLabel } from '@/engine/runDetails';
+import { stepKindLabel } from '@/engine/runDetails';
 import { toolSummary } from '@/engine/timeline';
-import { useTimelineElapsed } from '@/composables/useTimelineElapsed';
+import type { ExecutionStatusHeader } from '@/engine/executionStatus';
 import { useRunDetailsMotion } from '@/composables/useRunDetailsMotion';
-import { ChevronRight, Loader2, Check, SquareTerminal } from 'lucide-vue-next';
+import { Loader2, Check, SquareTerminal } from 'lucide-vue-next';
 import { getApiClient } from '@/api/transport';
 import { generateUuid } from '@/lib/utils';
 import { useTimelineStore } from '@/stores/timeline';
 import { useRightSidebar } from '@/composables/useRightSidebar';
 import type { Item } from '@/types/timeline';
+import ExecutionStatusRow from './ExecutionStatusRow.vue';
 import TimelineTool from './TimelineTool.vue';
 import TimelineImage from './TimelineImage.vue';
 import TimelineQuestion from './TimelineQuestion.vue';
 
-const props = defineProps<{ run: string; items: Item[]; ended: boolean }>();
+const props = defineProps<{
+  run: string;
+  items: Item[];
+  ended: boolean;
+  header?: ExecutionStatusHeader | null;
+}>();
 const api = getApiClient();
 const timelines = useTimelineStore();
 const sidebar = useRightSidebar();
@@ -24,11 +30,34 @@ const stopping = ref(false);
 const issue = ref('');
 const group = computed(() => toolSummary(props.items, props.ended));
 const current = computed(() => group.value?.current);
-const elapsed = useTimelineElapsed(
-  () => (current.value ? timelines.views[props.run]?.head : undefined),
-  computed(() => !!current.value),
-);
-const duration = computed(() => formatDuration(group.value?.duration(elapsed.value)));
+const effectiveHeader = computed<ExecutionStatusHeader | null>(() => {
+  if (!group.value) return null;
+  if (props.header) return props.header;
+  if (current.value) {
+    return {
+      icon: 'spinner',
+      label: '执行中',
+      tone: 'muted',
+      motion: 'spin',
+      live: true,
+      meta: [`${props.items.length} 步`],
+      showPreview: true,
+    };
+  }
+  return {
+    icon: 'terminal',
+    label: '执行步骤',
+    tone: 'muted',
+    motion: 'none',
+    live: false,
+    meta: [`${props.items.length} 步`],
+    showPreview: false,
+  };
+});
+const previewText = computed(() => {
+  if (!effectiveHeader.value?.showPreview || !current.value) return null;
+  return current.value.label || stepKindLabel(current.value.kind);
+});
 const labels = {
   running: '运行中',
   waiting_user: '等待答复',
@@ -54,35 +83,27 @@ async function stop(id: string) {
 
 <template>
   <div class="min-w-0 text-xs leading-5 text-[var(--text-secondary)]" data-timeline-block>
-    <button
-      v-if="group"
-      type="button"
-      class="block w-full cursor-pointer rounded-md px-2 text-left hover:bg-[var(--bg-subtle)]"
-      :aria-expanded="open"
-      @click="open = !open"
+    <ExecutionStatusRow
+      v-if="effectiveHeader"
+      :icon="effectiveHeader.icon"
+      :label="effectiveHeader.label"
+      :tone="effectiveHeader.tone"
+      :motion="effectiveHeader.motion"
+      :live="effectiveHeader.live"
+      :meta="effectiveHeader.meta"
+      :preview="previewText"
+      expandable
+      :expanded="open"
+      @toggle="open = !open"
     >
-      <span class="flex min-h-8 items-center gap-1.5 whitespace-nowrap">
-        <SquareTerminal :size="16" aria-hidden="true" class="shrink-0" />
-        <span class="text-sm font-medium">{{ current ? '执行中' : '执行详情' }}</span>
-        <ChevronRight
-          :size="14"
-          aria-hidden="true"
-          class="shrink-0 transition-transform duration-150 motion-reduce:transition-none"
-          :class="{ 'rotate-90': open }"
-        />
-        <span class="ml-auto tabular-nums text-[var(--text-muted)]">{{ items.length }} 步</span>
-        <span v-if="duration" class="ml-1 tabular-nums text-[var(--text-muted)]">{{
-          duration
-        }}</span>
-      </span>
-      <span v-if="current && !open" class="block truncate pb-1 pl-[22px]" :title="current.label">
-        {{ current.label || stepKindLabel(current.kind) }}
-      </span>
-    </button>
+      <template v-if="$slots.trailing" #trailing>
+        <slot name="trailing" />
+      </template>
+    </ExecutionStatusRow>
     <div ref="groupBody" class="overflow-hidden">
       <div
         v-if="!group || open"
-        :class="{ 'ml-4 border-l border-[var(--border-default)] pl-1': group }"
+        :class="{ 'ml-[7px] border-l border-[var(--border-default)] pl-1': group }"
       >
         <template v-for="item in items" :key="item.item_id">
           <TimelineTool
