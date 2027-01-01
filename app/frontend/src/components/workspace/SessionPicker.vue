@@ -4,7 +4,6 @@ import { PopoverAnchor, PopoverContent, PopoverPortal, PopoverRoot } from 'reka-
 import {
   Check,
   ChevronDown,
-  Layers,
   Monitor,
   Search,
   X,
@@ -14,6 +13,7 @@ import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import { useBranchStore } from '@/stores/branch';
 import { useProjectStore } from '@/stores/project';
+import AllDevicesIcon from '@/remote/AllDevicesIcon.vue';
 import { useControls, useLayer } from '@/remote/controller';
 import { folderColor } from '@/lib/accentTheme';
 import { formatRelativeTime } from '@/lib/utils';
@@ -216,7 +216,7 @@ defineExpose({ show, drop });
                 updateFocus('select');
               "
             >
-              <component :is="d.id ? Monitor : Layers" :size="15" />{{ d.name }}
+              <component :is="d.id ? Monitor : AllDevicesIcon" :size="15" />{{ d.name }}
             </button>
           </div>
           <button
@@ -225,7 +225,7 @@ defineExpose({ show, drop });
             :aria-expanded="expanded"
             @click="expanded = !expanded"
           >
-            <component :is="device ? Monitor : Layers" :size="15" />{{
+            <component :is="device ? Monitor : AllDevicesIcon" :size="15" />{{
               devices.find((d) => d.id === device)?.name
             }}<ChevronDown :size="14" />
           </button>
@@ -243,7 +243,7 @@ defineExpose({ show, drop });
                 expanded = false;
               "
             >
-              <component :is="d.id ? Monitor : Layers" :size="16" />{{ d.name
+              <component :is="d.id ? Monitor : AllDevicesIcon" :size="16" />{{ d.name
               }}<Check
                 v-if="device === d.id"
                 class="ml-auto text-[var(--accent-primary)]"
