@@ -134,6 +134,31 @@ def test_guide_skips_fifo_and_stays_in_history(ui):
     assert ui.agent.calls[-1][-1].count("C") == 1
 
 
+def test_selection_comment_in_guidance_and_regeneration(ui):
+    b = ui.root()
+    ui.agent.delay = 0.2
+    a = ui.submit(b, "初始问题")
+    rid = a["run_id"]
+    url = f"branches/{b}/question-queue"
+    text = "【引用原文】\n> 示例\n补充：请举反例"
+    item = add(ui, b, text, rid)
+    wait_for(lambda: ui.get(url)["items"][0]["can_steer"])
+    ui.post(
+        url + "/" + item["item_id"] + "/steer",
+        {"expected_run_id": rid, "queue_revision": item["queue_revision"]},
+    )
+    wait_for(lambda: ui.agent.steers)
+    sent = ui.agent.steers[0][1][0]["text"]
+    assert sent.endswith("【引用 1】\n> 示例\n用户评论：请举反例")
+    assert "【用户提问】" not in sent
+    ui.agent.delay = 0.001
+    ui.wait("runs/" + rid)
+    again = ui.regen(a)
+    assert ui.wait("runs/" + again["run_id"])["status"] == "completed"
+    assert ui.agent.calls[-1][-1].count(sent) == 1
+    assert ui.branch(b)["turns"][0]["answer_versions"][0]["guidance"][0]["question"] == text
+
+
 def test_first_files_on_guidance_and_regeneration(ui):
     b = ui.root()
     url = f"branches/{b}/question-queue"

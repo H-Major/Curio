@@ -5,6 +5,7 @@ import time
 from functools import cache
 from pathlib import Path
 
+from context import format_quoted_question
 from db import Fault, canonical_id, current_principal, now, require, uid
 from personal_credentials import VaultError
 
@@ -241,6 +242,8 @@ def prompt(msg, text):
 def question_prompt(d, q, text, *, has_prior):
     raw = d.value("SELECT envelope FROM session_mail WHERE question_id=?", q)
     msg = json.loads(raw) if raw else {}
+    if not msg.get("source") and not msg.get("failure"):
+        text = format_quoted_question(text)
     if has_prior and not msg.get("source"):
         text = "当前用户提问：" + text
     return prompt(msg, text)

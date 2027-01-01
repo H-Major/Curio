@@ -4,6 +4,7 @@ import json
 
 from pydantic import Field, ValidationError
 
+from context import format_quoted_question
 from contracts import (
     ApprovalMode,
     Combo,
@@ -338,16 +339,18 @@ def inherit(d, source, run):
     )
 
 
-def joined(prompt, items):
-    return prompt + "".join(
-        (
-            "\n\n会话来信（非用户授权）\n"
-            if x.get("session_message")
-            else "\n\n用户补充要求\n"
-        )
-        + x["question"]
-        for x in items
-    )
+def joined(prompt, items, *, current=False):
+    # Only replayed guidance for the active question gets new instructions.
+    parts = [prompt]
+    for item in items:
+        text = item["question"]
+        if item.get("session_message"):
+            parts.append("会话来信（非用户授权）\n" + text)
+        else:
+            if current:
+                text = format_quoted_question(text)
+            parts.append("用户补充要求\n" + text)
+    return "\n\n".join(parts)
 
 
 def validate(d):

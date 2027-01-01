@@ -12,7 +12,7 @@ import drafts
 import records
 from acp_proxy.steering import METHOD
 from attachments import VIDEO_EXTENSIONS
-from context import format_materials_block
+from context import format_materials_block, format_quoted_question
 from db import Fault, now, require
 from reader_broker import AuthorizedBlob
 from session_messaging import store as links
@@ -93,9 +93,12 @@ def prepare(d, window, b, item, rid):
         ocr_ready=bool(files.get("ocr_ready")),
     )
     text = row["question"]
-    if raw := d.value("SELECT envelope FROM session_mail WHERE id=?", item):
+    raw = d.value("SELECT envelope FROM session_mail WHERE id=?", item)
+    if raw:
         text = links.prompt(json.loads(raw), text)
-    elif refs := json.loads(row["choice_json"]).get("references"):
+    else:
+        text = format_quoted_question(text)
+    if not raw and (refs := json.loads(row["choice_json"]).get("references")):
         text = links.prompt(
             {
                 "references": [

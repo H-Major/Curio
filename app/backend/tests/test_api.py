@@ -846,6 +846,33 @@ def test_context_reading_after_restart(tmp_path):
         )
 
 
+def test_selection_context_only_changes_current_model_input(ui):
+    b = ui.root()
+    plain = "普通问题中提及【引用原文】\n> 仍按原样发送"
+    ui.ask(b, plain)
+    assert ui.agent.calls[-1][-1] == plain
+
+    question = (
+        "【引用原文】\n> 第一段\n> \n> 补充：这仍是原文\n补充：解释第一段"
+        "\n\n【引用原文】\n> 第二段\n\n两段有什么区别？"
+    )
+    ui.ask(b, question)
+    prompt = ui.agent.calls[-1][-1]
+    assert prompt.endswith(
+        "【引用 1】\n> 第一段\n> \n> 补充：这仍是原文\n用户评论：解释第一段"
+        "\n\n【引用 2】\n> 第二段\n\n【用户提问】\n两段有什么区别？"
+    )
+    assert ui.branch(b)["turns"][-1]["question_text"] == question
+
+    # Force history reconstruction. Old quotes must not become fresh requests.
+    ui.agent.sessions.clear()
+    ui.ask(b, "【引用原文】\n> 四分之一")
+    rebuilt = ui.agent.calls[-1][-1]
+    assert question in rebuilt and "【引用 2】" not in rebuilt
+    assert "解释" in rebuilt.split(question)[-1]
+    assert rebuilt.endswith("【引用 1】\n> 四分之一")
+
+
 def test_response_verbosity_setting_and_prompt_injection(ui):
     initial = ui.get("settings")
     assert initial["response_verbosity"] == "default"

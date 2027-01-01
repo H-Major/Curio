@@ -10,6 +10,7 @@ from context import (
     first,
     fit,
     format_materials_block,
+    format_quoted_question,
     rebuild,
     with_response_verbosity,
 )
@@ -516,7 +517,7 @@ def admit(d, scheduler, op, i, data, key):
         room = budget - len(
             fit(
                 with_response_verbosity(
-                    first("", source_info, data["question"]),
+                    first("", source_info, format_quoted_question(data["question"])),
                     verbosity,
                 ),
                 budget,
@@ -616,7 +617,8 @@ def admit(d, scheduler, op, i, data, key):
                 focus_attachment_ids=focus_ids,
             )
             require(not draft["harness_id"], "HARNESS_MISMATCH", 422)
-        rebuild([], p.quote, data["question"], budget)
+        text = data["question"]
+        rebuild([], p.quote, text if mail else format_quoted_question(text), budget)
         if choice and not mail:
             project_choices.remember(d, node["tree_id"], owner, choice, choice_time)
         if (
@@ -820,7 +822,9 @@ def plan(
     q = p.versions[qv]
     prior = p.prior_turns(qv)
     question = followups.joined(
-        links.question_prompt(d, qv, q["body"], has_prior=bool(prior)), notes
+        links.question_prompt(d, qv, q["body"], has_prior=bool(prior)),
+        notes,
+        current=True,
     )
     previous = q["predecessor_version_id"]
 
