@@ -1282,3 +1282,78 @@ async def test_project_session_import(tmp_path, monkeypatch):
         project.rename(tmp_path / "moved")
         project.mkdir()
         await admin.request("POST", url + "import", batch, status=409)
+
+
+def test_path_search_ranking():
+    from development.worker import rank_paths
+
+    paths = ["ab", "ab.py", "cab/", "a_b/", "a/b/"] + [f"more/a/{n}/b" for n in range(30)]
+    items = rank_paths(reversed(paths), "AB")
+    assert len(items) == 20
+    assert [item["path"] for item in items[:5]] == paths[:5]
+
+
+async def test_search_execution_paths(tmp_path):
+    root = tmp_path / "project"
+    root.mkdir()
+    await asyncio.to_thread(subprocess.run, ["git", "init", "-q"], cwd=root, check=True)
+    (root / ".gitignore").write_text("ignored/\n")
+    for name in ("src", "ignored", "node_modules"):
+        (root / name).mkdir()
+        (root / name / "Composer.vue").touch()
+    (root / "link").symlink_to(tmp_path, target_is_directory=True)
+    (root / "src" / "输入 框.md").touch()
+    async with accounts(tmp_path) as (admin,):
+        project = (await create(admin, root))["project"]
+        target = {
+            "project_id": project["id"],
+            "development_id": project["development"]["id"],
+            "action": "search",
+        }
+
+        async def search(query, status=200, **extra):
+            for _ in range(10):
+                page = await admin.request(
+                    "POST",
+                    "/development/files",
+                    dict(target, query=query, **extra),
+                    status=status,
+                )
+                if status != 200 or page["complete"]:
+                    return page.get("items")
+            pytest.fail("search did not finish")
+
+        assert (await search(""))[0] == {"path": "src/", "kind": "directory"}
+        assert await search("cmpsr") == [{"path": "src/Composer.vue", "kind": "file"}]
+        assert (await search("src\\入 框"))[0]["path"] == "src/输入 框.md"
+        await search("", 422, path="")
+        await search("", 422, view_id="0" * 64)
+        await search("", 409, branch_id=uid())
+
+
+def test_auto_search_requires_own_branch(tmp_path, monkeypatch):
+    from test_api import Browser
+
+    from timeline import runtime
+
+    async def stream(prompt, delta, usage, sid, approve):
+        await runtime.directory(runtime.current.get())
+        delta("ok")
+
+    with Browser(tmp_path) as ui:
+        ui.confirm()
+        monkeypatch.setattr(ui.agent, "stream", stream)
+        branch = ui.root()
+        ui.ask(branch, "go")
+        page = ui.get(f"branches/{branch}/sync")
+        folder = page["auto_workspace"]
+        (Path(folder["path"]) / "文档").mkdir()
+        target = {
+            "action": "search",
+            "project_id": folder["project_id"],
+            "development_id": folder["id"],
+        }
+        ui.post("development/files", target, 409)
+        ui.post("development/files", dict(target, branch_id=ui.root()), 409)
+        result = ui.post("development/files", dict(target, branch_id=branch), 200)
+        assert {"kind": "directory", "path": "文档/"} in result["items"]

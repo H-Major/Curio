@@ -7,9 +7,15 @@ import { useSendShortcut } from '@/composables/useSendShortcut';
 import type { Attachment, QuestionEdit, QuestionFiles } from '@/types/api';
 import type { ViewportRect } from '@/lib/floatingPosition';
 import ComposerWriting from './ComposerWriting.vue';
+import { sameSpans, type PathSpan } from '@/lib/pathSpans';
 import SessionNote from './SessionNote.vue';
 
-const props = defineProps<{ question: string; files: QuestionFiles | null; busy: boolean }>();
+const props = defineProps<{
+  question: string;
+  spans?: PathSpan[];
+  files: QuestionFiles | null;
+  busy: boolean;
+}>();
 const emit = defineEmits<{
   cancel: [];
   send: [edit?: QuestionEdit];
@@ -18,6 +24,7 @@ const emit = defineEmits<{
 
 const input = ref<InstanceType<typeof ComposerWriting>>();
 const text = ref(props.question);
+const marks = ref(props.spans ?? []);
 const removed = ref<string[]>([]);
 const attachments = computed(
   () =>
@@ -26,8 +33,14 @@ const attachments = computed(
 
 function send() {
   if (props.busy || !text.value.trim()) return;
-  if (text.value === props.question && !removed.value.length) emit('send');
-  else emit('send', { question: text.value, removed_attachment_ids: [...removed.value] });
+  if (text.value === props.question && sameSpans(marks.value, props.spans) && !removed.value.length)
+    emit('send');
+  else
+    emit('send', {
+      question: text.value,
+      ...(marks.value.length || props.spans?.length ? { path_spans: marks.value } : {}),
+      removed_attachment_ids: [...removed.value],
+    });
 }
 
 const onEnter = useSendShortcut(send);
@@ -52,9 +65,16 @@ onMounted(() => {
     <SessionNote v-if="files?.session_message" :message="files.session_message" class="mb-2" />
     <ComposerWriting
       ref="input"
-      v-model="text"
+      :model-value="text"
+      :spans="marks"
       label="重新编辑问题"
       :readonly="busy"
+      @edit="
+        (value, spans) => {
+          text = value;
+          marks = spans;
+        }
+      "
       @keydown="keydown"
     />
     <div v-if="attachments.length" class="mt-2 flex flex-wrap gap-1.5">

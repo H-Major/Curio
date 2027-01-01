@@ -176,6 +176,9 @@ def operate(body, stack):
         if not git or not Path(git).is_absolute():
             raise worker.Problem("GIT_FAILED", "未找到 Git for Windows。")
         worker.GIT = git
+    if action == "search":
+        git = shutil.which("git.exe")
+        worker.GIT = git if git and Path(git).is_absolute() else ""
     directory = body.pop("directory")
     root = bound_root(directory, stack)
     if view_id := body.pop("view_id", None):

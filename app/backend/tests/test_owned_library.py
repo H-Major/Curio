@@ -269,7 +269,7 @@ def test_icon_colors_upgrade_once_and_survive_backup(tmp_path):
         )
 
 
-@pytest.mark.parametrize("source", ["0021", "0022", "0023", "0024"])
+@pytest.mark.parametrize("source", ["0021", "0022", "0023", "0024", "0025"])
 def test_timeline_and_mail_survive_staged_upgrade(tmp_path, source):
     from alembic import command
     from alembic.config import Config

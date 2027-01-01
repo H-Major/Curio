@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 from fastapi import Header, Query, Request
 
 import contracts as c
+import path_spans
 import records
 from db import Fault, remote_request, require, uid
 from question_queue import storage as followups
@@ -278,6 +279,7 @@ def switch_page(d, branch, library, before, after, at):
                 "question_message_id": question["message_id"],
                 "question_version_id": q,
                 "question_created_at": question["created_at"],
+                **path_spans.fields(question),
                 "question_text": question["body"],
                 "question_files": files[q],
                 "answer": dict(path.detail(a), anchors=[]),

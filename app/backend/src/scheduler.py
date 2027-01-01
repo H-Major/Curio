@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 import answer_files
 import commands as cmd
 import drafts
+import path_spans
 import titles
 from acp_proxy import steering
 from acp_proxy.history import CannotResume, History
@@ -166,6 +167,10 @@ class Scheduler:
                 }
         pending = self.pending[i][0] if i in self.pending else None
         extra = {}
+        if r.get("path_spans"):
+            extra["path_spans"] = r["path_spans"]
+        elif d is not None:
+            extra.update(path_spans.fields(d.get("message_versions", r["question_version_id"])))
         notes = (
             cmd.followups.guidance(d, [i]).get(i, []) if d else r.get("guidance", [])
         )

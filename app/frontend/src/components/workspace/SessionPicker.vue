@@ -1,14 +1,8 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, inject, nextTick, useId, onBeforeUnmount, ref, watch } from 'vue';
 import { PopoverAnchor, PopoverContent, PopoverPortal, PopoverRoot } from 'reka-ui';
-import {
-  Check,
-  ChevronDown,
-  Monitor,
-  Search,
-  X,
-  Unlink,
-} from 'lucide-vue-next';
+import { File, Folder, Check, ChevronDown, Monitor, Search, X, Unlink } from 'lucide-vue-next';
+import PathCandidate from './PathCandidate.vue';
 import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import { useBranchStore } from '@/stores/branch';
@@ -20,9 +14,29 @@ import { formatRelativeTime } from '@/lib/utils';
 import { pushToast } from '@/lib/toast';
 import type { SessionCandidate as Candidate } from '@/types/api';
 
-const props = defineProps<{ branch: string; title: string; disabled: boolean }>();
+import type { PathItem } from '@/lib/pathSpans';
+import { useDevelopment } from '@/lib/development';
+
+const development = useDevelopment();
+const listId = useId();
+const pages = [
+  { id: 'files', label: '文件' },
+  { id: 'sessions', label: '会话' },
+] as const;
+type Page = (typeof pages)[number]['id'];
+const page = ref<Page>('sessions');
+const files = computed(() => page.value === 'files');
+const paths = ref<PathItem[]>([]);
+const searchLabel = computed(() => (files.value ? '搜索文件或目录' : '搜索会话或项目'));
+const props = defineProps<{
+  target?: { project_id: string; development_id: string; branch_id?: string };
+  body?: string;
+  branch: string;
+  title: string;
+  disabled: boolean;
+}>();
 const selected = defineModel<Candidate[]>({ required: true });
-const emit = defineEmits<{ focusComposer: [] }>();
+const emit = defineEmits<{ focusComposer: []; opening: []; insert: [item: PathItem] }>();
 const { isMobile } = useSidebarLayout();
 const branches = useBranchStore();
 const layer = useLayer();
@@ -79,12 +93,56 @@ function color(item: Candidate) {
 function show(source: PickerMode) {
   if (props.disabled) return;
   mode.value = source;
+  device.value = query.value = '';
   open.value = true;
-  expanded.value = false;
-  device.value = query.value = error.value = '';
+  page.value = source === 'mention' && props.target ? 'files' : 'sessions';
+  emit('opening');
+  load();
+}
+let controller: AbortController | undefined;
+let timer: ReturnType<typeof setTimeout> | undefined;
+function cancel() {
+  sequence++;
+  controller?.abort();
+  clearTimeout(timer);
+}
+function load() {
+  cancel();
+  const seq = sequence;
   options.value = [];
+  paths.value = [];
+  error.value = '';
+  cursor.value = 0;
+  expanded.value = false;
   pending.value = true;
-  const seq = ++sequence;
+  if (files.value) {
+    if (!props.target) {
+      pending.value = false;
+      return;
+    }
+    controller = new AbortController();
+    const signal = controller.signal;
+    const body = { ...props.target, action: 'search', query: query.value };
+    async function read() {
+      try {
+        const result = await development.request<{ items: PathItem[]; complete: boolean }>(
+          'files',
+          body,
+          signal,
+        );
+        if (seq !== sequence) return;
+        paths.value = result.items;
+        pending.value = !result.complete;
+        if (!result.complete) timer = setTimeout(read, 160);
+      } catch {
+        if (seq !== sequence) return;
+        pending.value = false;
+        error.value = '未能读取工作目录。';
+      }
+    }
+    void read();
+    return;
+  }
   void (
     manage.value
       ? branches.sessionReferences(props.branch)
@@ -100,6 +158,37 @@ function show(source: PickerMode) {
       if (seq === sequence) pending.value = false;
     });
 }
+function activate(id: Page) {
+  if (page.value === id) return;
+  page.value = id;
+  load();
+  void nextTick(() => {
+    document.getElementById(listId + id)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  });
+}
+function insert(item: PathItem) {
+  if (props.disabled || !props.target) return;
+  open.value = false;
+  emit('insert', item);
+}
+watch(
+  query,
+  () => {
+    if (open.value && files.value) load();
+    cursor.value = 0;
+  },
+  { flush: 'sync' },
+);
+watch([() => props.body, () => props.branch, () => props.disabled], () => {
+  if (open.value && !manage.value) open.value = false;
+});
+watch(
+  () => JSON.stringify(props.target),
+  () => {
+    if (open.value && files.value) load();
+  },
+  { flush: 'sync' },
+);
 function updateFocus(action: 'open' | 'select' | 'close') {
   const manual = isMobile.value || window.matchMedia?.('(pointer: coarse)').matches;
   if (manual) {
@@ -139,13 +228,24 @@ async function revoke(r: Candidate) {
     pushToast('解除引用失败，请重试。', { variant: 'danger' });
   }
 }
+const count = computed(() => (files.value ? paths.value.length : results.value.length));
 function navigate(e: KeyboardEvent) {
-  if (e.isComposing || e.keyCode === 229 || !['Enter', 'ArrowUp', 'ArrowDown'].includes(e.key))
+  if (e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.shiftKey || e.metaKey)
     return;
+  if (!manage.value && ['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+    e.preventDefault();
+    e.stopPropagation();
+    const index = pages.findIndex((p) => p.id === page.value);
+    activate(pages[(index + (e.key === 'ArrowRight' ? 1 : -1) + pages.length) % pages.length].id);
+    return;
+  }
+  if (e.target !== search.value || !['Enter', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
   e.preventDefault();
-  const n = results.value.length;
+  e.stopPropagation();
+  const n = count.value;
   if (!n) return;
-  if (e.key === 'Enter') return choose(results.value[cursor.value]);
+  if (e.key === 'Enter')
+    return files.value ? insert(paths.value[cursor.value]) : choose(results.value[cursor.value]);
   cursor.value = (cursor.value + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
   list.value?.children[cursor.value]?.scrollIntoView?.({ block: 'nearest' });
 }
@@ -168,12 +268,12 @@ watch(results, () => {
 });
 watch(open, (v) => {
   if (!v) {
-    sequence++;
+    cancel();
     mode.value = 'pick';
     updateFocus('close');
   }
 });
-onBeforeUnmount(() => sequence++);
+onBeforeUnmount(cancel);
 defineExpose({ show, drop });
 </script>
 <template>
@@ -192,7 +292,28 @@ defineExpose({ show, drop });
         @close-auto-focus.prevent
       >
         <div class="mb-1 flex items-center gap-2 px-2 py-1 text-xs text-[var(--text-secondary)]">
-          <span class="truncate">{{ manage ? `已引用的会话 · ${title}` : '跨会话交流' }}</span>
+          <span v-if="manage" class="truncate">已引用的会话 · {{ title }}</span>
+          <div
+            v-else
+            class="flex gap-4 overflow-x-auto text-sm"
+            role="tablist"
+            aria-label="引用类型"
+            @keydown="navigate"
+          >
+            <button
+              v-for="p of pages"
+              :id="listId + p.id"
+              :key="p.id"
+              type="button"
+              role="tab"
+              :aria-selected="page === p.id"
+              class="shrink-0 border-b-2 border-transparent py-1 aria-selected:border-current aria-selected:font-semibold aria-selected:text-[var(--text-primary)]"
+              @mousedown.prevent
+              @click="activate(p.id)"
+            >
+              {{ p.label }}
+            </button>
+          </div>
           <button
             ref="closeButton"
             type="button"
@@ -203,7 +324,24 @@ defineExpose({ show, drop });
             <X :size="15" />
           </button>
         </div>
-        <div class="relative mb-2">
+        <label
+          class="mb-2 flex shrink-0 items-center gap-2 rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-[var(--text-muted)]"
+        >
+          <Search :size="16" /><input
+            ref="search"
+            v-model="query"
+            :aria-label="searchLabel"
+            :placeholder="searchLabel"
+            role="combobox"
+            aria-expanded="true"
+            :aria-controls="listId"
+            :aria-activedescendant="count ? listId + '-' + cursor : undefined"
+            class="min-w-0 flex-1 bg-transparent text-base text-[var(--text-primary)] outline-none desktop:text-sm"
+            @keydown="navigate"
+            @focus="expanded = false"
+          />
+        </label>
+        <div v-if="!files" class="relative mb-2">
           <div class="hidden gap-1 overflow-x-auto desktop:flex">
             <button
               v-for="d in devices"
@@ -252,38 +390,68 @@ defineExpose({ show, drop });
             </button>
           </div>
         </div>
-        <label
-          class="mb-2 flex shrink-0 items-center gap-2 rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-[var(--text-muted)]"
-        >
-          <Search :size="16" /><input
-            ref="search"
-            v-model="query"
-            aria-label="搜索会话或项目"
-            placeholder="搜索会话或项目"
-            class="min-w-0 flex-1 bg-transparent text-base text-[var(--text-primary)] outline-none desktop:text-sm"
-            @keydown="navigate"
-            @focus="expanded = false"
-          />
-        </label>
-        <div v-if="!results.length" class="p-5 text-center text-[var(--text-muted)]">
+        <div v-if="!count" role="status" class="p-5 text-center text-[var(--text-muted)]">
           {{
             error ||
-            (pending
-              ? '正在读取会话…'
-              : query
-                ? '没有匹配的会话'
-                : manage
-                  ? '还没有引用会话'
-                  : '暂无其他会话')
+            (files
+              ? !target
+                ? '当前提问没有可搜索的工作目录'
+                : pending
+                  ? '正在搜索…'
+                  : '没有匹配的文件或目录'
+              : pending
+                ? '正在读取会话…'
+                : query
+                  ? '没有匹配的会话'
+                  : manage
+                    ? '还没有引用会话'
+                    : '暂无其他会话')
           }}
-          <button v-if="error" class="text-[var(--accent-primary)]" @click="show(mode)">
+          <button v-if="error" class="text-[var(--accent-primary)]" type="button" @click="load">
             重试
           </button>
         </div>
-        <div ref="list" class="space-y-1 overflow-y-auto overscroll-contain">
+        <div
+          v-if="files"
+          :id="listId"
+          ref="list"
+          role="listbox"
+          class="min-h-0 overflow-y-auto overscroll-contain"
+        >
+          <button
+            v-for="(item, i) in paths"
+            :id="listId + '-' + i"
+            :key="item.path"
+            type="button"
+            role="option"
+            :aria-selected="cursor === i"
+            :title="item.path"
+            :class="{ focused: cursor === i }"
+            class="flex min-h-12 w-full items-center gap-2 rounded-lg px-2 text-left hover:bg-[var(--bg-subtle)]"
+            @pointermove="cursor = i"
+            @mousedown.prevent
+            @click="insert(item)"
+          >
+            <component :is="item.kind === 'directory' ? Folder : File" :size="16" />
+            <PathCandidate :path="item.path" :query="query" />
+            <small class="text-[var(--text-muted)]">{{
+              item.kind === 'directory' ? '目录' : '文件'
+            }}</small>
+          </button>
+        </div>
+        <div
+          v-else
+          :id="listId"
+          ref="list"
+          role="listbox"
+          class="space-y-1 overflow-y-auto overscroll-contain"
+        >
           <div
             v-for="(r, i) in results"
+            :id="listId + '-' + i"
             :key="r.address"
+            role="option"
+            :aria-selected="chosen.has(r.address)"
             class="tinted flex items-center rounded-[var(--radius-md)]"
             :class="{ focused: cursor === i }"
             :style="color(r)"

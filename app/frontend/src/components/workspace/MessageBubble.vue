@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PathText from './PathText.vue';
 import { locateAnchor } from '@/engine/anchorLocator';
 import { buildSelectableTextModel } from '@/engine/textModel';
 import {
@@ -75,6 +76,7 @@ const props = withDefaults(
     delivery?: 'sending';
     questionVersionId?: string | null;
     questionText: string;
+    pathSpans?: import('@/lib/pathSpans').PathSpan[];
     questionCreatedAt: string;
     questionFiles?: QuestionFiles | null;
     pendingSessionMessage?: SessionMessage;
@@ -91,6 +93,7 @@ const props = withDefaults(
   {
     delivery: undefined,
     pendingSessionMessage: undefined,
+    pathSpans: undefined,
     questionVersionId: null,
     questionFiles: null,
     allVersions: () => [],
@@ -1105,6 +1108,7 @@ function handleSelectionCheck() {
       <QuestionEditor
         v-if="editingRun"
         :question="questionText"
+        :spans="pathSpans"
         :files="effectiveQuestionFiles"
         :busy="!!branchStore.commands[branchId]"
         @cancel="editingRun = null"
@@ -1132,9 +1136,9 @@ function handleSelectionCheck() {
           :message="questionNote"
           class="w-full rounded-[inherit] px-4 py-2.5 select-text"
         >
-          <span class="mt-1 block whitespace-pre-wrap break-words">{{ questionText }}</span>
+          <span class="mt-1 block whitespace-pre-wrap break-words"><PathText :text="questionText" :spans="pathSpans" /></span>
         </SessionNote>
-        <div v-else class="whitespace-pre-wrap break-words">{{ questionText }}</div>
+        <div v-else class="whitespace-pre-wrap break-words"><PathText :text="questionText" :spans="pathSpans" /></div>
       </div>
 
       <MessageAttachmentStrip

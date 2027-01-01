@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PathText from './PathText.vue';
 import SessionNote from './SessionNote.vue';
 import MessageAttachmentStrip from '@/components/attachments/MessageAttachmentStrip.vue';
 import { useBranchStore } from '@/stores/branch';
@@ -45,7 +46,7 @@ function preview({
       style="font-size: var(--reading-font-size); line-height: var(--reading-line-height)"
     >
       <div v-if="runId" class="mb-1 text-xs font-medium text-[var(--accent-primary)]">引导</div>
-      <div class="whitespace-pre-wrap break-words">{{ item.question }}</div>
+      <div class="whitespace-pre-wrap break-words"><PathText :text="item.question" :spans="item.path_spans" /></div>
     </div>
     <MessageAttachmentStrip
       :attachments="item.question_files.attachments"

@@ -8,6 +8,7 @@ import type { useVoiceInput } from '@/composables/useVoiceInput';
 import { generateClipboardImageName } from '@/engine/attachmentRules';
 import ComposerLayout from './ComposerLayout.vue';
 import ComposerSendButton from './ComposerSendButton.vue';
+import type { PathItem, PathSpan } from '@/lib/pathSpans';
 import ComposerWriting from './ComposerWriting.vue';
 import VoiceInputStatus from './VoiceInputStatus.vue';
 
@@ -15,6 +16,8 @@ defineOptions({ inheritAttrs: false });
 const draft = defineModel<string>({ required: true });
 const composing = defineModel<boolean>('composing', { required: true });
 const props = defineProps<{
+  scope?: string;
+  spans?: PathSpan[];
   voice: UnwrapNestedRefs<ReturnType<typeof useVoiceInput>>;
   label?: string;
   disabled: boolean;
@@ -29,6 +32,7 @@ const props = defineProps<{
   send?: { label: string; title?: string; disabled: boolean; busy: boolean };
 }>();
 const emit = defineEmits<{
+  edit: [value: string, spans: PathSpan[]];
   files: [files: File[]];
   removeQuote: [index: number];
   send: [];
@@ -42,6 +46,8 @@ defineExpose({
   box,
   el: computed(() => textareaRef.value?.el),
   focus: () => textareaRef.value?.focus(),
+  remember: () => textareaRef.value?.remember(),
+  insert: (item: PathItem) => textareaRef.value?.insert(item),
   pickFiles: () => fileInputRef.value?.click(),
 });
 
@@ -184,11 +190,14 @@ function handlePaste(event: ClipboardEvent) {
         <ComposerWriting
           ref="textareaRef"
           v-model="draft"
+          :scope="scope"
+          :spans="spans"
           :label="label"
           :disabled="disabled"
           :readonly="disabled || readonly"
           :loading="loading"
           :placeholder="voice.active || readonly ? '' : undefined"
+          @edit="(value, marks) => emit('edit', value, marks)"
           @compositionstart="composing = true"
           @compositionend="composing = false"
           @keydown="handleTextareaKeydown"

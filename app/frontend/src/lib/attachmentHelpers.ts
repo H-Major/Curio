@@ -1,3 +1,4 @@
+import { type PathSpan } from '@/lib/pathSpans';
 import type { ClientUploadStatus, ParsedAttachmentCitation } from '@/engine/attachmentRules';
 import type {
   ApiErrorPayload,
@@ -37,6 +38,8 @@ export interface QuestionDraftSlot {
   draftId: string | null;
   draftRevision: number;
   question: string;
+  path_spans?: PathSpan[];
+  savedSpans?: PathSpan[];
   focusAttachmentIds: string[];
   uploads: ClientUploadItem[];
   updatedAt: string | null;
@@ -186,6 +189,8 @@ export function mergeServerDraftIntoSlot(
     uploads: mergedUploads,
     target: savedTarget,
     savedTarget,
+    path_spans: preserveEdits && slot.hasUnsyncedText ? slot.path_spans : serverDraft.path_spans,
+    savedSpans: serverDraft.path_spans,
     savedQuestion: serverDraft.question,
     savedFocus: [...serverDraft.focus_attachment_ids],
     updatedAt: serverDraft.updated_at,

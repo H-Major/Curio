@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import answer_files
+import path_spans
 import sidebar_activity
 from attachments import (
     MAX_FILE_BYTES,
@@ -170,6 +171,7 @@ def format_draft(
         "branch_id": row["branch_id"],
         "kind": row["kind"],
         "anchor": _draft_anchor(row),
+        **path_spans.fields(row),
         "question": row["question"],
         "title": row["title"] if row["kind"] == "child" else "",
         "harness_id": row["harness_id"],
@@ -745,7 +747,12 @@ def patch_draft(
         "updated_at": now(),
     }
     if "question" in patch:
+        require(isinstance(patch["question"], str), "VALIDATION_ERROR", 422)
         updates["question"] = patch["question"]
+    if "question" in patch or "path_spans" in patch:
+        updates["path_spans"] = path_spans.encode(
+            patch.get("question", row["question"]), patch.get("path_spans", [])
+        )
     if "title" in patch:
         updates["title"] = patch["title"] if row["kind"] == "child" else ""
     if row["kind"] == "question" and (

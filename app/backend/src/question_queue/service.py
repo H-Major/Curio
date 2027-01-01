@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 import commands
 import drafts
+import path_spans
 import records
 from db import Fault, current_principal, now, remote_request, require, task_check, uid
 from development import bindings
@@ -227,6 +228,7 @@ class Followups:
             dest.append(
                 dict(
                     item_id=item,
+                    **path_spans.fields(row),
                     question_files=files[item],
                     can_control=control,
                     can_withdraw=control and row["state"] == "waiting",
@@ -389,6 +391,7 @@ class Followups:
             branch_id=b,
             state="waiting",
             question=data["question"],
+            path_spans=path_spans.encode(data["question"], data.get("path_spans", [])),
             source_tip_id=tip,
             position=(rows[-1]["position"] if rows else 0) + 1,
             choice_json=storage.SavedChoice.model_validate(choice).model_dump_json(),
@@ -619,7 +622,10 @@ class Followups:
                 )
             }
             data.update(
-                question=row["question"], _queue=item, _targets=choice.get("references")
+                **path_spans.fields(row),
+                question=row["question"],
+                _queue=item,
+                _targets=choice.get("references"),
             )
             if op == "children":
                 require(node["active_tip_id"], "INVALID_ANCHOR")

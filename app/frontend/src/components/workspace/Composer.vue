@@ -41,6 +41,9 @@ import ApprovalCard from './ApprovalCard.vue';
 import ContextRemainingBadge from './ContextRemainingBadge.vue';
 import { useRightSidebar } from '@/composables/useRightSidebar';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
+import { useProjectStore } from '@/stores/project';
+import { useTimelineStore } from '@/stores/timeline';
+import { pointCount, shift, rebase, type PathSpan } from '@/lib/pathSpans';
 import SessionPicker from './SessionPicker.vue';
 import type { SessionCandidate } from '@/types/api';
 import ComposerTools from './ComposerTools.vue';
@@ -138,19 +141,32 @@ const quotes = computed(() => questionParts.value.quotes);
 
 function removeQuote(index: number) {
   const remaining = quotes.value.filter((_, i) => i !== index);
-  branchStore.setDraft(props.branchId, formatQuestion(remaining, questionParts.value.body));
+  writeBody(questionParts.value.body, bodySpans.value, remaining);
   focusInput();
 }
 
-const draft = computed({
+const bodySpans = computed(() => {
+  if (home.value) return home.value.path_spans ?? [];
+  if (props.child) return props.child.path_spans ?? [];
+  const marks = question.value?.path_spans;
+  if (!marks?.length) return [];
+  return shift(marks, -pointCount(rawQuestion.value.slice(0, rawQuestion.value.length - questionParts.value.body.length)));
+});
+function writeBody(val: string, marks: PathSpan[], prefix = quotes.value) {
+  if (home.value) updateHome({ text: val, path_spans: marks });
+  else if (props.child) branchStore.updateChild({ question: val, path_spans: marks });
+  else {
+    const full = formatQuestion(prefix, val);
+    branchStore.setDraft(props.branchId, full, shift(marks, pointCount(full.slice(0, full.length - val.length))));
+  }
+}
+const draft = computed<string>({
   get: () =>
     isSubmitting.value && !question.value?.target
       ? ''
       : (home.value?.text ?? props.child?.question ?? questionParts.value.body),
   set: (val: string) => {
-    if (home.value) updateHome({ text: val });
-    else if (props.child) branchStore.updateChild({ question: val });
-    else branchStore.setDraft(props.branchId, formatQuestion(quotes.value, val));
+    writeBody(val, rebase(draft.value, val, bodySpans.value));
   },
 });
 
@@ -559,9 +575,26 @@ const hasAttachmentsOrFocus = computed(
 );
 
 const picker = ref<InstanceType<typeof SessionPicker>>();
+const projects = useProjectStore();
+const timelines = useTimelineStore();
+const fileTarget = computed(() => {
+  const viewer = identity.view;
+  if (viewer?.state !== 'authenticated' || viewer.user.role !== 'admin') return undefined;
+  const projectId = props.homeProjectId ?? projects.currentId;
+  const project = projects.projects.find(p => p.id === projectId);
+  if (project && project.state !== 'active') return undefined;
+  const branch = props.child || home.value || question.value?.target ? undefined : props.branchId;
+  const auto = branch ? timelines.workspaces[branch] : undefined;
+  const directory = project?.development ?? (auto?.project_id === projectId ? auto : undefined);
+  if (!directory) return undefined;
+  return { project_id: projectId, development_id: directory.id, branch_id: branch || undefined };
+});
 const referenceKey = computed(() =>
   props.homeProjectId ? 'home:' + props.homeProjectId : props.branchId,
 );
+const editorScope = computed(() => JSON.stringify([
+  projects.libraryId, props.child?.key ?? referenceKey.value, props.paneRole,
+]));
 const references = computed<SessionCandidate[]>({
   get: () =>
     props.child ? (props.child.references ?? []) : (branchStore.referenceDrafts[referenceKey.value] ?? []),
@@ -577,10 +610,14 @@ const hasQuestion = computed(() => !!questionText.value);
 function onMention(e: InputEvent) {
   const field = e.target;
   if (
-    !picker.value || e.isComposing || e.data !== '@' || e.inputType !== 'insertText' ||
+    !picker.value || !e.cancelable || composing.value || e.isComposing || e.data !== '@' || e.inputType !== 'insertText' ||
     !(field instanceof HTMLTextAreaElement) || filesLocked.value || isSubmitting.value
   ) return;
-  if (/[a-z0-9._%+-]$/i.test(field.value.slice(0, field.selectionStart))) return;
+  if (field.readOnly || field.disabled) return;
+  const before = field.value.slice(0, field.selectionStart);
+  const at = pointCount(before);
+  const last = bodySpans.value.some(s => s.end === at);
+  if (!last && /[a-z0-9._%+-]$/i.test(before)) return;
   e.preventDefault();
   picker.value.show('mention');
 }
@@ -1063,6 +1100,8 @@ defineExpose({
         ref="input"
         v-model="draft"
         v-model:composing="composing"
+        :scope="editorScope"
+        :spans="bodySpans"
         :voice="voice"
         :disabled="frozen || isSubmitting"
         :readonly="isSubmitting || awaitingDraft"
@@ -1074,6 +1113,7 @@ defineExpose({
         :has-chips="!!references.length || hasAttachmentsOrFocus"
         :stop="stopId ? { disabled: stopping || !canStop, busy: stopping } : undefined"
         :send="sendButton"
+        @edit="writeBody"
         @focusin="activateComposer"
         @focusout="handleBoxFocusOut"
         @beforeinput="onMention"
@@ -1141,12 +1181,16 @@ defineExpose({
           />
           <SessionPicker
             v-if="!demo"
-            :key="child?.key ?? referenceKey"
+            :key="editorScope"
             ref="picker"
             v-model="references"
+            :target="fileTarget"
+            :body="draft"
             :branch="child ? '' : branchId"
             :title="child ? '新分支' : branchStore.branchesById[branchId]?.title ?? '新会话'"
             :disabled="filesLocked || isSubmitting"
+            @opening="input?.remember()"
+            @insert="input?.insert($event)"
             @focus-composer="focusInput"
           />
         </template>

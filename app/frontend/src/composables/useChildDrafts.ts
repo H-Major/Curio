@@ -1,3 +1,4 @@
+import { submission, type PathSpan } from '@/lib/pathSpans';
 import { getActivePinia } from 'pinia';
 import { readPreparation } from './useHarnessSwitch';
 import { useCommandRecovery } from '@/lib/commandRecovery';
@@ -38,6 +39,7 @@ export interface ChildSession extends Combo {
   draftId: string | null;
   draftRevision: number;
   question: string;
+  path_spans?: PathSpan[];
   responseVerbosity: ResponseVerbosity;
   focusAttachmentIds: string[];
   uploads: ClientUploadItem[];
@@ -69,6 +71,7 @@ function savedContent(d: DraftRecord) {
 function fields(s: ChildSession) {
   return {
     question: s.question,
+    path_spans: s.path_spans,
     harness_id: s.harnessId,
     model: s.model,
     effort: s.effort,
@@ -77,7 +80,7 @@ function fields(s: ChildSession) {
 }
 
 function fingerprint(d: DraftRecord) {
-  return JSON.stringify([d.question, d.harness_id, d.model, d.effort, d.focus_attachment_ids]);
+  return JSON.stringify([d.question, d.path_spans ?? [], d.harness_id, d.model, d.effort, d.focus_attachment_ids]);
 }
 
 function editable(s: ChildSession) {
@@ -199,6 +202,7 @@ export function useChildDrafts(deps: {
       draftId: d.draft_id,
       draftRevision: d.draft_revision,
       question: d.question,
+      path_spans: d.path_spans,
       harnessId: d.harness_id ?? s.harnessId,
       model: d.model ?? s.model,
       effort: d.model ? (d.effort ?? (!useSettingsStore(pinia).accountCapabilities && d.harness_id === 'opencode' ? 'default' : null)) : s.effort,
@@ -523,7 +527,7 @@ export function useChildDrafts(deps: {
       );
   }
 
-  function updateChild(patch: Partial<Combo & { question: string; references: ChildSession['references'] }>) {
+  function updateChild(patch: Partial<Combo & { question: string; path_spans: PathSpan[]; references: ChildSession['references'] }>) {
     const s = childSession.value;
     if (!s || !editable(s)) return;
     if (Object.entries(patch).every(([k, v]) => s[k as keyof ChildSession] === v)) return;
@@ -725,7 +729,7 @@ export function useChildDrafts(deps: {
           ...target,
           harness_id: s.harnessId,
           anchor: { ...s.anchor },
-          question: s.question.trim(),
+          ...submission(s.question, s.path_spans),
           ...(s.references?.length ? { references: s.references.map((r) => r.address) } : {}),
           model: s.model,
           effort: s.effort,

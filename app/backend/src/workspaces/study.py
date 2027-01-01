@@ -273,7 +273,7 @@ def register(router, jobs):
     @router.post("/runs/{id}/retry", status_code=202, response_model=c.RetryRunAccepted)
     async def retry(id: str, key: Key, body: c.RetryRunRequest | None = None):
         return await jobs.submit(
-            "retry", id, body.model_dump(exclude_none=True) if body else {}, key
+            "retry", id, body.model_dump(exclude_none=True, exclude_unset=True) if body else {}, key
         )
 
     @router.post("/runs/{id}/cancel", response_model=c.RunSnapshot)

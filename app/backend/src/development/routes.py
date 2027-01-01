@@ -12,6 +12,7 @@ from db import finish_io, require
 from workspaces.authorization import request_check
 
 from . import bindings, host, imports, session_import
+from .search import Search
 
 
 class Browse(Contract):
@@ -33,9 +34,22 @@ class Target(Contract):
     development_id: str
 
 
+class SearchItem(Contract):
+    path: str
+    kind: Literal["file", "directory"]
+
+
+class SearchPage(Contract):
+    items: list[SearchItem]
+    complete: bool
+
+
 class FileOperation(Target):
+    query: str = Field(default="", max_length=4096)
+    branch_id: str | None = None
     view_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     action: Literal[
+        "search",
         "list",
         "read",
         "save",
@@ -203,6 +217,17 @@ class TerminalPage(Page):
 
 
 def target(d, body, jobs=None):
+    search = body.action == "search"
+    if search and body.branch_id is not None:
+        require(
+            d.value(
+                """SELECT 1 FROM branches b JOIN trees t ON t.id=b.tree_id
+            WHERE b.id=? AND t.project_id=? AND t.state='active'""",
+                body.branch_id,
+                body.project_id,
+            ),
+            "DIRECTORY_CHANGED",
+        )
     if jobs and body.development_id:
         from timeline.runtime import auto_path, device
 
@@ -218,6 +243,7 @@ def target(d, body, jobs=None):
         )
         if match:
             w = match[0]
+            require(not search or body.branch_id == w["branch_id"], "DIRECTORY_CHANGED")
             require(
                 not bindings.read(d, body.project_id) and w["directory_identity"],
                 "DIRECTORY_CHANGED",
@@ -239,6 +265,7 @@ def target(d, body, jobs=None):
 
 
 def register(router, runtime):
+    search = Search()
 
     @router.post("/development/sessions/list", response_model=session_import.Index)
     async def session_candidates(body: session_import.Target):
@@ -294,7 +321,7 @@ def register(router, runtime):
 
     @router.post(
         "/development/files",
-        response_model=Listing
+        response_model=SearchPage | Listing
         | Source
         | Revision
         | Repository
@@ -308,6 +335,15 @@ def register(router, runtime):
     )
     async def files(body: FileOperation):
         bindings.admin()
+        if body.action == "search":
+            require(not {"path", "view_id"} & body.model_fields_set, "INVALID_PATH", 422)
+            directory = await runtime.handle.db.read(target, body, runtime.jobs)
+            result = await search.find(directory, body.query)
+            require(
+                await runtime.handle.db.read(target, body, runtime.jobs) == directory,
+                "DIRECTORY_CHANGED",
+            )
+            return result
         directory = await runtime.handle.db.read(target, body, runtime.jobs)
         if body.action == "switch" and not body.view_id:
             require(
@@ -335,7 +371,10 @@ def register(router, runtime):
                 "VALIDATION_ERROR",
                 422,
             )
-        return await host.call(directory=directory, **body.model_dump())
+        result = await host.call(directory=directory, **body.model_dump())
+        if body.action in ("save", "switch", "worktree"):
+            search.invalidate((directory["id"], directory["identity"]))
+        return result
 
     @router.post("/development/terminals", response_model=Program | list[Program])
     async def terminals(body: TerminalRequest):

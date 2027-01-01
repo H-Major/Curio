@@ -1,3 +1,4 @@
+import { pointCount, sameSpans, shift, type PathSpan } from '@/lib/pathSpans';
 import { getActivePinia } from 'pinia';
 import { recoverRead } from '@/lib/readRecovery';
 import { computed, ref } from 'vue';
@@ -18,6 +19,7 @@ interface HomeChoice {
 
 export interface HomeDraft {
   text: string;
+  path_spans?: PathSpan[];
   choice?: HomeChoice;
   verbosity?: ResponseVerbosity;
 }
@@ -39,12 +41,13 @@ export interface OpeningSession {
   reused?: boolean;
   branch?: string;
   text: string;
+  path_spans?: PathSpan[];
   selection?: [number, number];
   focused?: boolean;
   composing: boolean;
   action?: HomeAction;
   error?: string;
-  append?: { id: string; revision: number; question: string };
+  append?: { id: string; revision: number; question: string; spans: PathSpan[] };
 }
 
 type DraftSync = ReturnType<typeof useQuestionDraftSync>;
@@ -55,7 +58,7 @@ export function useSessionOpening(
   sync: DraftSync,
   read: (id: string, options: { setCurrent: false }) => Promise<BranchDetail>,
   slotFor: (id: string) => QuestionDraftSlot,
-  setText: (id: string, text: string) => void,
+  setText: (id: string, text: string, spans?: PathSpan[]) => void,
   available: (id: string) => boolean,
   home: {
     prepare: (id: string, choice: HomeChoice) => Promise<void>;
@@ -120,6 +123,7 @@ export function useSessionOpening(
       sessions.value[project] = {
         library: directory.libraryId,
         project,
+        path_spans: action ? homeDrafts.value[project]?.path_spans : undefined,
         text: action ? (homeDrafts.value[project]?.text ?? '') : '',
         action,
         composing: false,
@@ -225,7 +229,7 @@ export function useSessionOpening(
         item.append &&
         slot.draftId === item.append.id &&
         slot.draftRevision > item.append.revision &&
-        slot.question === item.append.question
+        slot.question === item.append.question && sameSpans(slot.path_spans, item.append.spans)
       )
         return finish(item);
       if (slot.conflict !== undefined || slot.syncError) {
@@ -271,7 +275,7 @@ export function useSessionOpening(
         item.state = 'merge';
         return;
       }
-      if (item.text) setText(id, item.text);
+      if (item.text) setText(id, item.text, item.path_spans);
       finish(item);
       if (action) home.complete(id, action);
     } catch (err) {
@@ -304,8 +308,12 @@ export function useSessionOpening(
       )
         throw new Error('原有草稿刚有更新，请重新刷新');
       const question = original ? original + '\n' + item.text : item.text;
-      item.append = { id: slot.draftId, revision: slot.draftRevision, question };
-      const saved = await getApiClient(pinia).patchDraft(slot.draftId, { question }, slot.draftRevision);
+      const spans = [...(slot.path_spans ?? []), ...shift(item.path_spans, original ? pointCount(original) + 1 : 0)];
+      item.append = { id: slot.draftId, revision: slot.draftRevision, question, spans };
+      const saved = await getApiClient(pinia).patchDraft(slot.draftId, {
+        question,
+        ...(spans.length && {path_spans: spans}),
+      }, slot.draftRevision);
       if (!retained(item)) return;
       if (
         slot !== slotFor(id) ||

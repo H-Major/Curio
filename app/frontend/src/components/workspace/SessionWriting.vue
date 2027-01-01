@@ -15,6 +15,8 @@ import ComposerLayout from './ComposerLayout.vue';
 import ComposerOptions from './ComposerOptions.vue';
 import ComposerSendButton from './ComposerSendButton.vue';
 import ComposerTools from './ComposerTools.vue';
+import { rebase } from '@/lib/pathSpans';
+import PathText from './PathText.vue';
 import ComposerWriting from './ComposerWriting.vue';
 import FirstQuestionLayout from './FirstQuestionLayout.vue';
 import WorkspaceHeader from './WorkspaceHeader.vue';
@@ -38,6 +40,7 @@ const title = computed(() => (item.value.project === CHATS ? '新聊天' : proje
 const text = computed({
   get: () => item.value.text,
   set: (value: string) => {
+    item.value.path_spans = rebase(item.value.text, value, item.value.path_spans);
     item.value.text = value;
   },
 });
@@ -171,8 +174,11 @@ defineExpose({ focus });
                 <ComposerLayout :text="text">
                   <ComposerWriting
                     ref="input"
-                    v-model="text"
+                    :model-value="text"
+                    :scope="item.project"
+                    :spans="item.path_spans ?? []"
                     :readonly="!!item.action || item.state === 'appending' || !!item.append"
+                    @edit="(value, spans) => { item.text = value; item.path_spans = spans; }"
                     @keydown="keydown"
                     @compositionstart="item.composing = true"
                     @compositionend="composed"
@@ -214,7 +220,7 @@ defineExpose({ focus });
                 v-if="source.question"
                 class="max-h-28 overflow-auto whitespace-pre-wrap break-all text-sm text-[var(--text-primary)]"
               >
-                {{ source.question }}
+                <PathText :text="source.question" :spans="source.path_spans" />
               </p>
             </div>
           </div>

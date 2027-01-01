@@ -37,6 +37,7 @@ def add(ui, b, question, run, *, key=None, files=None, **changes):
             headers={"If-Match": str(draft["draft_revision"])},
             json={
                 "question": question,
+                "path_spans": changes.get("path_spans", []),
                 "focus_attachment_ids": files or [],
                 **(
                     {"harness_id": changes["harness_id"], **COMBO}
@@ -100,13 +101,15 @@ def test_withdraw_and_draft(ui):
     ui.agent.delay = 0.14
     a = ui.submit(b, "A")
     url = f"branches/{b}/question-queue"
-    item = add(ui, b, "B", a["run_id"])
+    spans = [{"start": 1, "end": 3, "kind": "directory"}]
+    item = add(ui, b, "📁B/", a["run_id"], path_spans=spans)
     path = url + "/" + item["item_id"]
     ui.post(path + "/withdraw", {"queue_revision": item["queue_revision"]}, 200)
     q = ui.get(url)
-    assert not q["items"] and q["withdrawn"][0]["question"] == "B"
+    assert not q["items"] and q["withdrawn"][0]["path_spans"] == spans
     result = ui.post(path + "/restore", {"queue_revision": q["queue_revision"]}, 200)
-    assert ui.get("drafts/" + result["draft_id"])["question"] == "B"
+    restored = ui.get("drafts/" + result["draft_id"])
+    assert restored["question"] == "📁B/" and restored["path_spans"] == spans
     assert not ui.branch(b)["has_queue_items"]
 
 
@@ -271,7 +274,8 @@ def test_edit_cancelled_question_keeps_guidance_and_excludes_superseded_input(ui
     ui.agent.delay = 0.4
     run = ui.submit(b, "superseded")["run_id"]
     url = f"branches/{b}/question-queue"
-    item = add(ui, b, "keep guidance", run)
+    spans = [{"start": 5, "end": 13, "kind": "file"}]
+    item = add(ui, b, "keep guidance", run, path_spans=spans)
     wait_for(lambda: ui.get(url)["items"][0]["can_steer"])
     ui.post(
         url + "/" + item["item_id"] + "/steer",
@@ -281,7 +285,10 @@ def test_edit_cancelled_question_keeps_guidance_and_excludes_superseded_input(ui
     ui.post(f"runs/{run}/cancel", {"displayed_seq": 0}, 200)
     ui.wait(f"runs/{run}")
     ui.agent.delay = 0.001
-    edited = ui.post(f"runs/{run}/retry", {"edit": {"question": "replacement"}})
+    edited = ui.post(f"runs/{run}/retry", {"edit": {"question": "replacement", "path_spans": [{"start": 0, "end": 11, "kind": "file"}]}})
+    turn = ui.branch(b)["turns"][0]
+    assert turn["path_spans"][0]["end"] == 11
+    assert turn["answer_versions"][-1]["guidance"][0]["path_spans"] == spans
     assert ui.wait("runs/" + edited["run_id"])["status"] == "completed"
     prompt = ui.agent.calls[-1][-1]
     assert "replacement" in prompt and prompt.count("keep guidance") == 1
@@ -666,3 +673,19 @@ def test_guidance_records_answer_offset_breaks_paragraph_and_resets_on_regenerat
         assert db.execute(
             "SELECT answer_offset FROM run_guidance WHERE run_id=?", (rid0,)
         ).fetchone() == (0,)
+
+
+def test_selected_path_is_only_display_metadata(ui):
+    b = ui.root()
+    text = "📁src/ src/"
+    spans = [{"start": 6, "end": 10, "kind": "directory"}]
+    body = dict(**COMBO, question=text, tip_version_id=None, path_spans=spans)
+    endpoint = f"branches/{b}/questions"
+    ui.post(endpoint, dict(body, path_spans=spans * 2), 422)
+    r = ui.post(endpoint, body)
+    run = ui.wait("runs/" + r["run_id"])
+    assert run["path_spans"] == spans
+    turn = ui.branch(b)["turns"][0]
+    assert turn["question_text"] == text and turn["path_spans"] == spans
+    assert not turn["question_files"]["attachments"]
+    assert ui.agent.calls[-1][-1].count(text) == 1

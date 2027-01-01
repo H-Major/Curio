@@ -2,6 +2,7 @@ import hashlib
 import json
 
 import drafts
+import path_spans
 import project_choices
 import sidebar_activity
 from acp_proxy.history import CannotResume
@@ -204,6 +205,7 @@ def enqueue(d, req, b, q, target, combo, response_verbosity):
         b,
     )
     row = run_row(d, rid)
+    row.update(path_spans.fields(d.get("message_versions", q)))
     row["question_files"] = batch_question_files(d, [q])[q]
     d.emit(
         unread_event(
@@ -316,6 +318,7 @@ def check_switch(d, path, data):
             draft[key] == data.get(key)
             for key in ("question", "harness_id", "model", "effort")
         )
+        and path_spans.fields(draft).get("path_spans", []) == data.get("path_spans", [])
         and set(data["focus_attachment_ids"])
         == set(drafts.format_draft(d, draft, path)["focus_attachment_ids"]),
         "DRAFT_CONFLICT",
@@ -651,7 +654,7 @@ def admit(d, scheduler, op, i, data, key):
             tree = d.get("trees", node["tree_id"])
             label = fallback_title(data["question"])
             rename(d, "trees", tree["id"], label, tree["revision"])
-        q = question(d, b, data["question"], p.tip)
+        q = question(d, b, data["question"], p.tip, data.get("path_spans", []))
         links.attach(d, b, q, data.get("_targets"))
         if mail:
             d.update("session_mail", mail, question_id=q, state="started")
@@ -749,7 +752,7 @@ def commit_child(d, req, b, data, combo, summary, sid, *, background=None):
         replace=dtuple[0] if dtuple and not data.get("origin") else None,
         admitted_at=request["created_at"],
     )
-    q = question(d, child, data["question"], None)
+    q = question(d, child, data["question"], None, data.get("path_spans", []))
     anchor_time = p.versions[data["anchor"]["message_version_id"]]["created_at"]
     for target in links.held(d, b, None, until=anchor_time):
         links.grant(d, child, target)

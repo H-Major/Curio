@@ -72,6 +72,7 @@ export function useSwitchHistory(
           question_version_id: turn.question_version_id,
           question_message_id: turn.question_message_id,
           question_text: turn.question_text,
+          path_spans: turn.path_spans,
           question_created_at: turn.question_created_at,
           question_files: turn.question_files,
           answer: { ...answer, anchors: [] },

@@ -4,6 +4,7 @@ import json
 
 from pydantic import Field, ValidationError
 
+import path_spans
 from context import format_quoted_question
 from contracts import (
     ApprovalMode,
@@ -211,6 +212,7 @@ def restore(d, row, *, if_empty):
         "drafts",
         did,
         question=row["question"],
+        path_spans=row["path_spans"],
         updated_at=ts,
         draft_revision=rev,
         harness_id=choice["harness_id"] if target else None,
@@ -312,7 +314,7 @@ def guidance(d, runs):
     if not ids:
         return {}
     rows = d.rows(
-        f"""SELECT g.*,q.question,m.envelope FROM run_guidance g JOIN queue_items q ON q.id=g.item_id LEFT JOIN session_mail m ON m.id=q.id
+        f"""SELECT g.*,q.question,q.path_spans,m.envelope FROM run_guidance g JOIN queue_items q ON q.id=g.item_id LEFT JOIN session_mail m ON m.id=q.id
                      WHERE g.run_id IN ({",".join("?" for _ in ids)}) ORDER BY g.ordinal""",
         *ids,
     )
@@ -323,6 +325,9 @@ def guidance(d, runs):
             from session_messaging.store import display
 
             row["session_message"] = display({"state": "guided", "envelope": raw})
+        spans = path_spans.fields(row)
+        row.pop("path_spans")
+        row.update(spans)
         row["question_files"] = data[row["item_id"]]
         row["created_at"] = row.pop("accepted_at")
         result.setdefault(row.pop("run_id"), []).append(row)

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PathText from './PathText.vue';
 import { computed, nextTick, watch } from 'vue';
 import { CornerUpLeft, ListRestart, Route } from 'lucide-vue-next';
 import { useBranchStore } from '@/stores/branch';
@@ -250,7 +251,7 @@ async function cancel(id: string) {
       class="whitespace-pre-wrap break-words rounded-[22px] bg-[var(--bg-user-bubble)] px-4 py-2.5 text-left"
       style="font-size: var(--reading-font-size); line-height: var(--reading-line-height)"
     >
-      {{ sending }}
+      <PathText :text="sending" :spans="store.pendingQueue[branchId]?.path_spans" />
     </div>
     <PulseDots />
   </div>

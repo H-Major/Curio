@@ -178,6 +178,7 @@ const rows = computed<DisplayRow[]>((previous) => {
       turn: {
         question_message_id: pending.messageId ?? '',
         question_version_id: pending.receipt?.question_version_id ?? '',
+        path_spans: pending.path_spans,
         question_text: pending.text ?? '',
         question_created_at: '',
         answer_versions: [],
@@ -254,6 +255,7 @@ const showSource = computed(() => {
                 :branch-id="item.branch_id"
                 :question-message-id="item.question_message_id"
                 :question-version-id="item.question_version_id"
+                :path-spans="item.path_spans"
                 :question-text="item.question_text"
                 :question-created-at="item.question_created_at"
                 :question-files="item.question_files"
@@ -296,6 +298,7 @@ const showSource = computed(() => {
             :question-version-id="
               historicalView.question_files?.question_version_id ?? historicalView.version.id
             "
+            :path-spans="historicalView.path_spans"
             :question-text="historicalView.question_text || '历史提问'"
             :question-created-at="
               historicalView.question_created_at || historicalView.version.created_at
@@ -321,6 +324,7 @@ const showSource = computed(() => {
             :question-version-id="
               sub.question_files?.question_version_id ?? sub.answer_version?.id ?? null
             "
+            :path-spans="sub.path_spans"
             :question-text="sub.question_text"
             :question-created-at="sub.question_created_at"
             :question-files="sub.question_files ?? null"
@@ -347,6 +351,7 @@ const showSource = computed(() => {
             :branch-id="branch.id"
             :question-message-id="turn.question_message_id"
             :question-version-id="turn.question_version_id || null"
+            :path-spans="turn.path_spans"
             :question-text="turn.question_text"
             :question-created-at="turn.question_created_at"
             :question-files="turn.question_files ?? null"

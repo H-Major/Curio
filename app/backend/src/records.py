@@ -2,6 +2,7 @@ import json
 from functools import cached_property
 
 import answer_files
+import path_spans
 import sidebar_activity
 from chat_groups import CHATS, GROUPS
 from context import pair, selection
@@ -753,7 +754,7 @@ def remove(d, table, i, revision):
     return t, info["revision"], ids
 
 
-def question(d, b, text, tip):
+def question(d, b, text, tip, spans=()):
     m, ts = uid(), now()
     d.insert(
         "messages",
@@ -763,12 +764,12 @@ def question(d, b, text, tip):
         predecessor_version_id=tip,
         created_at=ts,
     )
-    return question_version(d, b, m, text, 1)
+    return question_version(d, b, m, text, 1, spans)
 
 
-def question_version(d, branch, message, text, ordinal):
+def question_version(d, branch, message, text, ordinal, spans=()):
     q = uid()
-    version(d, message, q, text, ordinal)
+    version(d, message, q, text, ordinal, spans)
     d.insert(
         "messages",
         id=uid(),
@@ -789,9 +790,12 @@ def revise_question(d, previous, edit):
            WHERE qa.question_version_id=? ORDER BY qa.position""",
         old,
     )
-    removed = set(edit["removed_attachment_ids"])
+    removed = set(edit.get("removed_attachment_ids", []))
     require(removed <= {f["id"] for f in files}, "INVALID_ATTACHMENT_INPUT", 422)
-    if not removed and previous["body"] == edit["question"]:
+    same = previous["body"] == edit["question"]
+    prior = path_spans.fields(previous).get("path_spans", [])
+    spans = edit.get("path_spans", prior if same else [])
+    if not removed and same and spans == prior:
         return old
     q = question_version(
         d,
@@ -799,6 +803,7 @@ def revise_question(d, previous, edit):
         previous["message_id"],
         edit["question"],
         previous["ordinal"] + 1,
+        spans,
     )
     # Attachment IDs have one owner. Reuse the blob and remap local focus IDs.
     copies = {}
@@ -838,7 +843,7 @@ def revise_question(d, previous, edit):
     return q
 
 
-def version(d, m, v, text, ordinal=None):
+def version(d, m, v, text, ordinal=None, spans=()):
     if ordinal is None:
         ordinal = d.value("select max(1,count(*)) from runs where message_id=?", m)
     d.insert(
@@ -847,6 +852,7 @@ def version(d, m, v, text, ordinal=None):
         message_id=m,
         ordinal=ordinal,
         body=text,
+        **({"path_spans": path_spans.encode(text, spans)} if spans else {}),
         normalized_text=selectable(text)[0],
         created_at=now(),
     )
@@ -1277,6 +1283,7 @@ class PathView:
                 if self.file_warnings.get(v) and r and visible(r) == "completed"
                 else {}
             ),
+            **path_spans.fields(item),
             "raw_text": item["body"],
             "normalized_text": item["normalized_text"],
             "normalization_version": 1,
@@ -1346,6 +1353,7 @@ class PathView:
             "question_message_id": q["message_id"],
             "question_version_id": v,
             "question_created_at": q["created_at"],
+            **path_spans.fields(q),
             "question_files": files,
             "can_regenerate": bool(committed and not reason and not preview),
             "regenerate_disabled_reason": reason and reason["message"],
@@ -1458,6 +1466,7 @@ def lookup(d, v, snapshot=None):
             later.append(
                 {
                     "question_message_id": x["message_id"],
+                    **path_spans.fields(x),
                     "question_text": x["body"],
                     "question_created_at": x["created_at"],
                     "answer_version": p.detail(attempts[-1]["planned_id"])
@@ -1474,6 +1483,7 @@ def lookup(d, v, snapshot=None):
         "branch_id": b,
         "is_historical": historical,
         "question_message_id": q["message_id"],
+        **path_spans.fields(q),
         "question_text": q["body"],
         "question_created_at": q["created_at"],
         "question_files": qfiles[q["id"]],

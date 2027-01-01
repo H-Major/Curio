@@ -1,6 +1,7 @@
 """Short-lived stdlib worker. Files and subprocesses share the same OS identity."""
 
 import hashlib
+import heapq
 import json
 import os
 import platform
@@ -8,6 +9,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 MAX_TEXT = 1536 * 1024
@@ -568,6 +570,153 @@ def candidates(paths, resolve):
     return result
 
 
+@contextmanager
+def search_folder(relative_path):
+    # Reopen every component without following links, even after a rename.
+    with ExitStack() as stack:
+        if os.name == "nt":
+            import windows_files
+
+            path = Path.cwd() / relative_path
+            stack.enter_context(windows_files.pinned(path, directory=True))
+            yield windows_files.io_path(path)
+        else:
+            fd = None
+            for component in [".", *Path(relative_path).parts]:
+                fd = os.open(
+                    component, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY, dir_fd=fd
+                )
+                stack.callback(os.close, fd)
+            yield fd
+
+
+def search_entries(recursive):
+    folders = [""]
+    git = bool(GIT)
+    while folders:
+        paths = []
+        for folder in folders:
+            try:
+                with search_folder(folder) as root, os.scandir(root) as entries:
+                    for entry in entries:
+                        name = entry.name
+                        if name.casefold() in {
+                            ".git",
+                            "node_modules",
+                            ".venv",
+                            "__pycache__",
+                        }:
+                            continue
+                        try:
+                            name.encode("utf8")
+                            if "\r" in name or "\n" in name or entry.is_symlink():
+                                continue
+                            if (
+                                os.name == "nt"
+                                and entry.stat(follow_symlinks=False).st_file_attributes
+                                & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                            ):
+                                continue
+                            directory = entry.is_dir(follow_symlinks=False)
+                            if directory or entry.is_file(follow_symlinks=False):
+                                paths.append(folder + name + ("/" if directory else ""))
+                        except (UnicodeError, OSError):
+                            continue
+            except (OSError, ValueError):
+                if not folder:
+                    raise
+        if not paths:
+            break
+        if git:
+            try:
+                result = subprocess.run(
+                    [
+                        GIT,
+                        "--no-optional-locks",
+                        "check-ignore",
+                        "--no-index",
+                        "--stdin",
+                        "-z",
+                    ],
+                    input=("\0".join(paths) + "\0").encode(),
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+                if result.returncode in (0, 1):
+                    ignored = set(result.stdout.decode().split("\0"))
+                    paths = [p for p in paths if p not in ignored]
+                else:
+                    git = False
+            except FileNotFoundError:
+                git = False
+        yield from paths
+        if not recursive:
+            break
+        folders = [p for p in paths if p.endswith("/")]
+
+
+def match_width(text, query):
+    if query in text:
+        return len(query)
+    start = end = -1
+    for char in query:
+        end = text.find(char, end + 1)
+        if end < 0:
+            return None
+        if start < 0:
+            start = end
+    return end - start + 1
+
+
+def rank_paths(paths, query):
+    query = query.casefold().replace("\\", "/")
+
+    def matches():
+        for path in paths:
+            full = path.casefold()
+            bare = full.rstrip("/")
+            name = bare.rsplit("/", 1)[-1]
+            width = len(query)
+            if not query:
+                group = 0 if full.endswith("/") else 1
+            elif query == name:
+                group = 0
+            elif name.startswith(query):
+                group = 1
+            elif query in name:
+                group = 2
+            elif (width := match_width(name, query)) is not None:
+                group = 3
+            elif (width := match_width(full, query)) is not None:
+                group = 4
+            else:
+                continue
+            yield group, width, bare.count("/"), full, path
+
+    return [
+        {"path": path, "kind": "directory" if path.endswith("/") else "file"}
+        for *_, path in heapq.nsmallest(20, matches())
+    ]
+
+
+def search_index(query):
+    entries = search_entries(bool(query))
+    if not query:
+        return {"items": rank_paths(entries, query)}
+    paths = []
+    size = 0
+    for path in entries:
+        paths.append(path)
+        size += sys.getsizeof(path) + 8
+        if size > 8 * 1024 * 1024:
+            # Still search the entire tree when it exceeds the cache budget.
+            from itertools import chain
+
+            return {"items": rank_paths(chain(paths, entries), query)}
+    return {"paths": paths}
+
+
 def operate(body):
     if directory := body.get("directory"):
         enter(directory)
@@ -579,6 +728,8 @@ def operate(body):
         resolved = enter_view(body["view_id"])
         if op == "view":
             return resolved
+    if op == "search":
+        return search_index(body["query"])
     if op == "check":
         return {}
     if op == "native_import":

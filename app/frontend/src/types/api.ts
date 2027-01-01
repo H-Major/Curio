@@ -1,3 +1,4 @@
+import type { PathSpan } from '@/lib/pathSpans';
 import type { OpenCodeSource } from './opencode';
 
 /**
@@ -510,6 +511,7 @@ export interface SessionMessage extends SessionLabel {
 }
 
 export interface Guidance {
+  path_spans?: PathSpan[];
   session_message?: SessionMessage;
   item_id: string;
   ordinal: number;
@@ -520,7 +522,7 @@ export interface Guidance {
   created_at: string;
 }
 
-export interface QueueItem extends Pick<Guidance, 'item_id' | 'question' | 'question_files'> {
+export interface QueueItem extends Pick<Guidance, 'item_id' | 'question' | 'question_files' | 'path_spans'> {
   position: number;
   state: 'waiting' | 'withdrawn' | 'preparing' | 'steering' | 'uncertain';
   harness_id: string;
@@ -586,6 +588,7 @@ export type QueueResult =
   | { status: 'missing' | 'closed' };
 
 export interface RunSnapshot {
+  path_spans?: PathSpan[];
   guidance?: Guidance[];
   accepting_guidance?: boolean;
   can_cancel?: boolean;
@@ -617,6 +620,7 @@ export interface TraceFileSummary {
 }
 
 export interface MessageVersionDetail {
+  path_spans?: PathSpan[];
   sent_messages?: SessionMessage[];
   execution_id?: string;
   execution_summary?: { total_steps?: number; duration_ms?: number };
@@ -649,6 +653,7 @@ export type AnswerIndex = Pick<MessageVersionDetail, 'id' | 'version_index' | 'r
 };
 
 export interface BranchTurn {
+  path_spans?: PathSpan[];
   /** Present on paged details. Only the displayed answer has a materialized body. */
   position?: number;
   versions?: AnswerIndex[];
@@ -670,6 +675,7 @@ export interface BranchOrigin {
 }
 
 export interface SwitchTurn {
+  path_spans?: PathSpan[];
   branch_id: string;
   harness_id: string;
   question_message_id: string;
@@ -800,6 +806,7 @@ export interface BranchPreview {
 }
 
 export interface HistoricalTurn {
+  path_spans?: PathSpan[];
   question_message_id: string;
   question_text: string;
   question_created_at: string;
@@ -808,6 +815,7 @@ export interface HistoricalTurn {
 }
 
 export interface VersionLookupResponse {
+  path_spans?: PathSpan[];
   version: MessageVersionDetail;
   branch_id: string;
   tree_id: string;
@@ -820,6 +828,7 @@ export interface VersionLookupResponse {
 }
 
 export interface CreateChildBranchRequest {
+  path_spans?: PathSpan[];
   references?: string[];
   origin?: 'harness_switch';
   development_id?: string;
@@ -862,6 +871,7 @@ export interface AsyncRequestStatus {
 }
 
 export interface SubmitQuestionRequest {
+  path_spans?: PathSpan[];
   references?: string[];
   development_id?: string;
   harness_id?: string;
@@ -899,6 +909,7 @@ export interface RegenerateAccepted {
 }
 
 export interface QuestionEdit {
+  path_spans?: PathSpan[];
   question: string;
   removed_attachment_ids: string[];
 }
@@ -1041,6 +1052,7 @@ export type ChildDraftSummary = Pick<
 >;
 
 export interface DraftRecord {
+  path_spans?: PathSpan[];
   harness_id?: string | null;
   draft_id: string;
   branch_id: string;
@@ -1064,6 +1076,7 @@ export interface CreateDraftRequest {
 }
 
 export interface PatchDraftRequest {
+  path_spans?: PathSpan[];
   harness_id?: string | null;
   question?: string;
   title?: string;

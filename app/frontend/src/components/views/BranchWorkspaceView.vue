@@ -26,6 +26,7 @@ import {
 } from '@/lib/layerTransition';
 import type { ChildSession } from '@/composables/useChildDrafts';
 import { pushToast } from '@/lib/toast';
+import { pointCount, shift } from '@/lib/pathSpans';
 import { formatQuestion, splitQuestion } from '@/lib/questionQuotes';
 import { clamp } from '@/lib/utils';
 import { useBranchStore, useProjectStore, useSettingsStore, useTreeStore } from '@/stores';
@@ -490,7 +491,9 @@ function addToChat(note: string, focusComposer: boolean) {
   if (!sel || isMobile.value || branchStore.questionFilesLocked(sel.branchId)) return;
   const { quotes, body } = splitQuestion(branchStore.getDraft(sel.branchId));
   quotes.push({ text: sel.anchor.exact_text, note });
-  branchStore.setDraft(sel.branchId, formatQuestion(quotes, body));
+  const full = formatQuestion(quotes, body);
+  const spans = branchStore.questionDraftsByBranch[sel.branchId]?.path_spans;
+  branchStore.setDraft(sel.branchId, full, shift(spans, pointCount(full) - pointCount(branchStore.getDraft(sel.branchId))));
   branchStore.clearActiveSelection();
   window.getSelection()?.removeAllRanges();
   if (!focusComposer) return;

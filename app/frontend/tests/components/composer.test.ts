@@ -1,3 +1,5 @@
+import { useTimelineStore } from '@/stores/timeline';
+import { useProjectStore } from '@/stores/project';
 import { mobileViewport } from '../mobileViewport';
 import { workspacePinia } from '../workspaceAccount';
 import { deferred } from '../workspaceFixture';
@@ -1028,4 +1030,60 @@ it('AC-56 跨会话交流支持 @ 搜索、键盘多选、去重和只发送引�
   expect(received.text()).toContain(remote.project);
   expect(received.text()).toContain(remote.directory_name);
   expect(received.text().split(remote.remote_device)).toHaveLength(2);
+});
+
+it('AC-60 在原选区插入文件，切页保留搜索，整体删除撤销并发送码点区间', async () => {
+  const projects = useProjectStore();
+  useTimelineStore().workspaces[branchId] = {
+    id: 'auto', project_id: projects.currentId, environment: 'Curio', path: '/work',
+  };
+  const submit = vi.spyOn(mock.api, 'submitQuestion');
+  const development = vi.spyOn(mock.api, 'development');
+  const view = open();
+  const input = view.get('textarea');
+  await input.setValue(' 📁替换 src/main.ts ');
+  input.element.setSelectionRange(3, 5);
+  const before = (inputType: string, data?: string) =>
+    input.element.dispatchEvent(new InputEvent('beforeinput', { data, inputType, bubbles: true, cancelable: true }));
+  expect(before('insertText', '@')).toBe(false);
+  await flushPromises();
+  const dialog = new DOMWrapper(document.body).get('[role=dialog]');
+  const search = dialog.get('input');
+  await search.setValue('mnts');
+  await search.trigger('keydown', { key: 'ArrowLeft' });
+  await flushPromises();
+  expect(dialog.get('[aria-selected=true]').text()).toBe('会话');
+  await search.trigger('keydown', { key: 'ArrowRight' });
+  await flushPromises();
+  expect(search.element.value).toBe('mnts');
+  expect(development.mock.calls.at(-1)?.[1]).toEqual({
+    action: 'search', project_id: projects.currentId, development_id: 'auto', branch_id: branchId, query: 'mnts',
+  });
+  await search.trigger('keydown', { key: 'Enter' });
+  await flushPromises();
+  expect(input.element.value).toBe(' 📁src/main.ts src/main.ts ');
+  expect(input.element.selectionStart).toBe(14);
+  expect(view.findAll('.inline-path')).toHaveLength(1);
+  await input.trigger('keydown', { key: 'ArrowLeft' });
+  expect(input.element.selectionStart).toBe(3);
+  await input.trigger('keydown', { key: 'ArrowRight' });
+  expect(before('deleteContentBackward')).toBe(false);
+  await flushPromises();
+  expect(input.element.value).toBe(' 📁 src/main.ts ');
+  await input.trigger('keydown', { key: 'z', ctrlKey: true });
+  await flushPromises();
+  expect(view.get('.inline-path').text()).toBe('src/main.ts');
+  await input.trigger('keydown', { key: 'z', ctrlKey: true, shiftKey: true });
+  expect(view.find('.inline-path').exists()).toBe(false);
+  await input.trigger('keydown', { key: 'z', ctrlKey: true });
+  await flushPromises();
+  expect(input.element.value).toBe(' 📁src/main.ts src/main.ts ');
+  await view.get(send).trigger('click');
+  await flushPromises();
+  expect(submit.mock.calls[0]?.[1]).toMatchObject({
+    question: '📁src/main.ts src/main.ts',
+    path_spans: [{ start: 1, end: 12, kind: 'file' }],
+  });
+  const turn = (await mock.api.getBranch(branchId)).turns.at(-1)!;
+  expect(turn.path_spans).toEqual(submit.mock.calls[0][1].path_spans);
 });

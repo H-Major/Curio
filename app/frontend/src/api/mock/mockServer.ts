@@ -641,12 +641,14 @@ export class MockCurioServer {
     const previous = (turn.previous_questions ??= {});
     for (const id of turn.answer_version_ids) {
       previous[id] ??= {
+        path_spans: turn.path_spans,
         question_text: turn.question_text,
         question_version_id: q,
         question_created_at: turn.question_created_at,
       };
     }
     const next = generateUuid();
+    if (turn.question_text !== edit.question || edit.path_spans) turn.path_spans = edit.path_spans;
     turn.question_text = edit.question;
     turn.question_version_id = next;
     turn.question_created_at = nowIso();
@@ -698,6 +700,7 @@ export class MockCurioServer {
       return {
         question_message_id: t.question_message_id,
         question_version_id: t.question_version_id,
+        path_spans: t.path_spans,
         question_text: t.question_text,
         question_created_at: t.question_created_at,
         can_regenerate: regenCheck.can,
@@ -902,6 +905,7 @@ export class MockCurioServer {
       model: params.answerVersion.model,
       effort: params.answerVersion.effort,
       updated_at: nowIso(),
+      path_spans: params.branch.turns.find(t => t.question_version_id === params.questionVersionId)?.path_spans,
       question_files: questionFiles,
     };
 
@@ -1207,6 +1211,7 @@ export class MockCurioServer {
         if (prevVersionId && removedSubsequent.length > 0) {
           this.state.historical_subsequent[prevVersionId] = removedSubsequent.map((st) => ({
             question_message_id: st.question_message_id,
+            path_spans: st.path_spans,
             question_text: st.question_text,
             question_created_at: st.question_created_at,
             answer_version: st.active_answer_version_id
@@ -1953,7 +1958,7 @@ export class MockCurioServer {
           }
           return (revision === status.revision ? { unchanged: true } : status) as T;
         }
-        if (path.endsWith('/files') && data.action === 'list') {
+        if (path.endsWith('/files') && (data.action === 'list' || data.action === 'search')) {
           const mockEntries: Record<string, { name: string; folder: boolean }[]> = {
             '': [
               { name: 'dist', folder: true },
@@ -1970,6 +1975,20 @@ export class MockCurioServer {
             ],
             dist: [{ name: 'bundle.js', folder: false }],
           };
+          if (data.action === 'search') {
+            const query = (payload as { query: string }).query.toLowerCase();
+            const items = Object.entries(mockEntries).flatMap(([folder, rows]) =>
+              !query && folder ? [] : rows.map(row => ({
+                path: (folder ? folder + '/' : '') + row.name + (row.folder ? '/' : ''),
+                kind: row.folder ? 'directory' : 'file',
+              })),
+            ).filter(item => {
+              let pos = 0;
+              for (const char of item.path.toLowerCase()) if (query[pos] === char) pos++;
+              return pos === query.length;
+            });
+            return {items, complete: true} as T;
+          }
           return { entries: mockEntries[data.path ?? ''] ?? [], next_offset: null } as T;
         }
         if (data.action === 'read') return { text: 'Mock', revision: '1' } as T;
@@ -2445,6 +2464,7 @@ export class MockCurioServer {
                 question_message_id: t.question_message_id,
                 question_created_at: t.question_created_at,
                 question_files: t.question_files,
+                path_spans: t.path_spans,
                 question_text: t.question_text,
                 answer: { ...answer, anchors: [] },
                 source: block.length ? null : parent.source,
@@ -2572,6 +2592,7 @@ export class MockCurioServer {
           tree_id: branch.tree_id,
           is_historical: isHistorical,
           question_message_id: turn.question_message_id,
+          path_spans: turn.path_spans,
           question_text: turn.question_text,
           question_created_at: turn.question_created_at,
           subsequent_turns: subsequentTurns,
@@ -2814,7 +2835,8 @@ export class MockCurioServer {
               {
                 question_message_id: qMsgId,
                 question_version_id: qVerId,
-                question_text: req.question.trim(),
+                question_text: req.question,
+                path_spans: req.path_spans,
                 question_created_at: now,
                 active_answer_version_id: aVerId,
                 answer_version_ids: [aVerId],
@@ -3104,7 +3126,8 @@ export class MockCurioServer {
         branch.turns.push({
           question_message_id: qMsgId,
           question_version_id: qVerId,
-          question_text: req.question.trim(),
+          question_text: req.question,
+          path_spans: req.path_spans,
           question_created_at: now,
           active_answer_version_id: aVerId,
           answer_version_ids: [aVerId],
@@ -3735,6 +3758,8 @@ export class MockCurioServer {
         }
 
         if (req.question !== undefined) draft.question = req.question;
+        if (req.question !== undefined || req.path_spans !== undefined)
+          draft.path_spans = req.path_spans?.map(s => ({...s}));
         if (req.title !== undefined) draft.title = draft.kind === 'child' ? req.title : '';
         if (req.harness_id !== undefined) draft.harness_id = req.harness_id;
         if (req.model !== undefined) draft.model = req.model;

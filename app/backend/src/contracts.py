@@ -495,7 +495,25 @@ class ChildDraftSummary(Contract):
     updated_at: str
 
 
-class DraftRecord(Contract):
+class PathSpan(Contract):
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+    kind: Literal["file", "directory"]
+
+
+def validate_spans(text: str, spans: list[PathSpan]):
+    last = 0
+    for span in spans:
+        if not last <= span.start < span.end <= len(text):
+            raise ValueError("invalid path_spans")
+        last = span.end
+
+
+class PathFields(Contract):
+    path_spans: list[PathSpan] = Field(default_factory=list, exclude_if=lambda v: not v)
+
+
+class DraftRecord(PathFields):
     harness_id: str | None = None
     draft_id: str
     branch_id: str
@@ -519,6 +537,7 @@ class CreateDraftRequest(Contract):
 
 
 class PatchDraftRequest(Contract):
+    path_spans: list[PathSpan] = Field(default_factory=list)
     harness_id: str | None = None
     question: str | None = None
     title: str | None = None
@@ -544,7 +563,7 @@ class ItemFiles(Contract):
     focus_attachment_ids: list[str]
 
 
-class Guidance(Contract):
+class Guidance(PathFields):
     session_message: SessionMessage | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
@@ -557,7 +576,7 @@ class Guidance(Contract):
     created_at: str
 
 
-class RunSnapshot(Contract):
+class RunSnapshot(PathFields):
     guidance: list[Guidance] = Field(default_factory=list, exclude_if=lambda v: not v)
     accepting_guidance: bool = Field(default=False, exclude_if=lambda v: not v)
     can_cancel: bool | None = Field(default=None, exclude_if=lambda v: v is None)
@@ -621,12 +640,12 @@ class MessageDisplay(Contract):
     anchors: list[AnchorRecord]
 
 
-class MessageVersionDetail(MessageDisplay):
+class MessageVersionDetail(MessageDisplay, PathFields):
     raw_text: str
     normalized_text: str
 
 
-class TurnFields(Contract):
+class TurnFields(PathFields):
     question_message_id: str
     question_version_id: str
     question_created_at: str
@@ -651,7 +670,7 @@ class BranchSourceInfo(Contract):
     anchor: AnchorRecord
 
 
-class SwitchTurn(Contract):
+class SwitchTurn(PathFields):
     branch_id: str
     harness_id: str
     question_message_id: str
@@ -838,7 +857,7 @@ class BranchPreview(Contract):
     latest_turn: PreviewTurn | None
 
 
-class HistoricalTurn(Contract):
+class HistoricalTurn(PathFields):
     question_message_id: str
     question_text: str
     question_created_at: str
@@ -846,7 +865,7 @@ class HistoricalTurn(Contract):
     answer_version: MessageVersionDetail | None
 
 
-class VersionLookupResponse(Contract):
+class VersionLookupResponse(PathFields):
     version: MessageVersionDetail
     branch_id: str
     tree_id: str
@@ -858,7 +877,16 @@ class VersionLookupResponse(Contract):
     subsequent_turns: list[HistoricalTurn]
 
 
-class _DraftTupleMixin(Contract):
+class SubmittedText(PathFields):
+    question: str = Field(pattern=r"\S")
+
+    @model_validator(mode="after")
+    def _validate_spans(self):
+        validate_spans(self.question, self.path_spans)
+        return self
+
+
+class _DraftTupleMixin(SubmittedText):
     draft_id: str | None = None
     draft_revision: int | None = None
     attachment_ids: list[str] | None = None
@@ -899,7 +927,6 @@ class CreateChildBranchRequest(_DraftTupleMixin):
     revision: int
     title: str = ""
     anchor: AnchorInput
-    question: str = Field(pattern=r"\S")
     model: str | None = None
     effort: str | None = None
     response_verbosity: ResponseVerbosity | None = None
@@ -930,7 +957,6 @@ class SubmitQuestionRequest(_DraftTupleMixin):
     )
     development_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
     harness_id: str | None = None
-    question: str = Field(pattern=r"\S")
     tip_version_id: str | None
     model: str | None = None
     effort: str | None = None
@@ -960,8 +986,9 @@ class RegenerateAccepted(Contract):
     answer_version_id: str
 
 
-class QuestionEdit(Contract):
-    question: str = Field(pattern=r"\S")
+class QuestionEdit(SubmittedText):
+    # An explicit empty list removes formatting without changing the question.
+    path_spans: list[PathSpan] = Field(default_factory=list)
     removed_attachment_ids: list[str] = Field(default_factory=list, max_length=10)
 
 
@@ -990,7 +1017,6 @@ class QueueAdd(_DraftTupleMixin):
         default_factory=list, max_length=20, exclude_if=lambda v: not v
     )
     development_id: str | None = None
-    question: str = Field(pattern=r"\S")
     tip_version_id: str | None
     effort: str | None = None
     response_verbosity: ResponseVerbosity | None = None
@@ -1023,7 +1049,7 @@ class QueueWithdraw(QueueChange):
     restore_if_empty: bool = False
 
 
-class QueueItem(Contract):
+class QueueItem(PathFields):
     item_id: str
     position: int
     state: Literal["waiting", "withdrawn", "preparing", "steering", "uncertain"]

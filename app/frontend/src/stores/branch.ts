@@ -1,3 +1,4 @@
+import { rebase, sameSpans, submission, type PathSpan } from '@/lib/pathSpans';
 import type { MessagePosition } from '@/lib/messagePosition';
 import { machineActive } from '@/remote/scope';
 import { getActivePinia } from 'pinia';
@@ -244,11 +245,13 @@ function refreshOnDenied(error: ApiError) {
     return questionDraftsByBranch.value[branchId]?.question ?? draftByBranch.value[branchId] ?? '';
   }
 
-  function setDraft(branchId: string, text: string): void {
+  function setDraft(branchId: string, text: string, spans?: PathSpan[]): void {
     if (!device.live()) return;
     if (submittingByBranch.value[branchId] === 'sending') return;
     const slot = ensureQuestionSlot(branchId);
-    const changed = slot.question !== text;
+    const next = spans ?? rebase(slot.question, text, slot.path_spans);
+    const changed = slot.question !== text || !sameSpans(slot.path_spans, next);
+    slot.path_spans = next;
     slot.question = text;
     draftByBranch.value[branchId] = text;
     if (changed) {
@@ -703,7 +706,7 @@ function refreshOnDenied(error: ApiError) {
   const { submittingByBranch, retryingByBranch } = actions;
   const switches = useHarnessSwitch(submittingByBranch, refreshBranchIfLoaded, () => device.live());
   const queuedVisits = new Map<string, number>();
-  const pendingQueue = ref<Record<string, { question: string; revision: number }>>({});
+  const pendingQueue = ref<Record<string, { question: string; path_spans?: PathSpan[]; revision: number }>>({});
   const queueFollow = new Map<string, () => boolean>();
   function setQueueFollow(id: string, check?: () => boolean) {
     if (check) queueFollow.set(id, check);
@@ -1651,7 +1654,8 @@ function refreshOnDenied(error: ApiError) {
     const slot = ensureQuestionSlot(id);
     const selectedSessions = referenceDrafts.value[id] ?? [];
     const references = selectedSessions.map((r) => r.address);
-    const question = slot.question.trim() || (references.length ? '引用会话' : '');
+    const submitted = submission(slot.question, slot.path_spans);
+    const question = submitted.question || (references.length ? '引用会话' : '');
     if (
       !question ||
       slot.conflict !== undefined ||
@@ -1677,6 +1681,7 @@ function refreshOnDenied(error: ApiError) {
     const body: SubmitQuestionRequest = {
       ...(references.length ? { references } : {}),
       ...useProjectStore(pinia).developmentTarget(),
+      ...submitted,
       question,
       tip_version_id: branch.current_tip_version_id,
       model: choice.model,
@@ -1696,7 +1701,7 @@ function refreshOnDenied(error: ApiError) {
         slot.conflict !== undefined ||
         slot.hasUnsyncedText ||
         slot.hasUnsyncedFocus ||
-        (slot.question.trim() || (references.length ? '引用会话' : '')) !== question ||
+        (submission(slot.question, slot.path_spans).question || (references.length ? '引用会话' : '')) !== question ||
         draftSync.draftReads.value[id]?.status === 'failed'
       ) {
         throw new Error(slot.syncError || '草稿内容尚未同步，请检查后再发送');
@@ -1709,6 +1714,7 @@ function refreshOnDenied(error: ApiError) {
           if (
             fresh.draft_revision !== slot.draftRevision ||
             fresh.question !== slot.question ||
+            !sameSpans(fresh.path_spans, slot.path_spans) ||
             fresh.uploads.some((u) => u.state !== 'ready') ||
             JSON.stringify(fresh.uploads.map((u) => u.attachment?.attachment_id)) !==
               JSON.stringify(files) ||
@@ -1743,7 +1749,7 @@ function refreshOnDenied(error: ApiError) {
     };
     if (queued) {
       submittingByBranch.value[id] = 'sending';
-      pendingQueue.value[id] = { question, revision: queue.versions.value[id] };
+      pendingQueue.value[id] = { question, path_spans: submitted.path_spans, revision: queue.versions.value[id] };
       const preview = pendingQueue.value[id];
       const visit = switches.visit.value;
       try {
@@ -1769,7 +1775,7 @@ function refreshOnDenied(error: ApiError) {
       }
       return;
     }
-    if (!slot.target) return actions.question(id, question, prepare, selectedSessions);
+    if (!slot.target) return actions.question(id, question, prepare, selectedSessions, submitted.path_spans);
     const tip = branch.current_tip_version_id;
     if (!tip) throw new Error('当前对话还没有已完成的回答。可重新发送原问题或新建聊天。');
     const revision = branch.revision;
@@ -1784,6 +1790,7 @@ function refreshOnDenied(error: ApiError) {
       return {
         ...payload,
         question: slot.question,
+        path_spans: slot.path_spans,
         origin: 'harness_switch',
         revision,
         anchor: { kind: 'answer', message_version_id: tip },

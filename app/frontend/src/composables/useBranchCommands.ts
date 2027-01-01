@@ -32,6 +32,7 @@ export interface BranchCommand {
   key: string;
   messageId?: string;
   text?: string;
+  path_spans?: SubmitQuestionRequest["path_spans"];
   sessionMessage?: SessionMessage;
   originalCount: number;
   stage: 'saving' | 'sending' | 'accepted';
@@ -243,9 +244,11 @@ export function useBranchCommands(bindings: Bindings) {
     text: string,
     prepare: () => Promise<SubmitQuestionRequest>,
     selectedSessions: SessionLabel[] = [],
+    spans?: SubmitQuestionRequest["path_spans"],
   ) {
     const c = begin(id, 'question', text);
     if (!c) return;
+    c.path_spans = spans;
     c.sessionMessage = sharedSessionMessage(selectedSessions);
     try {
       const body = await prepare();

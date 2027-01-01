@@ -97,6 +97,7 @@ export class MockQuestionQueue {
     const guidance = {
       item_id: item.item_id,
       question: item.question,
+      path_spans: item.path_spans,
       ordinal: (run.guidance?.length ?? 0) + 1,
       delivery: 'observed' as const,
       answer_offset,
@@ -149,6 +150,7 @@ export class MockQuestionQueue {
         position: q.items.length + 1,
         state: 'waiting',
         question: body.question,
+        path_spans: body.path_spans,
         draft,
         body: structuredClone(body),
         harness_id: body.harness_id!,
@@ -237,6 +239,7 @@ export class MockQuestionQueue {
       branch_id: id,
       harness_id: cross ? item.harness_id : null,
       question: item.question,
+      path_spans: item.path_spans,
       model: item.model,
       effort: item.effort,
     };

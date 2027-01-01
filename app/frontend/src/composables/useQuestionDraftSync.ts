@@ -1,3 +1,4 @@
+import { sameSpans, type PathSpan } from '@/lib/pathSpans';
 import { getActivePinia } from 'pinia';
 import { ref, type Ref } from 'vue';
 import { getApiClient } from '@/api/transport';
@@ -21,9 +22,9 @@ interface DraftRead {
 }
 type DraftState = { status: 'loading' | 'ready' | 'failed'; started: number };
 
-function matches(remote: DraftRecord, question: string, focus: string[], target?: DraftTarget) {
+function matches(remote: DraftRecord, question: string, focus: string[], target?: DraftTarget, spans?: PathSpan[]) {
   return (
-    remote.question === question &&
+    remote.question === question && sameSpans(remote.path_spans, spans) &&
     (remote.harness_id ?? undefined) === target?.harnessId &&
     (!target || (remote.model === target.model && remote.effort === target.effort)) &&
     JSON.stringify(remote.focus_attachment_ids) === JSON.stringify(focus)
@@ -100,12 +101,12 @@ export function useQuestionDraftSync(
       }
       if (
         (slot.draftId && remote.draft_id !== slot.draftId) ||
-        !matches(remote, slot.savedQuestion, slot.savedFocus, slot.savedTarget) ||
+        !matches(remote, slot.savedQuestion, slot.savedFocus, slot.savedTarget, slot.savedSpans) ||
         (!slot.draftId && remote.uploads.length)
       ) {
         if (
           slot.draftId === remote.draft_id &&
-          matches(remote, slot.question, slot.focusAttachmentIds, targetForSave(slot))
+          matches(remote, slot.question, slot.focusAttachmentIds, targetForSave(slot), slot.path_spans)
         ) {
           merge(slot, remote, 'acknowledge');
           slot.dirtySince = undefined;
@@ -127,6 +128,7 @@ export function useQuestionDraftSync(
     const remote = slot.conflict;
     if (remote === undefined || frozen(id)) return;
     const local = slot.question;
+    const spans = slot.path_spans;
     const target = slot.target;
     slot.conflict = undefined;
     slot.syncError = null;
@@ -137,8 +139,9 @@ export function useQuestionDraftSync(
     }
     const next = slotFor(id);
     next.dirtySince = undefined;
-    if (keepLocal && (local !== next.question || target !== next.target)) {
+    if (keepLocal && (local !== next.question || !sameSpans(spans, next.path_spans) || target !== next.target)) {
       next.target = target;
+      next.path_spans = spans;
       next.question = text.value[id] = local;
       next.hasUnsyncedText = true;
       scheduleQuestionDraftPatch(id, true);
@@ -224,6 +227,7 @@ export function useQuestionDraftSync(
         kind: 'question',
         anchor: null,
         question: slot.question,
+        path_spans: slot.path_spans,
         title: '',
         model: null,
         effort: null,
@@ -310,6 +314,7 @@ export function useQuestionDraftSync(
               }
             : {}),
           question: slot.question,
+          path_spans: slot.path_spans?.length ? slot.path_spans : undefined,
           focus_attachment_ids: [...slot.focusAttachmentIds],
         } satisfies PatchDraftRequest;
         const edit = slot.edit;
@@ -323,7 +328,7 @@ export function useQuestionDraftSync(
             if (!current(slot)) return;
             if (updated.draft_revision < slot.draftRevision)
               throw new Error('草稿刚有更新，请刷新后再试');
-            if (!matches(updated, patch.question, patch.focus_attachment_ids, target))
+            if (!matches(updated, patch.question, patch.focus_attachment_ids, target, patch.path_spans))
               return conflict(slot, updated);
           }
           acknowledge(slot, updated, edit);
@@ -353,7 +358,7 @@ export function useQuestionDraftSync(
             interrupted &&
             fresh.draft_id === slot.draftId &&
             fresh.draft_revision >= slot.draftRevision &&
-            matches(fresh, patch.question, patch.focus_attachment_ids, target)
+            matches(fresh, patch.question, patch.focus_attachment_ids, target, patch.path_spans)
           ) {
             acknowledge(slot, fresh, edit);
             return;

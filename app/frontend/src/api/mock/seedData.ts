@@ -51,8 +51,9 @@ export interface MockQuestionFilesRecord {
 }
 
 export interface MockTurnRecord {
+  path_spans?: import('@/lib/pathSpans').PathSpan[];
   previous_questions?: Record<string, Pick<MockTurnRecord,
-    'question_version_id' | 'question_text' | 'question_created_at'>>;
+    'question_version_id' | 'question_text' | 'question_created_at' | 'path_spans'>>;
   question_message_id: string;
   question_version_id: string;
   question_text: string;
