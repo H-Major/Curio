@@ -84,6 +84,7 @@ export function deviceDirectory(
     chats: listState(null, true, CHATS),
     treeMode: false,
     scroll: 0,
+    projectOrder: [] as string[],
   });
   const owners = computed(() =>
     machines.value.flatMap((machine) => {
@@ -258,16 +259,25 @@ function mergeSources<T extends { owner: Owner; used?: string }>(sources: T[][])
   return result;
 }
 
-export function mergedProjects(owners: Owner[]) {
-  return mergeSources(
+export function mergedProjects(owners: Owner[], order: string[] = []) {
+  const rows = mergeSources(
     owners.map((owner) =>
       owner.source.projects.projects.map((project) => ({
         owner,
         project,
         used: project.used_at ?? project.created_at,
+        orderKey: JSON.stringify([owner.key, project.id, project.used_at]),
       })),
     ),
   );
+  // A merged page has no shared library to write to. Keep moved rows in this
+  // view only. New arrivals and newly used projects keep their natural slots.
+  if (!order.length) return rows;
+  const byKey = new Map(rows.map(row => [row.orderKey, row]));
+  const sorted = order.flatMap(key => byKey.get(key) ?? []);
+  const ranked = new Set(sorted);
+  let index = 0;
+  return rows.map(row => ranked.has(row) ? sorted[index++] : row);
 }
 export function mergedChats(owners: Owner[], treeMode: boolean) {
   let total = 0;

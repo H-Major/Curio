@@ -519,7 +519,9 @@ export const useProjectStore = defineStore('project', () => {
       const pid =
         action.kind === 'move_tree'
           ? action.to
-          : (res.tree?.project_id ?? res.operation?.project_id ?? res.project?.id);
+          : action.kind === 'project_order'
+            ? action.moved_project_id
+            : (res.tree?.project_id ?? res.operation?.project_id ?? res.project?.id);
       if (!res.replayed && pid)
         change = {
           ...res,
@@ -546,6 +548,29 @@ export const useProjectStore = defineStore('project', () => {
       throw e;
     } finally {
       invalidate(change);
+    }
+  }
+  const savingOrder = ref(false);
+  async function moveProject(from: number, to: number) {
+    const previous = projects.value;
+    if (savingOrder.value || from === to || !previous[from] || !previous[to]) return;
+    const next = previous.slice();
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    savingOrder.value = true;
+    projects.value = next;
+    const optimistic = projects.value;
+    try {
+      await command({
+        kind: 'project_order',
+        ids: next.map(p => p.id),
+        moved_project_id: moved.id,
+      });
+    } catch (e) {
+      if (projects.value === optimistic) projects.value = previous;
+      if (!revoked) pushToast(message(e), { variant: 'danger' });
+    } finally {
+      savingOrder.value = false;
     }
   }
   const savingColors = ref(new Set<string>());
@@ -668,6 +693,8 @@ export const useProjectStore = defineStore('project', () => {
     refresh,
     refreshArchive,
     command,
+    moveProject,
+    savingOrder,
     setIconColor,
     savingColors,
     impact,

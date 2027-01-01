@@ -21,6 +21,7 @@ import StatusLight from '@/remote/StatusLight.vue';
 import { CHATS } from '@/engine/catalog';
 import { useBranchStore, useProjectStore, useTreeStore } from '@/stores';
 import { vNodeMenu } from '@/composables/nodeMenu';
+import { useProjectDrag } from '@/composables/useProjectDrag';
 import { useCatalogActions } from '@/composables/useCatalogActions';
 import { provideSidebarReads } from '@/composables/useSidebarRead';
 import { useNavigation } from '@/composables/workspaceNavigation';
@@ -60,8 +61,9 @@ const active = machineActive();
 const all = computed(() => (directory?.enabled.value ? directory : undefined));
 const owners = computed(() => (all.value && active.value ? all.value.owners.value : []));
 const outer = computed(() => all.value?.view.outer ?? projects.sidebar.outer);
+const merged = computed(() => mergedProjects(owners.value, all.value?.view.projectOrder));
 const entries = computed<{ project: Project; owner?: Owner }[]>(() =>
-  all.value ? mergedProjects(owners.value) : projects.projects.map((project) => ({ project })),
+  all.value ? merged.value : projects.projects.map((project) => ({ project })),
 );
 const visible = computed(() => (outer.value.open ? entries.value.slice(0, outer.value.limit) : []));
 const chats = computed(() => mergedChats(owners.value, all.value?.view.treeMode ?? false));
@@ -154,6 +156,23 @@ function projectAction(action: Parameters<CatalogActions['project']>[0], event?:
   else actions?.project(action, project, event);
 }
 const viewport = ref<HTMLElement>();
+const { drag, start, update, allowClick } = useProjectDrag(
+  viewport,
+  () =>
+    JSON.stringify([
+      active.value,
+      projects.libraryId,
+      visible.value.map(({ project, owner }) => [owner?.key, project.id]),
+    ]),
+  (from, to) => {
+    if (!all.value) return void projects.moveProject(from, to);
+    const order = merged.value.slice(0, visible.value.length).map((row) => row.orderKey);
+    order.splice(to, 0, ...order.splice(from, 1));
+    all.value.view.projectOrder = order;
+  },
+);
+const canDrag = computed(() => visible.value.length > 1 && (!!all.value || !projects.savingOrder));
+const dragged = computed(() => drag.value && visible.value[drag.value.from]?.project);
 const scrolling = ref(false);
 let hideTimer: number | undefined;
 let singleScroll = 0;
@@ -167,6 +186,7 @@ watch(
   { flush: 'post' },
 );
 function onScroll() {
+  update();
   if (active.value && viewport.value) {
     if (all.value) all.value.view.scroll = viewport.value.scrollTop;
     else singleScroll = viewport.value.scrollTop;
@@ -318,7 +338,7 @@ watch(
     <div
       ref="viewport"
       class="branch-tree min-h-0 flex-1 space-y-0.5 overflow-auto pb-4"
-      :class="{ scrolling }"
+      :class="{ scrolling, 'project-dragging': drag }"
       aria-label="项目和聊天"
       @scroll.passive="onScroll"
     >
@@ -333,9 +353,15 @@ watch(
       </template>
       <ProjectCollapse :open="outer.open">
         <section
-          v-for="{ project: p, owner } in visible"
+          v-for="({ project: p, owner }, index) in visible"
           :key="(owner?.key ?? '') + p.id"
           :data-project-id="p.id"
+          class="project-block"
+          :class="{
+            'drag-source': drag?.from === index,
+            'insert-before': drag?.gap === index,
+            'insert-after': drag?.gap === visible.length && index === visible.length - 1,
+          }"
           @click.capture="guard(owner, p.id, $event)"
           @contextmenu.capture="guard(owner, p.id, $event)"
         >
@@ -356,11 +382,13 @@ watch(
               }"
               :aria-busy="!owner && pending === p.id"
               :aria-expanded="opened(p, owner)"
-              @click="toggle(p, owner)"
+              @pointerdown="start($event, index, canDrag)"
+              @click="allowClick($event) && toggle(p, owner)"
             >
               <ProjectFolder
                 :project="p"
                 :open="opened(p, owner)"
+                :data-no-sidebar-swipe="canDrag ? '' : undefined"
                 :class="{
                   'animate-pulse': (owner?.source.projects ?? projects).savingColors.has(p.id),
                 }"
@@ -459,6 +487,15 @@ watch(
       </section>
     </div>
     <Teleport :to="machineLayer">
+      <div
+        v-if="drag && dragged"
+        aria-hidden="true"
+        class="pointer-events-none fixed z-[100] flex max-w-56 items-center gap-2 rounded-full bg-[var(--bg-surface)] px-3 py-2 text-sm text-[var(--text-primary)] shadow-md"
+        :style="{ left: drag.x + 'px', top: drag.y + 'px', transform: 'translate(12px, calc(-100% - 20px))' }"
+      >
+        <ProjectFolder :project="dragged" />
+        <span class="truncate">{{ dragged.title }}</span>
+      </div>
       <SidebarMenu
         v-if="menu?.colors && target?.icon_color"
         data-sidebar-region
@@ -554,6 +591,51 @@ watch(
 
 .branch-tree > * {
   max-width: 100cqi;
+}
+
+.project-block {
+  position: relative;
+}
+
+.project-block .project-folder[data-no-sidebar-swipe] {
+  touch-action: none;
+}
+
+.project-dragging {
+  mask-image: none;
+  cursor: grabbing;
+}
+
+.project-dragging :deep(button) {
+  cursor: grabbing;
+}
+
+.drag-source > .sidebar-row {
+  opacity: 0.45;
+}
+
+/* h-9 pills have a half-height radius. Center the line in the space-y-0.5 gap. */
+.insert-before::before,
+.insert-after::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset-inline: 1.125rem;
+  height: 2px;
+  background: #38bdf8;
+  z-index: 1;
+}
+
+.insert-before::before {
+  top: calc(-0.0625rem - 1px);
+}
+
+.insert-before:first-child::before {
+  top: 0;
+}
+
+.insert-after::after {
+  bottom: 0;
 }
 
 .branch-tree::-webkit-scrollbar {

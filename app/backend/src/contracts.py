@@ -294,6 +294,7 @@ class CatalogResult(CatalogSnapshot):
 
 class ProjectOrder(Contract):
     project_ids: list[str]
+    moved_project_id: str | None = None
 
 
 class MoveTree(Contract):

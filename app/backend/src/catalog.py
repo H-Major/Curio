@@ -343,6 +343,32 @@ def response(d, jobs, kind, target, oid, replayed):
     )
 
 
+def reorder_projects(d, ids, moved):
+    slots = d.rows(
+        """select id, position from projects
+        where state='active' and id not in (?,?) order by position""",
+        *GROUPS,
+    )
+    current = [slot["id"] for slot in slots]
+    require(sorted(current) == sorted(ids), "INVALID_ORDER", 422)
+    # Older tabs could submit a complete permutation without a drag target.
+    require(moved is not None, "PROJECT_ORDER_MANAGED", 409)
+    require(
+        moved in current
+        and [p for p in ids if p != moved] == [p for p in current if p != moved],
+        "INVALID_ORDER",
+        422,
+    )
+    if current == ids:
+        return
+    # Reuse only the changed visible slots, staging negatives for UNIQUE(position).
+    for slot, pid in zip(slots, ids, strict=True):
+        if slot["id"] != pid:
+            d.update("projects", pid, position=-slot["position"] - 1)
+    d.execute("update projects set position=-position-1 where position<0")
+    d.catalog_changed([moved])
+
+
 def execute(
     d,
     jobs,
@@ -364,6 +390,10 @@ def execute(
     if kind == "project_order":
         known = {row["id"] for row in d.rows("select id from projects")} - set(GROUPS)
         require(known.issuperset(payload["project_ids"]), "NOT_FOUND", 404)
+        if payload["moved_project_id"] is None:
+            del payload["moved_project_id"]  # Keep legacy receipt digests stable.
+        else:
+            require(payload["moved_project_id"] in known, "NOT_FOUND", 404)
     elif kind == "create_tree" and payload["project_id"] != CHATS:
         require_project(payload["project_id"])
         d.one("select id from projects where id=?", payload["project_id"])
@@ -426,16 +456,8 @@ def execute(
                 d.update("projects", target, icon_color=color, updated_at=now())
                 d.catalog_changed([target])
         case "project_order":
-            current = d.rows(
-                "select id from projects where state='active' and id not in (?,?) order by id",
-                *GROUPS,
-            )
-            require(
-                [p["id"] for p in current] == sorted(payload["project_ids"]),
-                "INVALID_ORDER",
-                422,
-            )
-            raise Fault("PROJECT_ORDER_MANAGED", 409)
+            reorder_projects(d, payload["project_ids"], payload.get("moved_project_id"))
+            target = snap["library_id"]
         case "create_tree":
             target = create_tree(d, jobs, payload)
         case "rename_tree":

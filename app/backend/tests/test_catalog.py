@@ -377,6 +377,27 @@ def test_order_reserves_hidden_slots(ui):
     assert ids(ui.get("projects")["projects"]) == [ui.pid, middle, first]
 
 
+def test_project_drag_preserves_hidden_slots_and_other_projects(ui):
+    middle = add(ui, "middle")
+    first = add(ui, "first")
+    archive(ui, middle)
+    top = add(ui, "top")
+    h = headers(ui)
+    body = {"project_ids": [ui.pid, top, first], "moved_project_id": ui.pid}
+    invalid = dict(body, moved_project_id=top)
+    assert ui.http.put("projects/order", json=invalid, headers=h).json()["code"] == "INVALID_ORDER"
+    with ui.socket() as ws:
+        result = ui.http.put("projects/order", json=body, headers=h).raise_for_status().json()
+        event = ws.receive_json()
+        assert event["type"] == "catalog.changed"
+        assert event["project_ids"] == [ui.pid] and event["tree_ids"] == []
+    assert result["catalog_revision"] == int(h["X-Catalog-Revision"]) + 1
+    assert ui.http.put("projects/order", json=body, headers=h).json()["replayed"]
+    assert ids(ui.get("projects")["projects"]) == body["project_ids"]
+    assert ui.http.post(f"projects/{middle}/restore", headers=headers(ui)).is_success
+    assert ids(ui.get("projects")["projects"]) == [ui.pid, top, middle, first]
+
+
 def test_legacy_project_order_replay(ui):
     snap = ui.get("projects")
     library, rev = snap["library_id"], snap["catalog_revision"]

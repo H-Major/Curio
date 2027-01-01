@@ -172,7 +172,7 @@ it('rounds to the smallest batch and rejects corrupt device limits', () => {
     expect(listState({ open: 'no', limit })).toEqual({ open: false, limit: 6 });
 });
 
-it('promotes projects independently of their first tree and rejects manual order', async () => {
+it('promotes projects independently of their first tree and rejects legacy order', async () => {
   const directory = useProjectStore();
   const [a] = await useTreeStore().fetchTrees();
   const { target_id: beta } = await directory.command({kind: 'create_project', title: 'Beta'});
@@ -185,6 +185,27 @@ it('promotes projects independently of their first tree and rejects manual order
   await directory.refresh();
   expect(directory.projects.map(p => p.id)).toEqual([a.project_id, beta]);
   expect((await directory.list(a.project_id))[0].id).toBe(a.id);
+});
+
+it('rolls back a failed drag without overwriting a newer directory', async () => {
+  const directory = useProjectStore();
+  await directory.refresh();
+  await directory.command({ kind: 'create_project', title: 'Beta' });
+  await directory.refresh();
+  const before = directory.projects.map(p => p.id);
+  const api = vi.spyOn(mock.api, 'catalog');
+  api.mockRejectedValueOnce(new Error('conflict'));
+  const saving = directory.moveProject(1, 0);
+  expect(directory.projects.map(p => p.id)).toEqual([...before].reverse());
+  await saving;
+  expect(directory.projects.map(p => p.id)).toEqual(before);
+
+  api.mockRejectedValueOnce(new Error('conflict'));
+  const retry = directory.moveProject(1, 0);
+  const newer = directory.projects.slice(1);
+  directory.projects = newer;
+  await retry;
+  expect(directory.projects).toEqual(newer);
 });
 
 it('uses a nearby survivor for fallback', () => {

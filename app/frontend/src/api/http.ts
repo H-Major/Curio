@@ -588,7 +588,10 @@ export class RealHttpClient implements CurioApiClient {
       case 'rename_project':
         return send('patch', '/projects/' + id, { title: action.title });
       case 'project_order':
-        return send('put', '/projects/order', { project_ids: action.ids });
+        return send('put', '/projects/order', {
+          project_ids: action.ids,
+          moved_project_id: action.moved_project_id,
+        });
       case 'create_tree':
         return send('post', '/trees', action.body);
       case 'restore_project':

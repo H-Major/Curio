@@ -1979,8 +1979,12 @@ export class MockCurioServer {
         const c = this.sweepCatalog(),
           s = this.state;
         if (cond.library !== c.library) failure('LIBRARY_CHANGED');
-        if (action.kind === 'project_order' && action.ids.some(id => !c.projects.some(p => p.id === id)))
-          failure('NOT_FOUND');
+        if (action.kind === 'project_order') {
+          const known = new Set(c.projects.map(p => p.id));
+          if (action.ids.some(id => !known.has(id)) ||
+              (action.moved_project_id != null && !known.has(action.moved_project_id)))
+            failure('NOT_FOUND');
+        }
         const old = results.get(cond.key),
           hash = JSON.stringify([action, cond]);
         if (old) {
@@ -2017,7 +2021,7 @@ export class MockCurioServer {
           failure('CATALOG_CONFLICT');
         const imported: string[] = [];
         let reused = false;
-        let unchangedColor = false;
+        let unchanged = false;
         let t: TreeSummary | null = null,
           p: Project | null = null,
           op: CatalogOperation | null = null;
@@ -2034,7 +2038,7 @@ export class MockCurioServer {
             if (color !== p.icon_color) {
               p.icon_color = color;
               p.updated_at = now;
-            } else unchangedColor = true;
+            } else unchanged = true;
             break;
           }
           case 'import_projects': {
@@ -2137,9 +2141,18 @@ export class MockCurioServer {
             t.revision++;
             break;
           }
-          case 'project_order':
-            ordered(c.projects, active, action.ids, (x) => x.id);
-            return failure('PROJECT_ORDER_MANAGED');
+          case 'project_order': {
+            const next = ordered(c.projects, active, action.ids, (x) => x.id);
+            const moved = action.moved_project_id;
+            if (moved == null) failure('PROJECT_ORDER_MANAGED');
+            const others = active.filter(id => id !== moved);
+            if (!active.includes(moved) ||
+                action.ids.filter(id => id !== moved).some((id, i) => id !== others[i]))
+              failure('INVALID_ORDER');
+            unchanged = active.indexOf(moved) === action.ids.indexOf(moved);
+            c.projects = next;
+            break;
+          }
           case 'restore_project': {
             p = getProject(s, action.id, true);
             if (p.state !== 'archived') failure('INVALID_PROJECT_STATE');
@@ -2192,14 +2205,15 @@ export class MockCurioServer {
             c.ops.push(op);
           }
         }
-        if (!reused && !unchangedColor) {
+        if (!reused && !unchanged) {
           c.revision++;
           this.saveState();
           this.emitWsEvent({
             type: 'catalog.changed',
             library_id: c.library,
             catalog_revision: c.revision,
-            project_ids: imported.length ? imported : action.kind === 'move_tree' ? [action.from, action.to]
+            project_ids: action.kind === 'project_order' ? [action.moved_project_id!]
+              : imported.length ? imported : action.kind === 'move_tree' ? [action.from, action.to]
               : [t?.project_id ?? p?.id ?? op!.project_id],
             tree_ids: t ? [t.id] : op?.kind === 'delete_tree' ? [op.target_id] : [],
           });

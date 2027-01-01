@@ -326,7 +326,7 @@ export type CatalogCommand =
   | { kind: 'create_project'; title: string; working_directory?: string; import_id?: string }
   | { kind: 'color_project'; id: string; icon_color: string }
   | { kind: 'rename_project'; id: string; title: string }
-  | { kind: 'project_order'; ids: string[] }
+  | { kind: 'project_order'; ids: string[]; moved_project_id?: string }
   | { kind: 'move_tree'; id: string; from: string; to: string; revision: number }
   | { kind: 'create_tree'; body: CreateTreeRequest }
   | { kind: 'rename_tree'; id: string; body: RenameRequest }
