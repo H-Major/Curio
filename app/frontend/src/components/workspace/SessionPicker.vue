@@ -11,6 +11,7 @@ import {
   Unlink,
 } from 'lucide-vue-next';
 import ModelIcon from '@/components/ui/ModelIcon.vue';
+import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import { useBranchStore } from '@/stores/branch';
 import { useProjectStore } from '@/stores/project';
 import { useControls, useLayer } from '@/remote/controller';
@@ -21,7 +22,8 @@ import type { SessionCandidate as Candidate } from '@/types/api';
 
 const props = defineProps<{ branch: string; title: string; disabled: boolean }>();
 const selected = defineModel<Candidate[]>({ required: true });
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ focusComposer: [] }>();
+const { isMobile } = useSidebarLayout();
 const branches = useBranchStore();
 const layer = useLayer();
 const controls = useControls();
@@ -31,13 +33,16 @@ const workspace = inject<{ navigateToBranch: (tree: string, branch: string) => v
   undefined,
 );
 const open = ref(false);
-const manage = ref(false);
+type PickerMode = 'pick' | 'manage' | 'mention';
+const mode = ref<PickerMode>('pick');
+const manage = computed(() => mode.value === 'manage');
 const pending = ref(false);
 const error = ref('');
 const query = ref('');
 const device = ref('');
 const expanded = ref(false);
 const options = ref<Candidate[]>([]);
+const closeButton = ref<HTMLButtonElement>();
 const search = ref<HTMLInputElement>();
 const list = ref<HTMLElement>();
 const cursor = ref(0);
@@ -71,9 +76,9 @@ function color(item: Candidate) {
     : controls?.projectColor?.(deviceOf(item), item.project_id);
   return folderColor(current ?? item.icon_color ?? undefined);
 }
-function show(managing = false) {
+function show(source: PickerMode) {
   if (props.disabled) return;
-  manage.value = managing;
+  mode.value = source;
   open.value = true;
   expanded.value = false;
   device.value = query.value = error.value = '';
@@ -81,7 +86,9 @@ function show(managing = false) {
   pending.value = true;
   const seq = ++sequence;
   void (
-    managing ? branches.sessionReferences(props.branch) : branches.sessionCandidates(controls?.connected?.())
+    manage.value
+      ? branches.sessionReferences(props.branch)
+      : branches.sessionCandidates(controls?.connected?.())
   )
     .then((rows) => {
       if (seq === sequence) options.value = rows;
@@ -93,8 +100,17 @@ function show(managing = false) {
       if (seq === sequence) pending.value = false;
     });
 }
-function focus() {
-  void nextTick(() => search.value?.focus({ preventScroll: true }));
+function updateFocus(action: 'open' | 'select' | 'close') {
+  const manual = isMobile.value || window.matchMedia?.('(pointer: coarse)').matches;
+  if (manual) {
+    if (action !== 'open') return;
+    // 键入 @ 时继续搜索。点按钮则移出发送框，避免保留软键盘。
+    if (mode.value !== 'mention') return closeButton.value?.focus({ preventScroll: true });
+  }
+  if (action === 'close') return emit('focusComposer');
+  void nextTick(() => {
+    if (open.value) search.value?.focus({ preventScroll: true });
+  });
 }
 function choose(r: Candidate) {
   if (props.disabled) return;
@@ -111,7 +127,7 @@ function choose(r: Candidate) {
         return pushToast('一次最多附带 20 个会话', { variant: 'warning' });
       selected.value = [...selected.value, r];
     }
-    focus();
+    updateFocus('select');
   }
 }
 async function revoke(r: Candidate) {
@@ -153,8 +169,8 @@ watch(results, () => {
 watch(open, (v) => {
   if (!v) {
     sequence++;
-    manage.value = false;
-    emit('close');
+    mode.value = 'pick';
+    updateFocus('close');
   }
 });
 onBeforeUnmount(() => sequence++);
@@ -172,12 +188,13 @@ defineExpose({ show, drop });
         style="max-height: min(27rem, var(--reka-popover-content-available-height))"
         class="session-picker pointer-events-auto z-50 flex w-[min(33rem,calc(100vw-1.5rem))] flex-col rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-2 text-sm text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
         :aria-label="manage ? '已引用的会话' : '引用会话'"
-        @open-auto-focus.prevent="focus"
+        @open-auto-focus.prevent="updateFocus('open')"
         @close-auto-focus.prevent
       >
         <div class="mb-1 flex items-center gap-2 px-2 py-1 text-xs text-[var(--text-secondary)]">
           <span class="truncate">{{ manage ? `已引用的会话 · ${title}` : '跨会话交流' }}</span>
           <button
+            ref="closeButton"
             type="button"
             aria-label="关闭"
             class="ml-auto rounded-full p-1 hover:bg-[var(--bg-subtle)]"
@@ -196,7 +213,7 @@ defineExpose({ show, drop });
               :aria-pressed="device === d.id"
               @click="
                 device = d.id;
-                focus();
+                updateFocus('select');
               "
             >
               <component :is="d.id ? Monitor : Layers" :size="15" />{{ d.name }}
@@ -259,7 +276,7 @@ defineExpose({ show, drop });
                   ? '还没有引用会话'
                   : '暂无其他会话')
           }}
-          <button v-if="error" class="text-[var(--accent-primary)]" @click="show(manage)">
+          <button v-if="error" class="text-[var(--accent-primary)]" @click="show(mode)">
             重试
           </button>
         </div>

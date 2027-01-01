@@ -571,7 +571,7 @@ function onMention(e: InputEvent) {
   ) return;
   if (/[a-z0-9._%+-]$/i.test(field.value.slice(0, field.selectionStart))) return;
   e.preventDefault();
-  picker.value.show();
+  picker.value.show('mention');
 }
 const draggingSession = useSessionDrop(
   composerBoxRef,
@@ -1203,7 +1203,7 @@ defineExpose({
             :branch="child ? '' : branchId"
             :title="child ? '新分支' : branchStore.branchesById[branchId]?.title ?? '新会话'"
             :disabled="filesLocked || isSubmitting"
-            @close="focusInput"
+            @focus-composer="focusInput"
           />
           <ComposerLayout :text="draft">
             <ComposerWriting
@@ -1258,7 +1258,7 @@ defineExpose({
                 :show-quota="hasQuota"
                 :sessions="!demo && !filesLocked && !isSubmitting"
                 :manage-sessions="!demo && !child && !!branchId && !isSubmitting"
-                @sessions="picker?.show($event)"
+                @sessions="picker?.show($event ? 'manage' : 'pick')"
                 @attach="handleOpenFilePicker"
                 @open-materials="emit('open-materials')"
               >

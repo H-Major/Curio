@@ -800,6 +800,49 @@ it('AC-48 引导消息显示在当时已生成的回复内容之后，后续回�
   expect(proses[1].textContent?.trim().length).toBeGreaterThan(0);
 });
 
+it('AC-56 手机点开、选择和关闭引用会话不唤起输入，主动搜索和 @ 仍可用', async () => {
+  vi.stubGlobal('innerWidth', 390);
+  try {
+    const view = open();
+    const input = view.get('textarea').element;
+    const body = new DOMWrapper(document.body);
+    const dialog = '[role="dialog"][aria-label="引用会话"]';
+    input.focus();
+    await view.get('button[aria-label="引用会话"]').trigger('click');
+    await flushPromises();
+    const picker = body.get(dialog);
+    const search = picker.get('input');
+    expect(document.activeElement).not.toBe(input);
+    expect(document.activeElement).not.toBe(search.element);
+
+    search.element.focus();
+    expect(document.activeElement).toBe(search.element);
+    await search.setValue('寄存器');
+    search.element.blur();
+    await picker.get('button[title^="寄存器分配基础"]').trigger('click');
+    await flushPromises();
+    expect(view.find('[aria-label="移除 寄存器分配基础"]').exists()).toBe(true);
+    expect(document.activeElement).not.toBe(search.element);
+    await picker.get('button[aria-label="关闭"]').trigger('click');
+    await flushPromises();
+    expect(body.find(dialog).exists()).toBe(false);
+    expect(document.activeElement).not.toBe(input);
+
+    input.focus();
+    input.dispatchEvent(
+      new InputEvent('beforeinput', { data: '@', inputType: 'insertText', bubbles: true, cancelable: true }),
+    );
+    await flushPromises();
+    expect(document.activeElement).toBe(body.get(dialog).get('input').element);
+    await body.get(dialog).trigger('keydown', { key: 'Escape' });
+    await flushPromises();
+    expect(body.find(dialog).exists()).toBe(false);
+    expect(document.activeElement).not.toBe(input);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('AC-56 跨会话交流支持 @ 搜索、键盘多选、去重和只发送引用', async () => {
   const view = open();
   const input = view.get('textarea');
@@ -815,6 +858,7 @@ it('AC-56 跨会话交流支持 @ 搜索、键盘多选、去重和只发送引�
   expect(document.activeElement).toBe(picker.get('input').element);
   await picker.get('button[aria-label="关闭"]').trigger('click');
   await flushPromises();
+  expect(document.activeElement).toBe(input.element);
   await input.setValue('me');
   expect(mention()).toBe(true);
   await input.setValue('');
