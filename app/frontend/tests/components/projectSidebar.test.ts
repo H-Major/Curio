@@ -415,10 +415,10 @@ it('MP-02/04 locates a deep link, pages each group separately and preserves focu
   };
   await nextTick();
   expect(projectLight().exists()).toBe(false);
-  expect(app.find('#branch-row-b-stack [data-status-indicator="running"]').exists()).toBe(true);
+  expect(app.find('#branch-row-b-stack [data-status-indicator="running"]').exists()).toBe(false);
   await click(innerLess);
   expect(roots()).toHaveLength(6);
-  expect(projectLight().attributes('data-color')).toBe('blue');
+  expect(projectLight().attributes('data-status-indicator')).toBe('running');
   expect(document.activeElement).toBe(app.get(innerMore).element);
   expect(app.find('.branch-tree [aria-current]').exists()).toBe(false);
   await click(innerMore);
@@ -799,7 +799,7 @@ it('DEV-01 selects the deployment folder at creation and uses only Curio models'
   expect(useSettingsStore().newSessionCombo('codex')).toEqual(before);
 });
 
-it('shows green/red unread dots on tabs and collapsed containers, and clears on visible entry', async () => {
+it('shows blue/red unread dots on tabs and collapsed containers, and clears on visible entry', async () => {
   const originalTitle = document.title;
   const { app, mock } = await workspace.open();
   const markSpy = vi.spyOn(mock.api, 'markBranchRead');
@@ -815,7 +815,7 @@ it('shows green/red unread dots on tabs and collapsed containers, and clears on 
   await app.get('#branch-row-b-root').trigger('click');
   await flushPromises();
 
-  // Trigger a completed run on the background branch -> green dot on tab, title unchanged.
+  // Trigger a completed run on the background branch -> blue dot on tab, title unchanged.
   await mock.api.submitQuestion(
     root.id,
     { harness_id: 'codex', tip_version_id: null, question: '后台问题', model: 'gpt-6-luna', effort: 'low' },
@@ -824,21 +824,21 @@ it('shows green/red unread dots on tabs and collapsed containers, and clears on 
   await vi.waitFor(() => {
     const dot = app.find(`#branch-row-${root.id} [data-status-indicator="unread"]`);
     expect(dot.exists()).toBe(true);
-    expect(dot.classes()).toContain('bg-[var(--status-success)]');
+    expect(dot.classes()).toContain('bg-[#3988f5]');
   });
   expect(document.title).toBe(originalTitle);
 
   expect(app.find(`#project-${pid} .device-light`).exists()).toBe(false);
-  // Collapse the project -> project row displays aggregated green dot.
+  // Collapse the project -> project row displays aggregated blue dot.
   await app.get(`#project-${pid}`).trigger('click');
   await flushPromises();
-  expect(app.get(`#project-${pid} .device-light`).attributes('data-color')).toBe('green');
+  expect(app.get(`#project-${pid} .device-light`).attributes('data-status-indicator')).toBe('unread');
 
-  // Collapse outer Projects heading -> heading shows aggregated green dot.
+  // Collapse outer Projects heading -> heading shows aggregated blue dot.
   await app.get('#projects-heading').trigger('click');
   await flushPromises();
   expect(app.get('#projects-heading [data-status-indicator="unread"]').classes()).toContain(
-    'bg-[var(--status-success)]',
+    'bg-[#3988f5]',
   );
 
   // Re-open Projects heading & project, then click the unread branch -> dot clears and API called.
@@ -892,7 +892,7 @@ it('shows green/red unread dots on tabs and collapsed containers, and clears on 
   });
   await app.get(`#project-${pid}`).trigger('click');
   await flushPromises();
-  expect(app.get(`#project-${pid} .device-light`).attributes('data-color')).toBe('red');
+  expect(app.get(`#project-${pid} .device-light`).attributes('data-status-indicator')).toBe('danger');
 
   // Expand project & root, open failed child -> red dot clears.
   await app.get(`#project-${pid}`).trigger('click');

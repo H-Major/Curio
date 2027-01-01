@@ -16,6 +16,7 @@ import {
   SquarePen,
 } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
+import StatusLight from '@/remote/StatusLight.vue';
 import { CHATS } from '@/engine/catalog';
 import { useBranchStore, useProjectStore, useTreeStore } from '@/stores';
 import { vNodeMenu } from '@/composables/nodeMenu';
@@ -301,15 +302,14 @@ watch(
       >
         <span class="text-[var(--text-muted)]">项目</span>
         <component :is="outer.open ? ChevronDown : ChevronRight" :size="16" aria-hidden="true" />
-        <span
+        <StatusLight
           v-if="outerUnread"
-          class="ml-1 inline-block h-[7px] w-[7px] shrink-0 rounded-full"
-          :class="
-            outerUnread === 'danger' ? 'bg-[var(--status-danger)]' : 'bg-[var(--status-success)]'
-          "
-          :data-status-indicator="outerUnread === 'danger' ? 'danger' : 'unread'"
-          :title="outerUnread === 'danger' ? '项目中有未读失败' : '项目中有未读回答'"
-          :aria-label="outerUnread === 'danger' ? '项目中有未读失败' : '项目中有未读回答'"
+          class="ml-1"
+          :activity="{
+            unread_failed: outerUnread === 'danger',
+            unread_completed: outerUnread === 'completed',
+          }"
+          :task-label="outerUnread === 'danger' ? '项目中有未读失败' : '项目中有未读回答'"
         />
       </button>
       <button

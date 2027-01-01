@@ -682,7 +682,7 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
       if (path.includes('/B/')) await wait;
       return {
         library_id: 'library', user: { id: 'owner' }, permissions: ['workspace'],
-        activity: { revision: 1, generating: true },
+        activity: { revision: 1, generating: true, unread_completed: path.includes('/A/') },
       };
     }
     throw Error(path);
@@ -789,12 +789,18 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
     const tabs = shell.findAll('[role=tab]');
     expect(tabs[0]!.text()).toBe('全部设备');
     expect(tabs[0]!.find('.device-light').exists()).toBe(false);
-    const colors = () => tabs.slice(1).map((tab) => tab.get('.device-light').attributes('data-color'));
-    expect(colors()).toEqual(['blue', 'green']);
+    const indicators = () =>
+      tabs.slice(1).map((tab) => {
+        const light = tab.get('.device-light');
+        return light.attributes('data-status-indicator') ?? light.attributes('data-color');
+      });
+    expect(indicators()).toEqual(['unread', 'green']);
     await tabs[0]!.trigger('click');
-    expect(colors()).toEqual(['green', 'green']);
+    expect(indicators()).toEqual(['green', 'green']);
+    await tabs[1]!.trigger('click');
+    expect(indicators()).toEqual(['green', 'green']);
     await tabs[2]!.trigger('click');
-    expect(colors()).toEqual(['blue', 'green']);
+    expect(indicators()).toEqual(['unread', 'green']);
     vi.stubGlobal('innerWidth', 390);
     window.dispatchEvent(new Event('resize'));
     await flushPromises();

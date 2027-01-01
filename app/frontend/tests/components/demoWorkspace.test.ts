@@ -1,5 +1,6 @@
 /// <reference types="vitest/jsdom" />
 import { mount } from '@vue/test-utils';
+import { createPinia } from 'pinia';
 import { expect, it, vi } from 'vitest';
 import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
 import IntroductionPage from '@/components/views/IntroductionPage.vue';
@@ -9,7 +10,10 @@ import { downloadRelease } from '@/lib/projectLinks';
 
 it('工作区演示切换设备会独立播放对应的单栏动画，离开后可重播', async () => {
   vi.useFakeTimers();
-  const preview = mount(WorkspacePreview, { props: { sceneActive: false } });
+  const preview = mount(WorkspacePreview, {
+    props: { sceneActive: false },
+    global: { plugins: [createPinia()] },
+  });
   const desktop = () => preview.get('.computer');
   const phone = () => preview.get('.handset');
   try {
@@ -45,6 +49,7 @@ it('工作区演示切换设备会独立播放对应的单栏动画，离开后�
       if (!mobile) await until(() => preview.find('.drag-label').exists());
       await until(() => sent().exists());
       expect(sent().text()).toContain(exchange[0]);
+      expect(device().find('[data-status-indicator="running"]').exists()).toBe(false);
       async function watchDrawer() {
         await until(() => preview.find('.pointer').exists());
         const start = Date.now();

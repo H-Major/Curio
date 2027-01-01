@@ -327,9 +327,9 @@ export function projectActivity(
   };
 }
 
-export function taskSignal(a?: Partial<Activity>) {
-  if (a?.pending_approval) return { label: '待审批', color: 'orange', task: true };
-  if (a?.unread_failed) return { label: '未读失败或中断', color: 'red', task: true };
-  if (a?.unread_completed) return { label: '未读完成', color: 'green', task: true };
-  if (a?.generating) return { label: '正在生成', color: 'blue', task: true };
+export function taskSignal(a?: Partial<Activity>, hideGenerating = false) {
+  if (a?.pending_approval) return { label: '待审批', kind: 'approval' };
+  if (a?.generating && !hideGenerating) return { label: '正在生成', kind: 'running' };
+  if (a?.unread_failed) return { label: '未读失败或中断', kind: 'danger' };
+  if (a?.unread_completed) return { label: '未读完成', kind: 'unread' };
 }

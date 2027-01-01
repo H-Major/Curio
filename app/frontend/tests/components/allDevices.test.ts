@@ -21,27 +21,31 @@ it('AD-11 connection overrides approvals, unread failures, unread completions an
     generating: true,
   };
   const lamp = mount(StatusLight, { props: { activity, state: '正在恢复' } });
-  expect(lamp.attributes('data-task')).toBeUndefined();
+  expect(lamp.attributes('data-status-indicator')).toBeUndefined();
   await lamp.setProps({ state: '离线' });
   expect(lamp.attributes('data-color')).toBe('gray');
   await lamp.setProps({ state: '已连接' });
-  for (const [key, color] of [
-    ['pending_approval', 'orange'],
-    ['unread_failed', 'red'],
-    ['unread_completed', 'green'],
-    ['generating', 'blue'],
+  for (const [key, indicator] of [
+    ['pending_approval', 'approval'],
+    ['generating', 'running'],
+    ['unread_failed', 'danger'],
+    ['unread_completed', 'unread'],
   ] as const) {
-    expect(lamp.attributes('data-color')).toBe(color);
-    expect(lamp.attributes('data-task')).toBeDefined();
+    expect(lamp.attributes('data-status-indicator')).toBe(indicator);
     activity[key] = false;
     await lamp.setProps({ activity: { ...activity } });
   }
   expect(lamp.attributes('data-color')).toBe('green');
-  expect(lamp.attributes('data-task')).toBeUndefined();
+  expect(lamp.attributes('data-status-indicator')).toBeUndefined();
   await lamp.setProps({ state: undefined });
   expect(lamp.find('.device-light').exists()).toBe(false);
   await lamp.setProps({ activity: { generating: true } });
-  expect(lamp.attributes('data-color')).toBe('blue');
+  expect(lamp.attributes('data-status-indicator')).toBe('running');
+  await lamp.setProps({ hideGenerating: true });
+  expect(lamp.find('.device-light').exists()).toBe(false);
+  await lamp.setProps({ activity: { generating: true, unread_completed: true } });
+  expect(lamp.attributes('data-status-indicator')).toBe('unread');
+  expect(lamp.classes()).toContain('bg-[#3988f5]');
   lamp.unmount();
 });
 
@@ -155,6 +159,8 @@ it('AD-02/04/07 two workspaces with matching project and branch IDs keep their o
     expect(choose).toHaveBeenCalledWith(expect.anything(), 'project');
     const group = groups()[0]!;
     const lamp = () => group.get('button[id^="project-"] .device-light');
+    const chat = chats()[0]!;
+    const chatId = chat.attributes('data-branch-id')!;
     machines.value[1]!.activity = {
       revision: 1,
       pending_approval: true,
@@ -164,10 +170,17 @@ it('AD-02/04/07 two workspaces with matching project and branch IDs keep their o
       running: {
         'b-linear': { project_id: 'default', pending_approval: true },
         'b-root': { project_id: 'default', pending_approval: false },
+        [chatId]: { project_id: 'chats', pending_approval: true },
       },
     };
     await flushPromises();
-    expect(lamp().attributes('data-color')).toBe('orange');
+    expect(lamp().attributes('data-status-indicator')).toBe('approval');
+    expect(chat.get('[data-status-indicator]').attributes('data-status-indicator')).toBe('approval');
+    machines.value[1]!.activity.running[chatId]!.pending_approval = false;
+    await flushPromises();
+    expect(
+      chat.find('[data-status-indicator="running"], .device-light[data-color]').exists(),
+    ).toBe(false);
     await group.get('[aria-expanded=false]').trigger('click');
     await flushPromises();
     expect(current.value).toBe('A');
@@ -181,14 +194,18 @@ it('AD-02/04/07 two workspaces with matching project and branch IDs keep their o
         .get(`[data-branch-id="${branch}"] [data-status-indicator]`)
         .attributes('data-status-indicator');
     expect(indicator('b-linear')).toBe('approval');
-    expect(lamp().attributes('data-color')).toBe('blue');
+    expect(lamp().attributes('data-status-indicator')).toBe('running');
     await group.get('[aria-label="展开默认项目的更多会话"]').trigger('click');
-    await vi.waitFor(() => expect(indicator('b-root')).toBe('running'));
-    expect(lamp().attributes('data-task')).toBeUndefined();
+    await vi.waitFor(() => expect(group.find('[data-branch-id="b-root"]').exists()).toBe(true));
+    expect(
+      group.find('[data-branch-id="b-root"] [data-status-indicator="running"]').exists(),
+    ).toBe(false);
+    expect(lamp().attributes('data-status-indicator')).toBeUndefined();
     await group.get('[aria-label="收起默认项目的会话"]').trigger('click');
-    expect(lamp().attributes('data-color')).toBe('blue');
+    expect(lamp().attributes('data-status-indicator')).toBe('running');
     machines.value[1]!.light = '离线';
     await flushPromises();
+    expect(chat.get('.device-light').attributes('data-color')).toBe('gray');
     await node.trigger('click');
     expect(current.value).toBe('A');
     expect(group.get('[role=status]').text()).toContain('离线');

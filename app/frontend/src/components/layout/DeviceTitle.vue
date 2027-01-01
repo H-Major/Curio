@@ -5,7 +5,12 @@ import type { Activity } from '@/remote/scope';
 import StatusLight from '@/remote/StatusLight.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
-const props = defineProps<{ title: string; machine: Machine; activity?: Partial<Activity> }>();
+const props = defineProps<{
+  title: string;
+  machine: Machine;
+  activity?: Partial<Activity>;
+  hideStatus?: boolean;
+}>();
 const { isMobile } = useSidebarLayout();
 const connection = computed(() => (props.machine.id ? props.machine.light : undefined));
 const description = computed(() =>
@@ -44,7 +49,7 @@ onBeforeUnmount(() => observer?.disconnect());
       >
     </span>
   </Tooltip>
-  <StatusLight :state="connection" :activity="activity" />
+  <StatusLight v-if="!hideStatus" :state="connection" :activity="activity" />
 </template>
 <style scoped>
 .pair {

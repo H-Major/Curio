@@ -4,70 +4,69 @@ import type { ConnectionLight } from './controller';
 import { taskSignal } from './deviceDirectory';
 import type { Activity } from './scope';
 
-const props = defineProps<{ state?: ConnectionLight; activity?: Partial<Activity> }>();
-const signal = computed<{ label: string; color: string; task?: boolean } | undefined>(() => {
-  const a = props.activity;
-  if (props.state && props.state !== '已连接')
-    return {
-      label: props.state,
-      color: ['连接中', '正在恢复', '等待中转名额'].includes(props.state) ? 'orange' : 'gray',
-    };
-  const task = taskSignal(a);
-  if (task) return task;
-  if (props.state) return { label: '已连接', color: 'green' };
+const props = defineProps<{
+  state?: ConnectionLight;
+  activity?: Partial<Activity>;
+  taskLabel?: string;
+  hideGenerating?: boolean;
+}>();
+const task = computed(() =>
+  !props.state || props.state === '已连接'
+    ? taskSignal(props.activity, props.hideGenerating)
+    : undefined,
+);
+const connectionColor = computed(() => {
+  if (task.value || !props.state) return undefined;
+  if (props.state === '已连接') return 'green';
+  return ['连接中', '正在恢复', '等待中转名额'].includes(props.state) ? 'orange' : 'gray';
 });
+const label = computed(() => (task.value ? props.taskLabel || task.value.label : props.state));
 </script>
+
 <template>
   <span
-    v-if="signal"
-    class="device-light"
+    v-if="label"
+    class="device-light shrink-0 rounded-full"
+    :class="{
+      'connection-light': connectionColor,
+      'size-[7px]': task && task.kind !== 'running',
+      'bg-[var(--status-warning)]': task?.kind === 'approval',
+      'bg-[var(--status-danger)]': task?.kind === 'danger',
+      'bg-[#3988f5]': task?.kind === 'unread',
+      'sidebar-spinner size-3 text-[var(--text-muted)] motion-safe:animate-spin':
+        task?.kind === 'running',
+    }"
     role="img"
-    :aria-label="signal.label"
-    :title="signal.label"
-    :data-color="signal.color"
-    :data-task="signal.task || undefined"
+    :aria-label="label"
+    :title="label"
+    :data-color="connectionColor"
+    :data-status-indicator="task?.kind"
   />
 </template>
+
 <style scoped>
-.device-light {
+.connection-light {
   display: grid;
   place-items: center;
   width: 8px;
   height: 8px;
-  flex: none;
   color: var(--text-muted);
 }
-.device-light::after {
+.connection-light::after {
   content: '';
   width: 6px;
   height: 6px;
   background: currentColor;
   border-radius: 50%;
 }
-.device-light[data-color='orange'] {
+.connection-light[data-color='orange'] {
   color: var(--status-orange);
 }
-.device-light[data-color='green'] {
+.connection-light[data-color='green'] {
   color: var(--status-success);
 }
-.device-light[data-color='red'] {
-  color: var(--status-danger);
-}
-.device-light[data-color='blue'] {
-  color: #3988f5;
-}
-.device-light[data-task]::after {
-  width: 8px;
-  height: 8px;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .device-light[data-task]::after {
-    animation: device-breathe 1.9s ease-in-out infinite;
-  }
-}
-@keyframes device-breathe {
-  50% {
-    opacity: 0.42;
-  }
+.sidebar-spinner {
+  background: conic-gradient(color-mix(in srgb, currentColor 25%, transparent), currentColor);
+  mask-image: radial-gradient(closest-side, transparent 65%, black 80% 90%, transparent);
 }
 </style>

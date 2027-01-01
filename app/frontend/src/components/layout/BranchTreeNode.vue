@@ -3,6 +3,7 @@ import { useRowOwner, useWorkspaceActivity } from '@/remote/deviceDirectory';
 const owner = useRowOwner();
 const workspace = owner ? undefined : useWorkspaceActivity();
 import DeviceTitle from './DeviceTitle.vue';
+import StatusLight from '@/remote/StatusLight.vue';
 import { computed, useTemplateRef, watch } from 'vue';
 import { ChevronRight, Flag } from 'lucide-vue-next';
 import { useNavigation } from '@/composables/workspaceNavigation';
@@ -186,6 +187,9 @@ const collapsedDescendantUnread = computed<'danger' | 'completed' | null>(() => 
 const deviceChat = computed(() =>
   owner && chat.value && !props.depth ? owner.machine : undefined,
 );
+const deviceUnavailable = computed(() =>
+  deviceChat.value?.id && deviceChat.value.light !== '已连接' ? deviceChat.value.light : undefined,
+);
 const activity = computed(() => {
   const live = (owner?.machine.activity ?? workspace?.value)?.running;
   const active = live?.[props.node.id];
@@ -199,18 +203,9 @@ const activity = computed(() => {
       ownUnread.value === 'completed' || collapsedDescendantUnread.value === 'completed',
   };
 });
-const statusIndicator = computed(() => {
-  const a = activity.value;
-  if (a.pending_approval) return 'approval';
-  if (a.generating) return 'running';
-  if (a.unread_failed) return 'danger';
-  if (a.unread_completed) return 'unread';
-  return null;
-});
 const statusLabel = computed(() => {
-  if (statusIndicator.value === 'approval') return '等待操作确认';
-  if (statusIndicator.value === 'running') return '正在生成';
-  if (statusIndicator.value === 'danger') {
+  if (activity.value.pending_approval) return '等待操作确认';
+  if (activity.value.unread_failed) {
     if (ownUnread.value === 'danger') {
       return props.node.last_visible_status === 'interrupted'
         ? '回答已中断（未读）'
@@ -218,7 +213,7 @@ const statusLabel = computed(() => {
     }
     return '下级分支有未读失败';
   }
-  if (statusIndicator.value === 'unread') {
+  if (activity.value.unread_completed) {
     return ownUnread.value === 'completed' ? '有未读回答' : '下级分支有未读回答';
   }
   return '';
@@ -318,7 +313,7 @@ function dragSession(event: DragEvent) {
           v-if="deviceChat"
           :title="node.title"
           :machine="deviceChat"
-          :activity="activity"
+          hide-status
         />
         <Tooltip
           v-else
@@ -333,25 +328,15 @@ function dragSession(event: DragEvent) {
         </Tooltip>
 
         <span
-          v-if="!deviceChat && target?.branchId === node.id && !target.draft"
+          v-if="target?.branchId === node.id && !target.draft"
           aria-label="正在打开"
           class="size-2 shrink-0 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
         />
-        <!-- 标题间距 8 + 4，行尾内边距或按钮间距 4 + 8，圆环两侧各留 12px。 -->
-        <span
-          v-if="!deviceChat && statusIndicator"
-          class="shrink-0 rounded-full"
-          :class="{
-            'sidebar-spinner ml-1 size-3 text-[var(--text-muted)] motion-safe:animate-spin':
-              statusIndicator === 'running',
-            'size-[7px]': statusIndicator !== 'running',
-            'bg-[var(--status-warning)]': statusIndicator === 'approval',
-            'bg-[var(--status-danger)]': statusIndicator === 'danger',
-            'bg-[var(--status-success)]': statusIndicator === 'unread',
-          }"
-          :data-status-indicator="statusIndicator"
-          :title="statusLabel"
-          :aria-label="statusLabel"
+        <StatusLight
+          :state="deviceUnavailable"
+          :activity="activity"
+          :task-label="statusLabel"
+          hide-generating
         />
       </button>
       <button
@@ -438,10 +423,5 @@ function dragSession(event: DragEvent) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.sidebar-spinner {
-  background: conic-gradient(color-mix(in srgb, currentColor 25%, transparent), currentColor);
-  mask-image: radial-gradient(closest-side, transparent 65%, black 80% 90%, transparent);
 }
 </style>

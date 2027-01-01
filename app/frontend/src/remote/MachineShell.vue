@@ -531,7 +531,11 @@ onBeforeUnmount(end);
       >
         <Monitor :size="15" />
         <span class="max-w-44 truncate">{{ state?.name ? `本机 · ${state.name}` : '本机' }}</span>
-        <StatusLight v-if="!all && current" :activity="localRuns?.machineActivity" />
+        <StatusLight
+          v-if="!all && current"
+          :activity="localRuns?.machineActivity"
+          hide-generating
+        />
       </button>
       <div
         v-for="(t, i) in tabs"
@@ -563,6 +567,7 @@ onBeforeUnmount(end);
           <StatusLight
             :state="light(t)"
             :activity="all || t === active ? undefined : t.activity.value"
+            hide-generating
           />
         </button>
         <button class="tab-close" type="button" :aria-label="'关闭 ' + t.name" @click="close(t)">

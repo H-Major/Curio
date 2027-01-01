@@ -97,23 +97,25 @@ const tr = useDisplayText();
         >
           <ModelIcon :model="session.model" :size="18" />
           <span class="truncate">{{ tr(session.title) }}</span>
-          <template v-if="session === frontend || session === backend">
-            <span
-              v-if="activity(scene, project.host).generating"
-              class="sidebar-spinner mr-2 ml-auto size-3 shrink-0 text-[var(--text-muted)] motion-safe:animate-spin"
-            />
-            <span
-              v-else-if="activity(scene, project.host).unread_completed"
-              class="unread mr-2 ml-auto size-[7px] shrink-0 rounded-full bg-[var(--status-success)]"
-            />
-          </template>
+          <StatusLight
+            v-if="session === frontend || session === backend"
+            class="mr-2 ml-auto"
+            :activity="activity(scene, project.host)"
+            :task-label="tr('有未读回答')"
+            hide-generating
+          />
         </div>
       </div>
       <template v-if="host !== 'MacBook Pro'">
         <div class="row item px-1.5 text-[var(--text-secondary)]">{{ tr('聊天') }}</div>
         <div class="row item px-1.5">
           <ModelIcon model="DeepSeek" :size="18" />
-          <DeviceTitle v-if="!host" :title="tr('周报摘要')" :machine="machine('Linux')" />
+          <DeviceTitle
+            v-if="!host"
+            :title="tr('周报摘要')"
+            :machine="machine('Linux')"
+            hide-status
+          />
           <span v-else>{{ tr('周报摘要') }}</span>
         </div>
       </template>
@@ -135,10 +137,6 @@ const tr = useDisplayText();
 }
 .dark .folder {
   color: var(--folder-dark);
-}
-.sidebar-spinner {
-  background: conic-gradient(color-mix(in srgb, currentColor 25%, transparent), currentColor);
-  mask-image: radial-gradient(closest-side, transparent 65%, black 80% 90%, transparent);
 }
 .rail {
   width: 256px;

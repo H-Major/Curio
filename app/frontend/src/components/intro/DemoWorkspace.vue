@@ -97,11 +97,15 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
         ><Monitor :size="15" />{{ tr('本机') }} · MacBook Pro<StatusLight
           v-if="host === 'Linux'"
           :activity="activity(scene, 'MacBook Pro')"
+          :task-label="tr('有未读回答')"
+          hide-generating
       /></span>
       <span data-tour="linux" :class="{ selected: host === 'Linux' }"
         >Linux<StatusLight
           state="已连接"
           :activity="host === 'MacBook Pro' ? activity(scene, 'Linux') : undefined"
+          :task-label="tr('有未读回答')"
+          hide-generating
       /></span>
       <Plus :size="17" />
     </div>
