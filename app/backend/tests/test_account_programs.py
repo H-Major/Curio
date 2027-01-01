@@ -2090,3 +2090,92 @@ def test_acceptance_workers_start_on_demand_restart_and_stop(tmp_path, monkeypat
     with pytest.raises(ValueError, match="identity"):
         binding.load(workers.root, str(uuid4()))
     assert not md.strict_json((workers.root / "signer/state.json").read_bytes())["head"]
+
+
+@pytest.mark.parametrize("h", ["antigravity", "codex", "opencode", "dsh"])
+def test_install_latest_only_selected_harness(site, monkeypatch, h):
+    from test_antigravity_versions import release as agy
+    from test_dsh_versions import release as dsh
+
+    from account_programs import dependency
+    from harness_versions import metadata as md
+    from harness_versions import upstream
+
+    send, service, samples, _ = site
+    prefix = "/connection/" + h
+    root = service.base / h
+    if h == "antigravity":
+        release = agy(samples, "1.6.7")
+        md.ANTIGRAVITY.write_bytes(samples.signed([release], antigravity=True))
+        service.catalog[h] = catalog.Catalog(service.base, antigravity=True)
+        monkeypatch.setattr("antigravity_cli.programs.entries", list)
+        monkeypatch.setattr("antigravity_cli.desktop.detected", lambda: True)
+        assert send("GET", "/admin/harnesses/antigravity/program")["desktop_only"]
+    elif h == "dsh":
+        if md.system() not in md.WHEEL_TAGS:
+            pytest.skip("no wheel")
+        release = dsh(samples, "0.3.0-rc.2")
+        md.EMBEDDED.with_name("dsh.json").write_bytes(
+            samples.signed([release], dsh=True)
+        )
+        service.catalog[h] = catalog.Catalog(service.base, dsh=True)
+    elif h == "opencode":
+        release = samples.oc("2.7.0")
+    else:
+        release = samples.codex("0.180.0")
+        # The fixture adapter is the one shipped in the signed test catalog.
+        samples.cache(root, samples.initial[0])
+        monkeypatch.setattr(dependency, "ensure", lambda *_: True)
+        monkeypatch.setattr(dependency, "verify", lambda *_: Path(sys.executable))
+    samples.cache(root, release)
+    requested = []
+
+    async def resolve(client, key, platform):
+        requested.append(key)
+        return release.program.model_copy(update={"entry": "0" * 64})
+
+    monkeypatch.setattr(upstream, "primary", resolve)
+    assert send("GET", prefix + "/versions")["latest_install"]
+    send("POST", prefix + "/install", {"channel": "latest", "url": "x"}, status=422)
+    send("POST", prefix + "/install", {"channel": "latest"})
+    view = finish(send, prefix)
+    assert view["installation"]["stage"] == "completed", view["installation"]
+    assert requested == [next(iter(release.components()))]
+    program = service.get(h)
+    assert program.version == release.program.version
+    assert asyncio.run(service.verify(h)) == program
+    if h == "antigravity":
+        assert not send("GET", "/admin/harnesses/antigravity/program").get(
+            "desktop_only"
+        )
+    if h == "codex":
+        assert program.acp_version == samples.initial[0].adapter.version
+    send("POST", prefix + "/uninstall", {"action_id": view["uninstall"]["action_id"]})
+    assert not program.executable.exists()
+
+
+def test_latest_bad_version_keeps_existing_selection(site, monkeypatch):
+    from harness_versions import upstream
+
+    send, service, samples, _ = site
+    root = service.base / "opencode"
+    samples.cache(root, samples.initial[1])
+    send("POST", OC + "/install")
+    assert finish(send)["installation"]["stage"] == "completed"
+    before = service.get("opencode")
+    release = samples.oc("2.7.0")
+    samples.cache(root, release)
+
+    async def resolve(*args):
+        return release.program
+
+    async def mismatch(program):
+        return "2.6.0"
+
+    monkeypatch.setattr(upstream, "primary", resolve)
+    service.probe = mismatch
+    send("POST", OC + "/install", {"channel": "latest"})
+    result = finish(send)
+    assert result["installation"]["error"] == "INSTALL_VERSION_MISMATCH"
+    assert service.get("opencode") is before and before.executable.is_file()
+    assert list((root / "releases").iterdir()) == [before.executable.parent]

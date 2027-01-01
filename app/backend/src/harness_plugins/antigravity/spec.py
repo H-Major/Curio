@@ -11,6 +11,13 @@ def installations():
     return installed()
 
 
+def desktop_only():
+    from antigravity_cli.desktop import detected, executable
+    from antigravity_cli.programs import entries
+
+    return not any(map(executable, entries())) and detected()
+
+
 def driver():
     from isolation import antigravity
 
@@ -56,6 +63,7 @@ SPEC = HarnessSpec(
         (Component("antigravity"),),
         binary_name="agy",
         installations=installations,
+        desktop_only=desktop_only,
         probe=probe,
         environment=frozenset(
             {"GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL", "USERPROFILE", "HOME", "DBUS_SESSION_BUS_ADDRESS"}

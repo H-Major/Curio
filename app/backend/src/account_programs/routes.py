@@ -10,6 +10,7 @@ from identity.contracts import Empty
 from .models import (
     HARNESSES,
     HostState,
+    LatestInstall,
     PathSelection,
     Versions,
 )
@@ -29,7 +30,11 @@ def connection(api: APIRouter, programs, h):
             return await programs.select(request.scope, h, body)
 
         @api.post(path + "/install", response_model=Versions)
-        async def install(request: Request, body: Empty | Install):
+        async def install(request: Request, body: Empty | Install | LatestInstall):
+            if isinstance(body, LatestInstall):
+                return await programs.run(
+                    request.scope, h, "install", layout.entry, latest=True
+                )
             target = (
                 body.target
                 if isinstance(body, Install)
@@ -43,8 +48,14 @@ def connection(api: APIRouter, programs, h):
             return await programs.select(request.scope, h, body)
 
         @api.post(path + "/install", response_model=Versions)
-        async def install_program(request: Request, body: Empty):
-            return await programs.run(request.scope, h, "install", layout.entry)
+        async def install_program(request: Request, body: Empty | LatestInstall):
+            return await programs.run(
+                request.scope,
+                h,
+                "install",
+                layout.entry,
+                latest=isinstance(body, LatestInstall),
+            )
 
     @api.patch(path + "/download-source", response_model=HostState)
     async def source(request: Request, body: Line):
@@ -91,7 +102,7 @@ def register(api: APIRouter, programs) -> None:
 
     @api.get("/admin/harnesses/{harness_id}/program", response_model=HostState)
     async def read(request: Request, harness_id: str):
-        return programs.host(request.scope, harness_id)
+        return await programs.read_host(request.scope, harness_id)
 
     @api.post("/admin/harnesses/{harness_id}/program/check", response_model=HostState)
     async def check(request: Request, harness_id: str, body: Empty):

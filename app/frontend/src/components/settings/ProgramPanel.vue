@@ -17,6 +17,7 @@ import {
   existingProgramLabel,
   versionMessages,
 } from '@/lib/versions';
+import { harnessLabel } from '@/lib/harnessLabel';
 import { authFailure } from '@/lib/authForms';
 import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
@@ -222,9 +223,14 @@ const notices: Record<ProgramStatus['readiness'], string> = {
   unavailable: '这台电脑暂时无法运行此程序，请检查程序安装和电脑环境。',
   ready: '',
 };
+const latest = computed(() => !!versions.value?.latest_install && !maintaining.value && !checking.value);
+const desktopOnly = computed(() =>
+  id === 'antigravity' && host.value?.desktop_only && !host.value.candidates.length &&
+  versions.value?.readiness === 'not_selected' && !checking.value,
+);
 const problem = computed(() => {
   const state = versions.value;
-  if (checking.value) return '';
+  if (checking.value || desktopOnly.value) return '';
   if (failed.value) return state?.automatic === 'incompatible'
     ? '无法启动已选程序或确认版本，请检查程序路径和运行所需组件。'
     : '没能连上已选程序，请检查程序文件是否完整。';
@@ -301,6 +307,17 @@ function ask(
       emit('changed');
     },
   });
+}
+function installLatest() {
+  if (!latest.value || !api) return;
+  const client = api;
+  const label = id === 'antigravity' ? 'Antigravity CLI' : harnessLabel(id);
+  ask(
+    '一键安装最新版',
+    label,
+    '将在运行 Curio 的电脑上下载官方最新版，可能尚未经过 Curio 验收。检查通过后自动使用，保留原有连接和自行安装的程序。',
+    () => client.apply('install', { channel: 'latest' }),
+  );
 }
 function maintain(action: keyof typeof programActions, state: VersionAction) {
   const before = Object.entries(versions.value!.current)
@@ -442,6 +459,9 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
       </header>
     </template>
     <div v-if="versions && actions.ready" class="space-y-3 text-sm empty:hidden">
+      <p v-if="desktopOnly" role="status" class="meta">
+        已检测到 Antigravity 桌面端。Curio 暂不支持桌面端，请安装 CLI 版。
+      </p>
       <p v-if="problem && !installing && !revoked && (!host?.error || failed)" class="meta" role="status">
         {{ problem }}
       </p>
@@ -477,6 +497,9 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
           >检查更新</Button
         >
       </template>
+      <Button v-if="latest && (installed || failed)" :disabled="disabled" @click="installLatest">
+        <Download :size="15" />一键安装最新版
+      </Button>
       <Button v-if="repair && !checking" size="sm" :disabled="disabled" @click="useRecommended(repair)">
         <Download :size="14" />{{ failed ? '下载安装推荐版本' : '换用推荐版' }}
       </Button>
@@ -558,6 +581,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
         <p
           v-if="
             !installed &&
+            !latest &&
             !maintaining &&
             versions.install_reason &&
             versions.install_reason !== 'busy'
@@ -574,13 +598,16 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
           {{ versionMessages[code] || '暂时不可用，请稍后重试。' }}
         </p>
         <div
-          v-if="!installed && (install || canUseExisting)"
+          v-if="!installed && (install || canUseExisting || latest)"
           class="controls"
           role="group"
           aria-label="选择程序"
         >
-          <Button v-if="install" :disabled="disabled" @click="maintain('install', install)">
-            <Download :size="15" />{{ programActions.install }}
+          <Button v-if="latest && !failed" :disabled="disabled" @click="installLatest">
+            <Download :size="15" />一键安装最新版
+          </Button>
+          <Button v-if="install" :variant="latest ? 'outline' : undefined" :disabled="disabled" @click="maintain('install', install)">
+            <Download :size="15" />{{ latest ? '安装推荐版' : programActions.install }}
           </Button>
           <Button
             v-if="canUseExisting"
@@ -594,7 +621,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
           </Button>
         </div>
         <p v-if="!installed && install && names(install.versions)" class="meta">
-          {{ names(install.versions) }} ·
+          {{ latest ? '推荐版 ' : '' }}{{ names(install.versions) }} ·
           <span class="whitespace-nowrap">{{
             install.download_size ? '需下载 ' + size(install.download_size) : '无需下载'
           }}</span>
@@ -649,6 +676,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             :host="host"
             :fields="fields"
             :dual="api.dual"
+            :cli-only="id === 'antigravity'"
             :disabled="disabled"
             :searched="searched"
             @discover="discover"

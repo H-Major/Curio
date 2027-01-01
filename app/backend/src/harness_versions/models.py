@@ -13,6 +13,7 @@ Operation = Literal["install", "update", "rollback"]
 
 
 class File(Contract):
+    upstream: bool = Field(default=False, exclude_if=lambda v: not v)
     directory: str = Field(pattern=r"^([a-f0-9]{32}|legacy)$")
     package: Package
     data_format: int

@@ -77,6 +77,11 @@ def extract_google(stream, folder: Path, item: files.Artifact):
 
 
 def unpack(stream, folder, item: files.Artifact):
+    digest = extract_entry(stream, folder, item)
+    require(digest == item.package.entry, "INSTALL_INTEGRITY", 503)
+
+
+def extract_entry(stream, folder, item: files.Artifact):
     try:
         profile = layout.profile(item.target)
         if profile == "wheel":
@@ -90,9 +95,7 @@ def unpack(stream, folder, item: files.Artifact):
         else:
             codex.extract(stream, folder)
         path = storage.executable(folder, item.target)
-        require(
-            files.entry_digest(path) == item.package.entry, "INSTALL_INTEGRITY", 503
-        )
+        return files.entry_digest(path)
     except (
         tarfile.TarError,
         zipfile.BadZipFile,

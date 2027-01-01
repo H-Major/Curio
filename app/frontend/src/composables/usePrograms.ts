@@ -6,6 +6,7 @@ import { formFor, isAdapter } from '@/lib/personal';
 import type { Part, DownloadSource, VersionAction, VersionSnapshot } from '@/types/versions';
 
 export interface ProgramStatus extends VersionSnapshot {
+  latest_install?: boolean;
   automatic?: 'checking' | 'incompatible' | 'unavailable';
   components: {
     id: string;
@@ -24,6 +25,7 @@ export interface ProgramStatus extends VersionSnapshot {
 }
 
 export interface HostProgram {
+  desktop_only?: boolean;
   desktop?: boolean;
   platform: string;
   path: string;

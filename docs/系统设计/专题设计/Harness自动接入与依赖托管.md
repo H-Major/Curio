@@ -37,6 +37,8 @@ AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness�
 
 [Program.installations](../../../app/backend/src/harness_plugins/contracts.py) 可声明同系统安装器的标准位置。终端候选优先，随后检查安装器，再按原规则检查桌面来源。Windows 独立 [agy](../../../app/backend/src/antigravity_cli/programs.py) 使用 `%LOCALAPPDATA%\agy\bin\agy.exe`，安装后即使服务的 PATH 尚未刷新也可发现。候选仍须通过文件与运行资格检查。
 
+[Antigravity 桌面端检测](../../../app/backend/src/antigravity_cli/desktop.py)仅为程序设置提供提示。Windows 读取常用路径和卸载注册信息，macOS 检查应用目录与 Spotlight 中的包标识及主程序，Linux 检查常用目录、PATH、AppImage、dpkg 文件记录与 XDG 启动项指向的文件。WSL2 限当前发行版。未登记的任意解压位置可能漏检。检测不启动图形程序，不读取登录信息。
+
 Windows 的 [npm 用户目录](../../../app/backend/src/codex_programs/paths.py)供 Codex、OpenCode 和 DeepSeek Harness 共用。PATH 未刷新时仍检查 `%APPDATA%\npm`。OpenCode 从已知的 `opencode-ai` 启动文件定位原生程序，DeepSeek Harness 从 `@deepseek-ai/dsh` 的入口定位完整程序树。两者均沿用原有布局、内容和依赖复核，不运行 shell 包装器。找不到合格副本时继续检查桌面来源。见[本机来源验证](../../docs-for-agents/开发日志/2026-12-27-31-本机程序与订阅复用.md)。
 
 Linux（含 WSL）和 macOS 的 DeepSeek Harness 发现还检查当前进程的 `NVM_DIR` 和服务账号默认的 `~/.nvm`。NVM 来源排在终端候选之后、桌面来源之前，直接定位各 Node 版本下 `lib/node_modules/@deepseek-ai/dsh/lib/bin.js`，沿用同系统路径、npm 内容校验和 Curio 托管 Node。

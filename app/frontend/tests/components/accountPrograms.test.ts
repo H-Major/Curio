@@ -856,3 +856,42 @@ it('按适配器声明生成组件控件，单独查新版，联合验收只提�
   expect(doc().text()).toContain('需下载 · Codex ACP 2.17.0');
   expect(calls.some((c) => c.path.endsWith('/choose'))).toBe(false);
 });
+
+it.each(['antigravity', 'opencode', 'codex', 'dsh'])(
+  '%s 未安装时可单独安装官方最新版，无需手动管理依赖',
+  async (id) => {
+    const calls = await fixture('local', id, 'not_selected', (url) =>
+      Response.json(url.includes('/admin/')
+        ? { ...host, desktop_only: id === 'antigravity' }
+        : { ...listing, readiness: 'not_selected', current: {}, uninstall: null,
+            latest_install: true, install_reason: 'no_approved_package' }),
+    );
+    expect(doc().text().includes('不支持桌面端')).toBe(id === 'antigravity');
+    expect(doc().text()).not.toMatch(/暂无现成|ACP|Node/);
+    await click('一键安装最新版');
+    await click('一键安装最新版', true);
+    const installs = calls.filter((call) => call.path.endsWith('/install'));
+    expect(installs).toHaveLength(1);
+    expect(installs[0].path).toBe('/api/v1/connection/' + id + '/install');
+    expect(installs[0].body).toEqual({ channel: 'latest' });
+  },
+);
+
+it('选定 agy 后隐藏桌面端提示和安装入口', async () => {
+  let installed = false;
+  await fixture('local', 'antigravity', 'not_selected', (url) => {
+    if (url.endsWith('/install')) installed = true;
+    if (url.includes('/admin/')) return Response.json({ ...host, desktop_only: !installed });
+    return Response.json({
+      ...listing,
+      current: installed ? { antigravity: { version: '1.6.7', managed: true } } : {},
+      latest_install: !installed,
+      readiness: installed ? 'ready' : 'not_selected',
+    });
+  });
+  expect(doc().text()).toContain('不支持桌面端');
+  await click('一键安装最新版');
+  await click('一键安装最新版', true);
+  expect(doc().text()).toContain('1.6.7');
+  expect(doc().text()).not.toMatch(/不支持桌面端|一键安装最新版/);
+});

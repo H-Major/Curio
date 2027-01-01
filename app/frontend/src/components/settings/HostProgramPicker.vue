@@ -10,6 +10,7 @@ const props = defineProps<{
   host: HostProgram;
   fields: { field: PathField; key: string; label: string }[];
   dual: boolean;
+  cliOnly?: boolean;
   disabled: boolean;
   searched: boolean;
 }>();
@@ -41,6 +42,7 @@ const candidates = computed(() =>
     <p v-if="searched && !candidates.length" role="status" class="meta">
       没有自动找到可用程序，你可以手动填写程序路径。
     </p>
+    <p v-else-if="cliOnly" class="meta">请指定 agy 命令行程序的完整路径。</p>
     <p v-else class="meta">
       优先查找命令行程序，也可复用受支持的桌面端。手动指定时可填写程序文件或桌面端安装目录的完整路径。
     </p>

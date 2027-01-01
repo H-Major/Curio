@@ -105,6 +105,7 @@ class Candidate(Contract):
 
 
 class HostState(Contract):
+    desktop_only: bool = Field(default=False, exclude_if=lambda v: not v)
     desktop: bool = Field(default=False, exclude_if=lambda value: not value)
     harness_id: md.Harness
     platform: str
@@ -148,7 +149,12 @@ class Qualification(Contract):
     resume_required: bool
 
 
+class LatestInstall(Contract):
+    channel: Literal["latest"]
+
+
 class Versions(Snapshot):
+    latest_install: bool = Field(default=False, exclude_if=lambda v: not v)
     automatic: Literal["checking", "incompatible", "unavailable"] | None = Field(
         default=None, exclude_if=lambda v: v is None
     )

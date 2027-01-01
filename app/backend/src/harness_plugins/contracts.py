@@ -91,6 +91,8 @@ class Program:
     desktop: Desktop | None = None
     # Known local installers, after the current terminal's search path.
     installations: Callable[[], Iterable[Path]] | None = None
+    # A GUI without an embeddable CLI is only a settings hint.
+    desktop_only: Callable[[], bool] | None = None
 
     @property
     def script_entry(self):

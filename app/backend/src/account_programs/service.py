@@ -267,6 +267,13 @@ class Programs:
             runtime_available=self.node_available.get(h),
         )
 
+    async def read_host(self, scope, h):
+        view = self.host(scope, h)
+        detect = BUILTINS.require(h).program.desktop_only
+        if detect and self.readiness(h) == "not_selected" and not view.candidates:
+            view.desktop_only = await file_io(detect)
+        return view
+
     async def inspect(self, scope, h):
         self.host(scope, h)
         async with self.auth.write(scope) as (db, now):
@@ -288,7 +295,7 @@ class Programs:
             self.discovering.discard(h)
         require(self.plans(h).identity() == plan.identity(), "PROGRAM_CHANGED")
         self.candidates[h] = found
-        return self.host(scope, h)
+        return await self.read_host(scope, h)
 
     def _write(self, db, scope, h, new, now, event):
         db.execute("UPDATE system_policy SET revision=revision+1 WHERE id=1")
@@ -675,6 +682,11 @@ class Programs:
                 return fresh, choice
         return None
 
+    def needs_install(self, h):
+        if self.automatic and self.automatic.status(h) == "checking":
+            return False
+        return not self.acceptance.allows(self.current.get(h))
+
     def versions(self, scope, h, *, completing=False):
         plans = self.plans(h)
         snapshot = plans.snapshot(self.progress[h])
@@ -726,6 +738,9 @@ class Programs:
             repair=recovery[0].describe(recovery[1]) if recovery else None,
             components=components,
             install_reason=reason,
+            latest_install=not busy
+            and self.needs_install(h)
+            and not plans.catalog.unavailable,
             busy=busy,
             runtime_required=False,
             readiness=self.readiness(h),
@@ -742,20 +757,27 @@ class Programs:
         )
         return self.versions(scope, h)
 
-    async def run(self, scope, h, operation, argument):
+    async def run(self, scope, h, operation, argument, *, latest=False):
         require(not self.closed, "VERSION_BUSY")
         require(can_manage(scope), "PERMISSION_DENIED", 403)
         if h in self.blocked:
             task = self.tasks.get(h)
             require(
-                task and not task.done() and self.request[h] == (operation, argument),
+                task
+                and not task.done()
+                and self.request[h] == (operation, argument, latest),
                 "VERSION_BUSY",
             )
             return self.versions(scope, h)
         with self.reserve(h):
             plans = self.plans(h)
             repair = False
-            if operation == "install":
+            if latest:
+                require(
+                    operation == "install" and self.needs_install(h), "VERSION_CHANGED"
+                )
+                choices = []
+            elif operation == "install":
                 choices = plans.candidates(argument)
                 require(
                     choices, plans.catalog.unavailable or "INSTALL_UNSUPPORTED", 503
@@ -795,7 +817,7 @@ class Programs:
             async with self.auth.write(scope) as (db, now):
                 plans.catalog.ensure(revision)
                 audit(db, scope, now, "program." + operation + ".start", target=h)
-            self.request[h] = (operation, argument)
+            self.request[h] = (operation, argument, latest)
             self.progress[h] = Installation(
                 task_id=uuid4().hex,
                 operation=operation,
@@ -811,6 +833,7 @@ class Programs:
                     self.progress[h],
                     revision,
                     repair=repair,
+                    latest=latest,
                 ),
                 context=execution_context(),
             )

@@ -112,6 +112,42 @@ def identify(
     return None
 
 
+def matches(root: Path, catalog: Catalog, component: str, file: File):
+    if not file.upstream:
+        return identify(root, catalog, component, file.directory) == file
+    # This receipt only verifies an exact selection already in the system DB.
+    # It cannot establish ownership of another directory or approve a download.
+    if file.directory == "legacy":
+        return False
+    path = entry(root, component, file.directory)
+    proof = root / "releases" / file.directory / "receipt.json"
+    try:
+        return (
+            checked_digest(root, path) == file.package.entry
+            and not is_link(proof)
+            and proof.stat().st_size <= md.MAX_SIZE
+            and md.strict_json(proof.read_bytes())
+            == upstream_receipt(catalog, component, file)
+            and (
+                not file.package.wheel
+                or all(
+                    checked_digest(root, path.parent / name) == digest
+                    for name, digest in file.package.wheel.helpers.items()
+                )
+            )
+        )
+    except (OSError, Fault, ValueError):
+        return False
+
+
+def upstream_receipt(catalog, component, file):
+    return {
+        "platform": catalog.platform,
+        "component": component,
+        "upstream": file.model_dump(),
+    }
+
+
 async def verify_files(root: Path, catalog: Catalog, files: dict[md.Component, File]):
     for component, file in files.items():
         require(
@@ -119,8 +155,8 @@ async def verify_files(root: Path, catalog: Catalog, files: dict[md.Component, F
             "VERSION_REVOKED",
             503,
         )
-        known = await file_io(identify, root, catalog, component, file.directory)
-        require(known == file, "INSTALL_INTEGRITY", 503)
+        known = await file_io(matches, root, catalog, component, file)
+        require(known, "INSTALL_INTEGRITY", 503)
 
 
 def contained(history: History):
@@ -152,7 +188,7 @@ def cleanup(root: Path, old: History, new: History, catalog: Catalog):
             if not (
                 proof.is_file()
                 and not is_link(proof)
-                and identify(root, catalog, component, file.directory) == file
+                and matches(root, catalog, component, file)
             ):
                 continue
             if file.package.entry not in retained:
@@ -160,7 +196,7 @@ def cleanup(root: Path, old: History, new: History, catalog: Catalog):
                     remove_complete(
                         root, Artifact(component, file.package, catalog.platform)
                     )
-                if layout.profile(component) == "github_cli":
+                if not file.upstream and layout.profile(component) == "github_cli":
                     with suppress(OSError, Fault, ValueError):
                         for release in layout.verify(
                             proof.read_bytes(), catalog.root, catalog.id, catalog.format

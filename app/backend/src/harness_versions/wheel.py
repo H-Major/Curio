@@ -1,5 +1,6 @@
 """Extract only audited native dsh payloads. Never import or execute Python wheel code."""
 
+import hashlib
 import shutil
 import stat
 import zipfile
@@ -7,6 +8,7 @@ from pathlib import PurePosixPath
 
 from db import require
 
+from . import metadata as md
 from .files import entry_digest
 from .metadata import wheel_runtime as runtime
 
@@ -60,3 +62,37 @@ def extract(stream, folder, item):
             target.chmod(0o500)
             seen.add(path.name)
     require(seen == set(expected), bad, 503)
+
+
+def measured(archive, item):
+    """Derive native digests only after verifying the entire official archive."""
+    spec = item.package.wheel
+    assert spec
+    name = runtime(item.platform)
+    prefix = "deepseek_harness_runtime/runtime/"
+    with zipfile.ZipFile(archive) as z:
+        require(
+            len(z.infolist()) < 256
+            and sum(f.file_size for f in z.infolist()) <= 1024**3,
+            "INSTALL_INTEGRITY",
+            503,
+        )
+
+        def digest(member):
+            with z.open(prefix + member) as stream:
+                checksum = hashlib.sha256()
+                while block := stream.read(1024**2):
+                    checksum.update(block)
+                return checksum.hexdigest()
+
+        helpers = {
+            f.filename.removeprefix(prefix): digest(f.filename.removeprefix(prefix))
+            for f in z.infolist()
+            if f.filename.startswith(prefix + name.removesuffix(".exe") + "-")
+        }
+        require(spec.helpers.keys() <= helpers.keys(), "INSTALL_INTEGRITY", 503)
+        wheel = md.Wheel.model_validate({**spec.model_dump(), "helpers": helpers})
+        package = md.Package.model_validate(
+            {**item.package.model_dump(), "wheel": wheel, "entry": digest(name)}
+        )
+    return package

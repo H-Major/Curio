@@ -53,6 +53,7 @@ async function fixtureTag(value: string) {
 
 export class MockIdentityServer {
   speechInstalled = false;
+  private installed = new Set<string>();
   private native = { enabled: true, revision: 1 };
   private nativeListings = new Map<string, NativeListing>();
   private administrator?: Authenticated['user'];
@@ -281,21 +282,33 @@ export class MockIdentityServer {
       }
       if (route === '/connection/endpoints' && method === 'GET')
         return ok({ items: this.endpoints });
-      if (owner.role === 'admin' && /^\/connection\/[^/]+\/versions(\/check)?$/.test(route)) {
+      const install = /^\/connection\/([^/]+)\/install$/.exec(route)?.[1];
+      if (install && method === 'POST') {
+        if (owner.role !== 'admin') return denied();
+        if (!mockHarnessIds.includes(install)) return absent();
+        if (payload.channel !== 'latest' || Object.keys(payload).length !== 1)
+          return denied('VALIDATION_ERROR', 422);
+        this.installed.add(install);
+      }
+      if (owner.role === 'admin' && (install || /^\/connection\/[^/]+\/versions(\/check)?$/.test(route))) {
         const h = route.split('/')[2];
         if (!mockHarnessIds.includes(h)) return absent();
+        const installed = this.installed.has(h);
         const job = [...this.acceptanceJobs.values()]
           .reverse()
           .find((job) => job.items.some((i) => i.harness_id === h));
         return ok({
-          current: {},
+          current: installed ? { [h === 'codex' ? 'cli' : h]: { version: '1.0.0', managed: true } } : {},
+          latest_install: !installed,
           recommended: {},
           previous: {},
-          components: [],
+          components: installed && h === 'codex'
+            ? ['cli', 'adapter'].map((key) => ({ id: key, version: '1.0.0', source: 'managed' }))
+            : [],
           busy: false,
           installation: { stage: 'idle', task_id: null },
-          install_reason: 'no_approved_package',
-          readiness: 'not_selected',
+          install_reason: installed ? null : 'no_approved_package',
+          readiness: installed ? 'ready' : 'not_selected',
           qualification: {
             repository_sync: false,
             paired: h === 'codex',

@@ -123,7 +123,15 @@ async def attempts(plans, choices, progress, activate):
 
 
 async def execute(
-    service, scope, plans, choices, progress, expected_revision, *, repair=False
+    service,
+    scope,
+    plans,
+    choices,
+    progress,
+    expected_revision,
+    *,
+    repair=False,
+    latest=False,
 ):
     h = plans.harness
     event = "program." + progress.operation
@@ -142,7 +150,12 @@ async def execute(
     try:
         check(service.auth, scope)
         plans.catalog.ensure(expected_revision)
-        await attempts(plans, choices, progress, activate)
+        if latest:
+            from .latest import install
+
+            await install(service, scope, plans, progress, expected_revision)
+        else:
+            await attempts(plans, choices, progress, activate)
     except asyncio.CancelledError:
         progress.stage = "cancelled"
         await record(service.auth, scope, event, "cancelled", h)
