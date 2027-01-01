@@ -235,7 +235,7 @@ function openHarness(id: (typeof harnessTabs.value)[number]['id']) {
 }
 
 const tabClass = (selected: boolean) => [
-  'flex items-center gap-2 rounded-[var(--radius-md)] px-2.5 py-2 text-left text-sm w-full cursor-pointer transition-colors duration-150 [overflow-wrap:anywhere]',
+  'flex items-center gap-2 rounded-full px-2.5 py-2 text-left text-sm w-full cursor-pointer transition-colors duration-150 [overflow-wrap:anywhere]',
   selected
     ? 'bg-[var(--control-selected)] text-[var(--text-primary)] font-medium'
     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',

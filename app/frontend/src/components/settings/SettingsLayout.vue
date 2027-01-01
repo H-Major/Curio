@@ -248,6 +248,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
   min-height: 44px;
   font-size: 16px;
 }
+aside > .back-button {
+  border-radius: 9999px;
+}
 .back-button:hover {
   background: var(--bg-subtle);
 }
