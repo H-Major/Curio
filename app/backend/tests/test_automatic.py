@@ -11,6 +11,7 @@ from test_account_programs import (
     code_mode_host,
     compatible,
     native,
+    sample_package,
     select_test_runtime,
 )
 from version_samples import Samples
@@ -446,6 +447,44 @@ def test_failed_first_probe_can_recover_without_selecting_bad_program(
     assert programs.automatic.state(h)["enabled"] and path.is_file()
     assert Vault(programs.instance, programs.automatic.admin).list(h).enabled
     assert not programs.automatic.pending()
+
+
+def test_automatic_dsh_from_nvm_without_path(auto_site, tmp_path, monkeypatch):
+    programs, client, _, settle = auto_site
+    h = "dsh"
+    prefix = tmp_path / ".nvm/versions/node/v24.24.0"
+    sample_package(prefix)
+    (prefix / "bin/lib").rename(prefix / "lib")
+    npm = prefix / "lib/node_modules/@deepseek-ai/dsh"
+    wrapper = tmp_path / "bin/dsh"
+    wrapper.parent.mkdir()
+    wrapper.write_text("#!/bin/sh\nexit 1\n")
+    wrapper.chmod(0o700)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", str(wrapper.parent))
+    monkeypatch.delenv("NVM_DIR", raising=False)
+    monkeypatch.setattr(
+        inventory,
+        "locations",
+        lambda name: original_locations(name) if name == h else (),
+    )
+    node = native(tmp_path, "tools/node")
+    monkeypatch.setattr(inventory, "node", lambda *_: node)
+    node_digest = inventory.digest(node)
+    select_test_runtime(monkeypatch, node_digest)
+    monkeypatch.setitem(
+        qualification.QUALIFIED,
+        "linux",
+        ({h: ("9.0.1", inventory.digest(npm, True), node_digest, None, None)},),
+    )
+
+    initialize(client, SECRET)
+    settle()
+
+    program = programs.get(h)
+    assert program and program.accepted()
+    assert programs.selection[h].auto_entry == str(npm / "lib/bin.js")
+    assert programs.automatic.state(h)["enabled"]
 
 
 def test_automatic_desktop_after_incompatible_cli(auto_site, tmp_path, monkeypatch):

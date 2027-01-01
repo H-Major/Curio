@@ -39,6 +39,8 @@ AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness�
 
 Windows 的 [npm 用户目录](../../../app/backend/src/codex_programs/paths.py)供 Codex、OpenCode 和 DeepSeek Harness 共用。PATH 未刷新时仍检查 `%APPDATA%\npm`。OpenCode 从已知的 `opencode-ai` 启动文件定位原生程序，DeepSeek Harness 从 `@deepseek-ai/dsh` 的入口定位完整程序树。两者均沿用原有布局、内容和依赖复核，不运行 shell 包装器。找不到合格副本时继续检查桌面来源。见[本机来源验证](../../docs-for-agents/开发日志/2026-12-27-31-本机程序与订阅复用.md)。
 
+Linux（含 WSL）和 macOS 的 DeepSeek Harness 发现还检查当前进程的 `NVM_DIR` 和服务账号默认的 `~/.nvm`。NVM 来源排在终端候选之后、桌面来源之前，直接定位各 Node 版本下 `lib/node_modules/@deepseek-ai/dsh/lib/bin.js`，沿用同系统路径、npm 内容校验和 Curio 托管 Node。
+
 ### 桌面端程序来源
 
 [Program.desktop](../../../app/backend/src/harness_plugins/contracts.py) 声明安装位置、内置入口识别和平台签名检查。账号版的[手动检测](../../../app/backend/src/account_programs/inventory.py)和[自动接入](../../../app/backend/src/account_programs/automatic.py)共用来源，按实际入口与内容去重。终端链接若指向桌面包，排在独立 CLI 之后。自动接入逐个试用，前一项通过即停止，不预先读取大型桌面包。每个来源都要通过同系统路径检查、私有副本复核、离线探测与执行资格检查。桌面签名不能代替组合验收。

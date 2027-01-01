@@ -12,10 +12,12 @@ from .releases import SOURCE
 
 def installations():
     from codex_programs.paths import windows_npm_dirs
-    from dsh_cli.programs import PACKAGE
+    from dsh_cli.programs import PACKAGE, nvm_node_dirs
 
     for prefix in windows_npm_dirs():
         yield prefix / PACKAGE / "lib/bin.js"
+    for prefix in nvm_node_dirs():
+        yield prefix / "lib" / PACKAGE / "lib/bin.js"
 
 
 def desktop_locations():

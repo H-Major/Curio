@@ -7,11 +7,13 @@ import os
 import re
 import sys
 import tempfile
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
 from codex_programs.paths import (
+    allowed,
     fingerprint,
     local_path,
     safe_file,
@@ -52,6 +54,20 @@ def desktop_roots():
         yield Path("/opt/deepseek-harness")
 
 
+def nvm_node_dirs():
+    """Find local Node version prefixes without loading an interactive shell."""
+    if os.name == "nt":
+        return
+    default = Path.home() / ".nvm"
+    configured = os.getenv("NVM_DIR")
+    for root in dict.fromkeys((Path(configured) if configured else default, default)):
+        with suppress(OSError, RuntimeError, ValueError):
+            versions = local_path(root / "versions/node")
+            for prefix in sorted(versions.glob("v*"), reverse=True):
+                if allowed(prefix):
+                    yield prefix
+
+
 def entries():
     home = Path.home()
     dirs = [
@@ -60,7 +76,7 @@ def entries():
         Path("/usr/local/bin"),
         Path("/opt/homebrew/bin"),
     ]
-    dirs += sorted((home / ".nvm/versions/node").glob("*/bin"), reverse=True)
+    dirs.extend(prefix / "bin" for prefix in nvm_node_dirs())
     dirs.extend(windows_npm_dirs())
     for d in dict.fromkeys(dirs):
         yield d / BIN
