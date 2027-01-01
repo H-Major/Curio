@@ -2,6 +2,8 @@
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { computed, ref } from 'vue';
 import Textarea from '@/components/ui/Textarea.vue';
+import { useSidebarLayout } from '@/composables/useSidebarLayout';
+
 const draft = defineModel<string>({ required: true });
 defineProps<{
   disabled?: boolean;
@@ -12,6 +14,7 @@ defineProps<{
 const emit = defineEmits<{ keydown: [event: KeyboardEvent] }>();
 const input = ref<InstanceType<typeof Textarea>>();
 const focused = ref(false);
+const { isMobile } = useSidebarLayout();
 defineExpose({ el: computed(() => input.value?.el), focus: () => input.value?.focus() });
 </script>
 
@@ -29,6 +32,7 @@ defineExpose({ el: computed(() => input.value?.el), focus: () => input.value?.fo
       v-model="draft"
       :aria-busy="loading"
       :rows="1"
+      :enterkeyhint="isMobile ? 'enter' : undefined"
       :disabled="disabled"
       :readonly="readonly"
       :placeholder="!focused ? (placeholder ?? '输入你的问题…') : ''"
@@ -36,7 +40,7 @@ defineExpose({ el: computed(() => input.value?.el), focus: () => input.value?.fo
       class="composer-text min-w-0 overflow-y-auto rounded-none border-0 bg-transparent p-0 shadow-none focus:border-0"
       @focus="focused = true"
       @blur="focused = false"
-      @keydown="emit('keydown', $event)"
+      @keydown="!isMobile && emit('keydown', $event)"
     />
     <slot v-if="!draft && !focused && !disabled && !readonly" name="emptyTouch" />
   </div>

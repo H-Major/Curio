@@ -811,7 +811,7 @@ async function handleConfirmRestore() {
 
         <!-- 2. 输入设置 -->
         <section v-else-if="activeTab === 'input'" class="space-y-4">
-          <SettingRow label="发送快捷键" wide>
+          <SettingRow v-if="!isMobile" label="发送快捷键" wide>
             <div class="space-y-2">
               <label
                 class="flex cursor-pointer items-start gap-3 rounded-[var(--radius-md)] border p-3 transition-colors"

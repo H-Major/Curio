@@ -800,6 +800,38 @@ it('AC-48 引导消息显示在当时已生成的回复内容之后，后续回�
   expect(proses[1].textContent?.trim().length).toBeGreaterThan(0);
 });
 
+it.each(['enter', 'ctrl_enter'] as const)('手机回车可换行，仅发送按钮提交（%s）', async (shortcut) => {
+  vi.stubGlobal('innerWidth', 390);
+  try {
+    useSettingsStore().setSendShortcut(shortcut);
+    const submit = vi.spyOn(mock.api, 'submitQuestion');
+    const view = open();
+    const input = view.get('textarea');
+    expect(input.attributes('enterkeyhint')).toBe('enter');
+    await input.setValue('第一行');
+
+    for (const modifiers of [{}, { ctrlKey: true }, { metaKey: true }]) {
+      const enter = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        cancelable: true,
+        ...modifiers,
+      });
+      expect(input.element.dispatchEvent(enter)).toBe(true);
+    }
+    expect(submit).not.toHaveBeenCalled();
+
+    // 测试 DOM 不执行按键的默认编辑行为，模拟原生换行后的输入。
+    await input.setValue('第一行\n第二行');
+    await view.get(send).trigger('click');
+    await flushPromises();
+    expect(submit).toHaveBeenCalledOnce();
+    expect(submit.mock.calls[0][1].question).toBe('第一行\n第二行');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('AC-56 手机点开、选择和关闭引用会话不唤起输入，主动搜索和 @ 仍可用', async () => {
   vi.stubGlobal('innerWidth', 390);
   try {
