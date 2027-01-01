@@ -62,6 +62,7 @@ export interface LocalUiPreferences {
   fontSize: number;
   chatWidth: number;
   sendShortcut: SendShortcut;
+  defaultSteer: boolean;
   workspaceViewMode: WorkspaceViewMode;
   materialsDrawerOpen: boolean;
 }
@@ -110,6 +111,7 @@ export const DEFAULT_LOCAL_PREFS: LocalUiPreferences = {
   fontSize: FONT_SIZE_PRESETS[1].value,
   chatWidth: CHAT_WIDTH_PRESETS[1].value,
   sendShortcut: 'enter',
+  defaultSteer: true,
   workspaceViewMode: 'single',
   materialsDrawerOpen: false,
 };
@@ -146,6 +148,8 @@ export function readLocalPrefs(raw: string | null): LocalUiPreferences {
         parsed.sendShortcut === 'ctrl_enter' || parsed.sendShortcut === 'enter'
           ? parsed.sendShortcut
           : DEFAULT_LOCAL_PREFS.sendShortcut,
+      defaultSteer:
+        typeof parsed.defaultSteer === 'boolean' ? parsed.defaultSteer : DEFAULT_LOCAL_PREFS.defaultSteer,
       workspaceViewMode:
         parsed.workspaceViewMode === 'dual' || parsed.workspaceViewMode === 'single'
           ? parsed.workspaceViewMode
@@ -217,6 +221,9 @@ export const useSettingsStore = defineStore('settings', () => {
       }
     }
   }
+  const preferSteer = computed(
+    () => localPrefs.value.defaultSteer && accountCapabilities.value?.queue_prefer_steer === true,
+  );
   const registered = computed(
     () => new Map(accountCapabilities.value?.harnesses.map((item) => [item.harness_id, item])),
   );
@@ -247,6 +254,7 @@ export const useSettingsStore = defineStore('settings', () => {
       };
     });
     accountCapabilities.value = {
+      queue_prefer_steer: data.queue_prefer_steer,
       native_enabled: data.native_enabled,
       settings_previews: data.settings_previews,
       harnesses,
@@ -401,6 +409,11 @@ export const useSettingsStore = defineStore('settings', () => {
 
   function setSendShortcut(shortcut: SendShortcut): void {
     localPrefs.value.sendShortcut = shortcut;
+    persistLocalPrefs();
+  }
+
+  function setDefaultSteer(enabled: boolean): void {
+    localPrefs.value.defaultSteer = enabled;
     persistLocalPrefs();
   }
 
@@ -942,6 +955,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   return {
     localPrefs,
+    preferSteer,
     reloadPreferences,
     accountCapabilities,
     accountSettings,
@@ -990,6 +1004,7 @@ export const useSettingsStore = defineStore('settings', () => {
     setFontSize,
     setChatWidth,
     setSendShortcut,
+    setDefaultSteer,
     localSpeech,
     voiceEnabled,
     speechModel,

@@ -140,7 +140,7 @@ function visible(id: NavId) {
 }
 const settingsStore = useSettingsStore();
 const navItems = computed(() => allItems
-  .filter(({ id }) => visible(id) && (id !== 'input' || !isMobile.value || settingsStore.localSpeech))
+  .filter(({ id }) => visible(id))
   .map(item => item.id === 'input' && !settingsStore.localSpeech ? { ...item, label: '输入' } : item));
 const harnessExpanded = ref(true);
 const sectionTarget = ref<HarnessSectionName>();
@@ -843,6 +843,20 @@ async function handleConfirmRestore() {
                 </span>
               </label>
             </div>
+          </SettingRow>
+          <SettingRow
+            label="引导对话"
+            description="回答还没结束时，新消息会优先补充到当前回答。无法引导或关闭此项时，新消息按顺序排队。"
+          >
+            <label class="flex cursor-pointer items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                class="size-4 accent-[var(--accent-primary)]"
+                :checked="settingsStore.localPrefs.defaultSteer"
+                @change="settingsStore.setDefaultSteer(($event.target as HTMLInputElement).checked)"
+              />
+              默认引导
+            </label>
           </SettingRow>
           <VoiceInputSettings v-if="viewer && settingsStore.localSpeech && detailVisible" :admin="admin" />
         </section>

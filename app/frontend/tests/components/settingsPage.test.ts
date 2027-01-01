@@ -253,7 +253,7 @@ it('SET-06 手机左侧栏底部直接打开设置菜单，返回后抽屉保持
   expect(document.activeElement).toBe(trigger.element);
 });
 
-it('SET-06 桌面远端工作区即使可用本机听写也只显示发送快捷键', async () => {
+it('SET-06 桌面远端工作区显示输入偏好并隐藏语音', async () => {
   const target = getActivePinia()!;
   const local = workspacePinia();
   setActivePinia(target);
@@ -271,12 +271,22 @@ it('SET-06 桌面远端工作区即使可用本机听写也只显示发送快捷
   modal.unmount();
 });
 
-it('SET-06 手机公网访问隐藏没有可用选项的输入与语音页', () => {
+it('SET-06 手机公网访问可切换默认引导，隐藏发送快捷键与语音', async () => {
   mobileViewport(390);
   const auth = useAuthStore();
   auth.view = { ...auth.view!, entry: 'public' };
   const modal = mount(SettingsModal, { attachTo: document.body, props: { open: true } });
-  expect(body().get(page).get('aside').text()).not.toContain('输入');
+  await button('输入').trigger('click');
+  const detail = body().get(page).get('main');
+  expect(detail.text()).not.toMatch(/发送快捷键|语音/);
+  const toggle = detail.get<HTMLInputElement>('input[type="checkbox"]');
+  expect(toggle.element.checked).toBe(true);
+  await toggle.setValue(false);
+  expect(useSettingsStore().localPrefs.defaultSteer).toBe(false);
+  setActivePinia(workspacePinia());
+  expect(useSettingsStore().localPrefs.defaultSteer).toBe(false);
+  useSettingsStore().resetLocalPreferences();
+  expect(useSettingsStore().localPrefs.defaultSteer).toBe(true);
   modal.unmount();
 });
 

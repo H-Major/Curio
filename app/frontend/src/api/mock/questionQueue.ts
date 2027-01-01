@@ -26,6 +26,7 @@ export class MockQuestionQueue {
     private api: () => CurioApiClient,
     private emit: (event: WsServerEvent) => void,
     private save: () => void,
+    private verbosity: (rid: string) => QueueItem['response_verbosity'],
   ) {}
   consumeBreak(runId: string): boolean {
     return this.pendingBreaks.delete(runId);
@@ -52,10 +53,17 @@ export class MockQuestionQueue {
         !!run &&
         run.harness_id === item.harness_id &&
         run.model === body.model &&
-        run.effort === body.effort;
+        run.effort === body.effort &&
+        this.verbosity(run.run_id) === item.response_verbosity;
       return {
         ...item,
-        can_steer: same && !q.paused && item.state === 'waiting' && !run?.pending_approval,
+        can_steer:
+          same &&
+          !q.paused &&
+          item.state === 'waiting' &&
+          run.status === 'running' &&
+          !!run.accepting_guidance &&
+          !run.pending_approval,
         can_withdraw: item.state === 'waiting',
         steer_unavailable_reason: same ? null : 'different_target',
       };
@@ -81,6 +89,30 @@ export class MockQuestionQueue {
       receipt: r,
       progress: { state: 'accepted', current_branch_id: id, run_id: null },
     };
+  }
+  private steer(id: string, q: Queue, item: StoredItem, run: RunSnapshot) {
+    const prev = run.guidance?.at(-1)?.answer_offset ?? 0;
+    const answer_offset = Math.max(prev, codePointLength(run.text));
+    if (run.text.trim()) this.pendingBreaks.add(run.run_id);
+    const guidance = {
+      item_id: item.item_id,
+      question: item.question,
+      ordinal: (run.guidance?.length ?? 0) + 1,
+      delivery: 'observed' as const,
+      answer_offset,
+      created_at: new Date().toISOString(),
+      question_files: item.question_files,
+    };
+    run.guidance = [...(run.guidance ?? []), guidance];
+    this.state().versions[run.answer_version_id].guidance = run.guidance;
+    this.emit({
+      type: 'run.guidance',
+      branch_id: id,
+      run_id: run.run_id,
+      seq: ++run.seq,
+      guidance,
+    });
+    q.items.splice(q.items.indexOf(item), 1);
   }
   command(id: string, cmd: QueueCommand, rev: number, key: string) {
     const hash = JSON.stringify([id, cmd, rev]);
@@ -112,7 +144,7 @@ export class MockQuestionQueue {
         failure('DRAFT_CONFLICT');
       if ((run?.run_id ?? null) !== body.expected_run_id) failure('RUN_CHANGED');
       result.item_id = generateUuid();
-      q.items.push({
+      const item: StoredItem = {
         item_id: result.item_id,
         position: q.items.length + 1,
         state: 'waiting',
@@ -133,9 +165,14 @@ export class MockQuestionQueue {
           attachments: draft.uploads.flatMap((x) => (x.attachment ? [x.attachment] : [])),
           focus_attachment_ids: [...draft.focus_attachment_ids],
         },
-      });
+      };
+      q.items.push(item);
       delete db.drafts[draft.draft_id];
       if (run) q.after = run.run_id;
+      if (run && body.prefer_steer && this.snapshot(id).items.at(-1)?.can_steer) {
+        this.steer(id, q, item, run);
+        result.target_run_id = run.run_id;
+      }
     } else if (cmd.action === 'resume') {
       if (!q.paused || run) failure('QUEUE_CHANGED');
       q.paused = null;
@@ -150,28 +187,8 @@ export class MockQuestionQueue {
           !this.snapshot(id).items.find((x) => x.item_id === cmd.item)?.can_steer
         )
           failure('GUIDANCE_UNAVAILABLE');
-        const prev = run.guidance?.at(-1)?.answer_offset ?? 0;
-        const answer_offset = Math.max(prev, codePointLength(run.text));
-        if (run.text.trim()) this.pendingBreaks.add(run.run_id);
-        const guidance = {
-          item_id: item.item_id,
-          question: item.question,
-          ordinal: (run.guidance?.length ?? 0) + 1,
-          delivery: 'observed' as const,
-          answer_offset,
-          created_at: new Date().toISOString(),
-          question_files: item.question_files,
-        };
-        run.guidance = [...(run.guidance ?? []), guidance];
-        db.versions[run.answer_version_id].guidance = run.guidance;
-        this.emit({
-          type: 'run.guidance',
-          branch_id: id,
-          run_id: run.run_id,
-          seq: ++run.seq,
-          guidance,
-        });
-        q.items.splice(q.items.indexOf(item), 1);
+        this.steer(id, q, item, run);
+        result.target_run_id = run.run_id;
       } else {
         const occupied = Object.values(db.drafts).some(
           (d) =>

@@ -224,6 +224,12 @@ const activeRun = computed(() =>
 );
 const queueSupported = computed(() => branchStore.queueRevisions[props.branchId] !== undefined);
 const canQueue = computed(() => !!activeRun.value && queueSupported.value);
+const sendLabel = computed(() => {
+  if (canQueue.value && settingsStore.preferSteer) return '优先引导，无法引导时排队';
+  return canQueue.value || (!props.child && branchStore.questionQueues[props.branchId]?.items.length)
+    ? '排队发送'
+    : '发送问题';
+});
 const stopId = computed(() => {
   if (props.child) return null;
   const pending = runStore.stoppingRun(props.branchId);
@@ -1394,10 +1400,10 @@ defineExpose({
               </Button>
               <ComposerSendButton
                 v-if="!voice.active && (!stopId || canQueue) && (hasQuestion || hasAttachmentsOrFocus || isSubmitting || preparingChild)"
-                :queued="canQueue || !!branchStore.questionQueues[branchId]?.items.length"
+                :label="sendLabel"
                 :disabled="(!sendGate.allowed && !(needsTarget && hasQuestion && !waitingForSettings)) || needsDraftRetry || accessBlocked || composing || saving"
                 :busy="isSubmitting || preparingChild"
-                :title="needsDraftRetry ? '请先重试保存草稿' : (sendGate.message ?? (canQueue ? '排队发送' : '发送问题'))"
+                :title="needsDraftRetry ? '请先重试保存草稿' : (sendGate.message ?? sendLabel)"
                 @click="handleSend"
               />
             </template>

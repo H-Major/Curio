@@ -459,7 +459,7 @@ it.each(['completed', 'failed', 'interrupted'] as const)(
     expect(view.find('[data-testid="composer-harness"]').exists()).toBe(true);
     await input.setValue('下一问\n保留这行');
     expect(view.find('[data-testid="composer-quota"]').exists()).toBe(false);
-    expect(view.get(send).attributes('aria-label')).toBe('排队发送');
+    expect(view.get(send).attributes('aria-label')).toContain('引导');
     useSettingsStore().setSendShortcut('ctrl_enter');
     expect(view.find(stop).exists()).toBe(true);
     expect(cancel).not.toHaveBeenCalled();
@@ -707,7 +707,8 @@ it.each(['refreshing', 'stale', 'failed'] as const)('目录 %s 时直接发送�
   expect(submit.mock.calls[0][1].question).toBe('原始问题');
 });
 
-it('AC-48 生成期间发送键入队，可引导单条并自动发送剩余问题',async()=>{
+it('AC-48 关闭默认引导后发送键入队，可引导单条并自动发送剩余问题',async()=>{
+  useSettingsStore().setDefaultSteer(false);
   vi.useFakeTimers();
   const store=useBranchStore();
   const view=open();
@@ -739,7 +740,8 @@ it('AC-48 生成期间发送键入队，可引导单条并自动发送剩余问�
   view.unmount();
 });
 
-it('AC-48 回执丢失只核实一次，撤回和取回不会覆盖另写的草稿', async () => {
+it('AC-48 旧服务仍可排队，回执丢失只核实一次，撤回和取回不会覆盖新稿', async () => {
+  delete useSettingsStore().accountCapabilities!.queue_prefer_steer;
   vi.useFakeTimers();
   const composer = open();
   const queue = mount(QuestionQueue, { props: { branchId } });
@@ -758,6 +760,7 @@ it('AC-48 回执丢失只核实一次，撤回和取回不会覆盖另写的草�
   await flushPromises();
   expect(lookup).toHaveBeenCalledTimes(1);
   expect(writes).toHaveBeenCalledTimes(1);
+  expect(writes.mock.calls[0][1].body).not.toHaveProperty('prefer_steer');
   await input.setValue('D');
   await queue.get('[aria-label="撤回第 1 个排队问题"]').trigger('click');
   await flushPromises();
@@ -772,7 +775,7 @@ it('AC-48 回执丢失只核实一次，撤回和取回不会覆盖另写的草�
   expect(queue.find('[data-question-queue]').exists()).toBe(false);
 });
 
-it('AC-48 引导消息显示在当时已生成的回复内容之后，后续回复继续显示在其下方', async () => {
+it('AC-48 默认引导新消息，显示在当时已生成的回复内容之后，后续回复继续显示在其下方', async () => {
   vi.useFakeTimers();
   const composer = open();
   const input = composer.get('textarea');
@@ -788,9 +791,7 @@ it('AC-48 引导消息显示在当时已生成的回复内容之后，后续回�
   await input.setValue('先别改数据库');
   await composer.get(send).trigger('click');
   await flushPromises();
-  const list = mount(QuestionQueue, { props: { branchId } });
-  await list.get('[aria-label="引导第 1 个排队问题"]').trigger('click');
-  await flushPromises();
+  expect(useBranchStore().questionQueues[branchId]?.items ?? []).toHaveLength(0);
 
   const guidedRun = useRunStore().runsById[active.run_id];
   const note = guidedRun.guidance?.[0];
@@ -813,7 +814,7 @@ it('AC-48 引导消息显示在当时已生成的回复内容之后，后续回�
 
   // 引导刚接收时位于当前回复内容之后，而不是紧贴原问题气泡
   const answerEl = bubble.get('[data-testid="answer-bubble"]').element;
-  const slot = answerEl.querySelector('[data-guidance-slot]');
+  const slot = answerEl.querySelector('[data-guidance-slot] [data-queue-item]');
   expect(slot).not.toBeNull();
   const beforeProse = answerEl.querySelector('.curio-prose');
   expect(beforeProse).not.toBeNull();
