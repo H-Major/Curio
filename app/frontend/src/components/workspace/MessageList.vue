@@ -758,7 +758,8 @@ onBeforeUnmount(() => {
             size="icon"
             data-testid="scroll-to-bottom-button"
             aria-label="回到底部"
-            class="group pointer-events-auto absolute inset-x-0 bottom-full mx-auto mb-2.5 flex h-9 w-9 rounded-full bg-[var(--bg-surface)] shadow-[var(--shadow-popover)] focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]"
+            class="group pointer-events-auto absolute inset-x-0 bottom-full mx-auto mb-2.5 flex rounded-full bg-[var(--bg-surface)] shadow-[var(--shadow-popover)] focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]"
+            :class="generating ? 'size-12.75' : 'size-9'"
             @mousedown.left.prevent
             @click="handleReturnToBottom"
           >
