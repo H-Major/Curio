@@ -134,6 +134,25 @@ function openMaterials() {
             </div>
           </div>
           <button
+            v-if="manageSessions"
+            type="button"
+            :class="actionClass"
+            @click="openSessions(true)"
+          >
+            <List class="composer-menu-icon" :size="18" :stroke-width="1.75" />已引用的会话
+          </button>
+          <button
+            v-if="materialsCount !== undefined"
+            type="button"
+            data-testid="composer-materials-trigger"
+            :class="actionClass"
+            :title="`查看会话文件，共 ${materialsCount} 份可用`"
+            @click="openMaterials"
+          >
+            <Files class="composer-menu-icon" :size="18" :stroke-width="1.75" aria-hidden="true" />
+            {{ tr('会话文件·') }}{{ materialsCount }}
+          </button>
+          <button
             type="button"
             data-testid="composer-attach-button"
             :disabled="disabled"
@@ -148,25 +167,6 @@ function openMaterials() {
               aria-hidden="true"
             />
             {{ tr('添加文件') }}
-          </button>
-          <button
-            v-if="materialsCount !== undefined"
-            type="button"
-            data-testid="composer-materials-trigger"
-            :class="actionClass"
-            :title="`查看会话文件，共 ${materialsCount} 份可用`"
-            @click="openMaterials"
-          >
-            <Files class="composer-menu-icon" :size="18" :stroke-width="1.75" aria-hidden="true" />
-            {{ tr('会话文件·') }}{{ materialsCount }}
-          </button>
-          <button
-            v-if="manageSessions"
-            type="button"
-            :class="actionClass"
-            @click="openSessions(true)"
-          >
-            <List class="composer-menu-icon" :size="18" :stroke-width="1.75" />已引用的会话
           </button>
         </div>
       </PopoverContent>

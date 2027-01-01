@@ -1087,7 +1087,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       await tools.trigger('click');
       await flushPromises();
       const menu = body.get('[data-testid="composer-tools-main"]');
-      expect(menu.text()).toMatch(/上下文.*默认.*添加文件.*已引用的会话/s);
+      expect(menu.text()).toMatch(/上下文.*默认.*已引用的会话.*添加文件$/s);
       expect(menu.text()).not.toContain('引用会话');
       const optionsList = menu.findAll('[data-testid^="verbosity-option-"]');
       expect(optionsList.map((option) => option.text())).toEqual(['默认', '简洁', '均衡', '详尽']);
