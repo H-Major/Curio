@@ -378,44 +378,51 @@ for line in sys.stdin:
 """
 
 
-async def test_project_choice_with_working_directory(tmp_path, monkeypatch):
+def _opencode_choice(admin, monkeypatch):
     from personal_driver import enable_driver
 
-    from development.provider import Developer
     from personal_credentials import Model, Profile
     from workspaces.provider import selection
+
+    h = "opencode"
+    gateway = admin.app.state.gateway
+    driver = enable_driver(admin.app)
+    monkeypatch.setattr(gateway.driver, "supports", driver.supports)
+    monkeypatch.setattr(gateway.programs, "get", driver.programs.get)
+    vault = gateway.tasks.vault(admin.jobs)
+    state = vault.list(h)
+    if not state.enabled:
+        vault.set_enabled(h, True, expected_revision=state.revision)
+    model = Model(
+        id="demo",
+        source="go",
+        billing="paid",
+        efforts=["low", "high"],
+        program_fingerprint=driver.programs[h].fingerprint,
+    )
+    item = vault.create(
+        h,
+        Profile(
+            alias="test",
+            kind="free",
+            provider="demo",
+            purpose="anonymous",
+            models=[model],
+        ),
+        None,
+        expected_revision=vault.list(h).revision,
+    )
+    chosen = {"model": selection(h, admin.id, item, model), "effort": "high"}
+    return chosen
+
+
+async def test_project_choice_with_working_directory(tmp_path, monkeypatch):
+    from development.provider import Developer
 
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(tmp_path / "keys"))
     async with accounts(tmp_path, members=0) as (admin,):
         h = "opencode"
-        gateway = admin.app.state.gateway
-        driver = enable_driver(admin.app)
-        monkeypatch.setattr(gateway.driver, "supports", driver.supports)
-        monkeypatch.setattr(gateway.programs, "get", driver.programs.get)
-        vault = gateway.tasks.vault(admin.jobs)
-        state = vault.list(h)
-        if not state.enabled:
-            vault.set_enabled(h, True, expected_revision=state.revision)
-        model = Model(
-            id="demo",
-            source="go",
-            billing="paid",
-            efforts=["low", "high"],
-            program_fingerprint=driver.programs[h].fingerprint,
-        )
-        item = vault.create(
-            h,
-            Profile(
-                alias="test",
-                kind="free",
-                provider="demo",
-                purpose="anonymous",
-                models=[model],
-            ),
-            None,
-            expected_revision=vault.list(h).revision,
-        )
-        chosen = {"model": selection(h, admin.id, item, model), "effort": "high"}
+        chosen = _opencode_choice(admin, monkeypatch)
         before = await admin.get("/settings")
         project = (await create(admin, tmp_path))["project"]
 
@@ -1166,3 +1173,115 @@ async def test_import_harness_projects(tmp_path, monkeypatch):
         )
         assert replay["replayed"] and replay["target_id"] == receipt["target_id"]
         assert await admin.request("POST", url) == []
+
+
+async def test_project_session_import(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from development.provider import Developer
+    from harness_plugins.local_sessions import Session, Turn
+    from harness_plugins.registry import BUILTINS
+
+    project = tmp_path / "sources"
+    project.mkdir()
+    reads = []
+
+    def sessions(path):
+        assert path == project
+
+        def read():
+            reads.append(path)
+            return [
+                Turn("first", "one", 100, 101, "model-one"),
+                Turn("second", "two", 110, 115, "model-two"),
+            ]
+
+        yield Session("same-id", "History", 125, "model-two", None, read)
+        yield Session("empty", "Empty", 120, None, None, list)
+
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(tmp_path / "keys"))
+    async with accounts(tmp_path, demo=True) as (admin, guest):
+        chosen = _opencode_choice(admin, monkeypatch)
+        item = (await create(admin, project))["project"]
+        pid = item["id"]
+        target = {"project_id": pid, "development_id": item["development"]["id"]}
+        url = "/development/sessions/"
+        await guest.request("POST", url + "list", target, status=403)
+        specs = [
+            replace(BUILTINS.require(harness), local_sessions=sessions)
+            for harness in ("codex", "opencode")
+        ]
+        monkeypatch.setattr(BUILTINS, "all", lambda: specs)
+        index = await admin.request("POST", url + "list", target)
+        assert not reads
+        assert [row["harness_id"] for row in index["sessions"]] == [
+            "codex",
+            "opencode",
+            "codex",
+            "opencode",
+        ]
+        keys = [r["session_id"] for r in index["sessions"]]
+        preview = await admin.request(
+            "POST", url + "preview", dict(target, session_id=keys[0])
+        )
+        assert [r["answer"] for r in preview["turns"]] == ["one", "two"]
+        assert len(reads) == 1
+        batch = dict(target, session_ids=[*keys[:3], keys[0]])
+        await guest.request("POST", url + "import", batch, status=403)
+        result = await admin.request("POST", url + "import", batch)
+        assert result == {"imported": keys[:2], "skipped": [], "failed": [keys[2]]}
+        replay = await admin.request("POST", url + "import", batch)
+        assert replay["skipped"] == keys[:2] and not replay["imported"]
+        assert len(reads) == 3
+        page = await admin.get(f"/trees?project_id={pid}&flat_limit=6")
+        assert len(page["trees"]) == 2
+        imported_branch = tip = None
+        for tree in page["trees"]:
+            branch = tree["root_branch_id"]
+            detail = await admin.get("/branches/" + branch)
+            assert [t["question_text"] for t in detail["turns"]] == ["first", "second"]
+            last = detail["turns"][-1]
+            assert not last["can_regenerate"]
+            assert last["answer_versions"][0]["model"] == "model-two"
+            if detail["harness_id"] == "opencode":
+                imported_branch = branch
+                tip = last["active_answer_version_id"]
+
+        assert imported_branch and tip
+        prompts = []
+
+        async def generate(self, sid, model, effort, prompt, delta, *args, **kwargs):
+            prompts.append(prompt)
+            delta("third answer")
+
+        monkeypatch.setattr(Developer, "generate", generate)
+        await admin.request(
+            "POST",
+            f"/branches/{imported_branch}/questions",
+            {
+                **chosen,
+                "question": "continue here",
+                "harness_id": "opencode",
+                "tip_version_id": tip,
+                "development_id": target["development_id"],
+            },
+            headers={"idempotency-key": uid()},
+            status=202,
+        )
+        await admin.wait_jobs()
+        assert len(prompts) == 1
+        assert all(
+            text in prompts[0]
+            for text in ("first", "one", "second", "two", "continue here")
+        )
+        detail = await admin.get("/branches/" + imported_branch)
+        assert detail["turns"][-1]["answer_versions"][0]["raw_text"] == "third answer"
+        assert detail["turns"][-1]["can_regenerate"]
+        backup = (await admin.request("POST", "/backups"))["id"]
+        await admin.request("POST", f"/backups/{backup}/restore", {"confirm": True})
+        await admin.open()
+        left = await admin.request("POST", url + "list", target)
+        assert [r["session_id"] for r in left["sessions"]] == keys[2:]
+        project.rename(tmp_path / "moved")
+        project.mkdir()
+        await admin.request("POST", url + "import", batch, status=409)

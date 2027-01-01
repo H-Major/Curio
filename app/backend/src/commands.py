@@ -607,6 +607,7 @@ def admit(d, scheduler, op, i, data, key):
     if target is not None:
         require(
             target in p.path
+            and target not in p.imported
             and p.versions[target]["predecessor_version_id"] == q
             and p.versions[target]["role"] == "assistant"
         )

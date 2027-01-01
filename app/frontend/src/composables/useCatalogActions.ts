@@ -4,7 +4,15 @@ import type { ArchivedChat, BranchNodeSummary, Project } from '@/types/api';
 export interface CatalogActions {
   project: (
     action:
-      'create' | 'rename' | 'archive' | 'delete' | 'restore' | 'export' | 'directory' | 'tools',
+      | 'create'
+      | 'rename'
+      | 'archive'
+      | 'delete'
+      | 'restore'
+      | 'export'
+      | 'directory'
+      | 'tools'
+      | 'import-sessions',
     project?: Project,
   ) => void;
   move: (node: BranchNodeSummary) => void;

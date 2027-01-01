@@ -11,7 +11,7 @@ from contracts import Contract, WorkingDirectory
 from db import finish_io, require
 from workspaces.authorization import request_check
 
-from . import bindings, host, imports
+from . import bindings, host, imports, session_import
 
 
 class Browse(Contract):
@@ -239,6 +239,18 @@ def target(d, body, jobs=None):
 
 
 def register(router, runtime):
+
+    @router.post("/development/sessions/list", response_model=session_import.Index)
+    async def session_candidates(body: session_import.Target):
+        return await session_import.index(runtime.handle.db, body)
+
+    @router.post("/development/sessions/preview", response_model=session_import.Preview)
+    async def session_preview(body: session_import.Selection):
+        return await session_import.preview(runtime.handle.db, body)
+
+    @router.post("/development/sessions/import", response_model=session_import.Result)
+    async def import_sessions(body: session_import.Batch):
+        return await session_import.transfer(runtime, body)
 
     @router.post("/development/directories/imports", response_model=list[imports.Candidate])
     async def import_candidates():

@@ -65,6 +65,11 @@ const admin = computed(
 const DirectoryPicker = defineAsyncComponent(
   () => import('@/components/development/DirectoryPicker.vue'),
 );
+const SessionImportDialog = defineAsyncComponent(
+  () => import('@/components/development/SessionImportDialog.vue'),
+);
+// A minimized transfer stays scoped to its original workspace and directory binding.
+const sessionImports = ref(new Map<string, { project: Project; open: boolean }>());
 const directoryPicker = ref<Project | 'new'>();
 // Keep an open editor tied to its original binding even if another device rebinds.
 const editingProject = shallowRef<Project>();
@@ -656,6 +661,9 @@ const projectAction: CatalogActions['project'] = (action, p) => {
   if (action === 'create') return openName('create-project');
   if (!p || busy.value) return;
   switch (action) {
+    case 'import-sessions':
+      if (p.development) sessionImports.value.set(p.development.id, { project: p, open: true });
+      break;
     case 'directory':
       if (hasDrafts(drafts, p)) {
         pushToast('请先在「文件系统」保存修改，再更换工作目录。', { variant: 'warning' });
@@ -903,6 +911,16 @@ function selectNode(id: string) {
         {{ nameError }}
       </p>
     </RenameDialog>
+    <template v-if="admin && !revoked">
+      <SessionImportDialog
+        v-for="[key, entry] in sessionImports"
+        :key="key"
+        :project="entry.project"
+        :open="entry.open"
+        @minimize="entry.open = false"
+        @close="sessionImports.delete(key)"
+      />
+    </template>
     <DirectoryPicker
       v-if="admin && directoryPicker"
       :busy="busy"

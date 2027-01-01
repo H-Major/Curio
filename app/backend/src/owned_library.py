@@ -16,7 +16,7 @@ import lifecycle
 import project_colors
 from contracts import PersonalSettingsV2, Preferences0013, SummaryConfig, TitleConfig
 from db import Fault, Query, canonical_id, migrate, require, uid
-from development import bindings
+from development import bindings, session_links
 from identity.storage import require_owned
 from private_files import is_link
 from project_export import connection
@@ -329,7 +329,7 @@ def _digest(
                 ).encode()
             )
             count = 1
-            if dirs := bindings.restore_entries(d) | answer_files.restore_entries(d):
+            if dirs := _retained_settings(d):
                 digest.update(json.dumps(dirs, sort_keys=True).encode())
                 count += len(dirs)
         elif table != "catalog_commands" or not restore:
@@ -435,11 +435,19 @@ def _validate(d: Query):
     )
 
 
+def _retained_settings(d: Query):
+    return (
+        bindings.restore_entries(d)
+        | answer_files.restore_entries(d)
+        | session_links.restore_entries(d)
+    )
+
+
 def _clean(d: Query, *, restore: bool, snapshot: bool):
     from commands import recover
 
     prefs = _preferences(d)
-    directories = bindings.restore_entries(d) | answer_files.restore_entries(d)
+    directories = _retained_settings(d)
     d.execute("DELETE FROM settings")
     for key, raw in directories.items():
         d.insert("settings", key=key, value_json=raw)

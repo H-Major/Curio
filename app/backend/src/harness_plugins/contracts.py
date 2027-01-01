@@ -5,9 +5,12 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from .releases import AcceptanceSource, ComponentSource
+
+if TYPE_CHECKING:
+    from .local_sessions import Session
 
 
 @dataclass(frozen=True)
@@ -147,6 +150,7 @@ class HarnessSpec:
     browser_login: BrowserLogin | None = None
     local_sources: Callable | None = None
     local_projects: Callable[[], Iterable[tuple[str, str | None]]] | None = None
+    local_sessions: Callable[[Path], Iterable[Session]] | None = None
     development: Callable | None = None
     # The plugin inserts Curio’s demo instructions in a system channel.
     demo_system: bool = False

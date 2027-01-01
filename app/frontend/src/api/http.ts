@@ -480,6 +480,7 @@ export class RealHttpClient implements CurioApiClient {
         method: path.startsWith('/projects/') ? 'PUT' : 'POST',
         url: path,
         ...((path.startsWith('/development/directories') ||
+          path.startsWith('/development/sessions/') ||
           path === '/development/files' ||
           path.endsWith('/working-directory')) && { timeout: directoryTimeout }),
         data,

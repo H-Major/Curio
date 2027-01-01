@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
+  Import,
   Palette,
   FolderCode,
   Terminal,
@@ -511,6 +512,9 @@ watch(
             @click="projectAction('tools')"
           >
             <Terminal :size="15" />开发工具
+          </button>
+          <button v-if="target.development" role="menuitem" @click="projectAction('import-sessions')">
+            <Import :size="15" />导入会话
           </button>
           <button role="menuitem" @click="projectAction('directory')">
             <FolderCode :size="15" />工作目录

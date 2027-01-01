@@ -80,6 +80,12 @@ def development():
     return prepare
 
 
+def local_sessions(directory):
+    from .sessions import sessions
+
+    return sessions(directory)
+
+
 def local_projects():
     from .projects import projects
 
@@ -139,6 +145,7 @@ SPEC = HarnessSpec(
     demo_system=True,
     local_sources=local_sources,
     local_projects=local_projects,
+    local_sessions=local_sessions,
     resources=frozenset(
         {"attachments", "search", "combined", "execution", "delegation"}
     ),

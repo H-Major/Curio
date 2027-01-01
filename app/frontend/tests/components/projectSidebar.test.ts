@@ -1006,3 +1006,88 @@ it('changes only the folder color, supports custom and random, and rolls back a 
   await saved();
   expect(current()).toBe(random);
 });
+
+it('DEV-15 项目菜单按需预览及跨 Harness 多选，隐藏已导入项并保留失败项', async () => {
+  const { app, mock } = await workspace.open('/app');
+  const body = new DOMWrapper(document.body);
+  const projects = useProjectStore();
+  const bound = await projects.command({
+    kind: 'create_project',
+    title: 'CurioTree',
+    working_directory: '/workspace/test',
+  });
+  const project = bound.project!;
+  await projects.refresh();
+  await flushPromises();
+  const rows = ['codex', 'opencode', 'opencode'].map((harness_id, i) => ({
+    session_id: String(i).repeat(64),
+    title: '会话' + i,
+    harness_id,
+    updated_at: '2026-12-31T09:00:00Z',
+    model: i ? 'claude-sonnet-4' : 'gpt-6-luna',
+    count: null,
+  }));
+  const transfer = deferred<{ imported: string[]; skipped: string[]; failed: string[] }>();
+  const dev = vi.spyOn(mock.api, 'development').mockImplementation(async <T>(path: string) => {
+    if (path.endsWith('/list')) return { sessions: rows, unavailable: [] } as T;
+    if (path.endsWith('/preview'))
+      return { turns: [{ question: '原始提问', answer: '历史回答', model: 'gpt-6-luna' }] } as T;
+    return (await transfer.promise) as T;
+  });
+  const open = async () => {
+    await app.get('[data-project-id="' + project.id + '"] [aria-haspopup="menu"]').trigger('click');
+    await body
+      .findAll('[role="menuitem"]')
+      .find((b) => b.text() === '导入会话')!
+      .trigger('click');
+    await vi.waitFor(() => expect(body.find('[aria-label="导入会话"]').exists()).toBe(true));
+    await flushPromises();
+  };
+  const dialog = () => body.get('[aria-label="导入会话"]');
+  const click = async (name: string) => {
+    await dialog()
+      .findAll('button')
+      .find((b) => b.text() === name)!
+      .trigger('click');
+    await flushPromises();
+  };
+  await open();
+  expect(dev).toHaveBeenCalledTimes(1);
+  expect(dialog().findAll('article .harness-icon')).toHaveLength(3);
+  expect(dialog().findAll('article .model-icon')).toHaveLength(3);
+  expect(dialog().findAll('input:checked')).toHaveLength(0);
+  expect(dialog().text()).not.toContain('Antigravity');
+  await click('会话0');
+  expect(dialog().text()).toContain('历史回答');
+  await click('选中会话');
+  await click('返回列表');
+  await click('OpenCode');
+  expect(dialog().findAll('article .harness-icon')).toHaveLength(0);
+  expect(dialog().findAll('article .model-icon')).toHaveLength(2);
+  await click('全选');
+  await click('取消全选');
+  expect(dialog().text()).toContain('导入（1）');
+  await click('全选');
+  await click('导入（3）');
+  expect(dev).toHaveBeenLastCalledWith(
+    '/development/sessions/import',
+    {
+      project_id: project.id,
+      development_id: project.development!.id,
+      session_ids: rows.map((r) => r.session_id),
+    },
+    expect.any(AbortSignal),
+  );
+  await click('收起');
+  expect(body.find('[aria-label="导入会话"]').exists()).toBe(false);
+  transfer.resolve({
+    imported: [rows[0].session_id],
+    skipped: [rows[1].session_id],
+    failed: [rows[2].session_id],
+  });
+  await flushPromises();
+  await open();
+  expect(dialog().findAll('article')).toHaveLength(1);
+  expect(dialog().text()).toContain('会话2');
+  expect(dialog().findAll('input:checked')).toHaveLength(1);
+});

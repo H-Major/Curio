@@ -1903,6 +1903,10 @@ export class MockCurioServer {
           this.sweepCatalog().revision++;
           return { development: p.development } as T;
         }
+        if (path === '/development/sessions/list') return { sessions: [], unavailable: [] } as T;
+        if (path === '/development/sessions/preview') return failure('NOT_FOUND');
+        if (path === '/development/sessions/import')
+          return { imported: [], skipped: [], failed: (payload as { session_ids: string[] }).session_ids } as T;
         if (path === '/development/directories/imports') {
           const used = new Set(this.sweepCatalog().projects.map((p) => p.development?.path));
           return [

@@ -2,7 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
 import { useLayer } from '@/remote/controller';
-import { Check, ChevronRight } from 'lucide-vue-next';
+import ImportCheckbox from '@/components/ui/ImportCheckbox.vue';
+import { ChevronRight } from 'lucide-vue-next';
 import { ApiError } from '@/api/errors';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
@@ -238,22 +239,12 @@ async function submit() {
       >
         <div class="project-grid grid items-center">
           <div class="flex min-w-0 items-center gap-2">
-            <span class="relative grid size-5 shrink-0 place-items-center">
-              <input
-                type="checkbox"
-                :aria-label="'导入 ' + row.path"
-                class="peer absolute inset-0 size-full cursor-pointer appearance-none rounded-full border border-[var(--border-strong)] transition-colors checked:border-transparent checked:bg-[var(--control-selected)] hover:border-[var(--text-muted)] checked:hover:bg-[var(--control-selected-hover)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
-                :checked="row.checked"
-                :disabled="busy"
-                @change="toggle(row)"
-              />
-              <Check
-                :size="13"
-                :stroke-width="2.4"
-                aria-hidden="true"
-                class="pointer-events-none relative invisible text-[var(--text-primary)] peer-checked:visible"
-              />
-            </span>
+            <ImportCheckbox
+              :label="'导入 ' + row.path"
+              :checked="row.checked"
+              :disabled="busy"
+              @toggle="toggle(row)"
+            />
             <PopoverRoot
               v-if="row.choices.length > 1"
               :open="expanded === row.id"

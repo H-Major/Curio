@@ -967,7 +967,12 @@ class PathView:
 
     def __init__(self, d, b):
         self.d = d
-        self.b = d.get("branches", b)
+        self.b = d.one(
+            """SELECT b.*, json_extract(s.value_json,'$.turns') imported_turns
+               FROM branches b LEFT JOIN settings s
+               ON b.parent_id IS NULL AND s.key='session-import:' || b.tree_id WHERE b.id=?""",
+            b,
+        )
         self.tip = self.b["active_tip_id"]
         self.versions = {
             v["id"]: v
@@ -1002,6 +1007,7 @@ class PathView:
             self.path.append(cursor)
             cursor = self.versions[cursor]["predecessor_version_id"]
         self.path.reverse()
+        self.imported = set(self.path[: 2 * (self.b.pop("imported_turns") or 0)])
         self.runs = d.rows("select * from runs where branch_id=? order by rowid", b)
         self.attempts = {r["planned_id"]: r for r in self.runs}
         # A turn spans revisions of the same user message. Each run still owns
@@ -1334,6 +1340,8 @@ class PathView:
         reason = (
             error("HAS_DESCENDANT_ANCHOR") if v in self.protected_versions else None
         )
+        if v in self.imported:
+            reason = {"message": "导入的历史回答仅供阅读，可继续提问或创建分支。"}
         preview = current and current["message_id"] == q["message_id"]
         return {
             "question_message_id": q["message_id"],

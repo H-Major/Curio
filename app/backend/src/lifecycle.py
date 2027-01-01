@@ -332,6 +332,10 @@ def finalize(d, oid):
         "delete from settings where key in (select 'sidebar.used.tree.' || id from trees where project_id=? and (? is null or id=?))",
         pid, tid, tid,
     )
+    d.execute(
+        "delete from settings where key in (select 'session-import:' || id from trees where project_id=? and (? is null or id=?))",
+        pid, tid, tid,
+    )
     if tid is None:
         d.execute("delete from settings where key=?", "sidebar.used.project." + pid)
     # Delete leaves in depth order to stay under SQLite's cascade limit.
