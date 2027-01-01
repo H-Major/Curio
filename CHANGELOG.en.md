@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## [0.5.6] - 2027-01-01
+
+Stop Curio and back up your instance before upgrading. Update self-hosted relays as well so the public portal serves the workspace interface from this release.
+
+### Added
+
+- The right sidebar supports tool tabs. Open multiple file and terminal tabs, with one tab each for Git and library materials. The same device restores tabs and viewing positions when you return to a conversation or reopen the workspace.
+- Attach original MP4 and MOV files to chat messages and follow-up guidance. Each file can be up to 100 MiB, and the selected harness handles the attachment.
+- Install the latest official harness from its settings page. Curio now detects Antigravity Desktop on Windows, macOS, and Linux.
+
+### Changed
+
+- Unified execution status, details, and elapsed time across a conversation turn. Sidebar projects, chats, and device tabs reflect activity and unread status. All Devices uses a stacked-display icon, and project rows use a subtler device name color.
+- The device you are operating installs the speech model and transcribes audio locally. Other computers receive the transcribed text. Recording is unavailable in the public portal and on mobile web.
+- On phones, Enter inserts a new line and the Send button submits the message. The composer plus menu aligns with the input box.
+
+### Fixed
+
+- Improved phone layout as the keyboard opens and closes, keeping the end of the conversation visible.
+- Detect DeepSeek Harness installed via NVM. Managed installs and connections now accept differences in the program’s reported version format.
+
 ## [0.5.5] - 2027-01-01
 
 Stop Curio and back up your instance before upgrading. The personal database migrates automatically to `0023` to store sidebar to-do flags. The backend adds `ruopus==0.2.0` for Opus speech decoding; source installs should sync dependencies using the setup script.
