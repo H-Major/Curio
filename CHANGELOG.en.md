@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [0.5.8] - 2027-01-02
+
+Stop Curio and back up your instance before upgrading. The personal database migrates to 0026 automatically. To roll back, restore both the previous application and the backup. Update self-hosted relays for the new embedded workspace.
+
+### Added
+
+- Type `@` to find files, folders and conversations. Move or delete a path as a unit and undo edits. Drafts, queued questions and re-edited messages retain path markers.
+- Drag projects to reorder them. Creating, renaming and importing projects now allows duplicate names.
+- Side chats use the main composer and support voice input.
+
+### Improvements and fixes
+
+- Restored automatic image display, including images generated in the current answer. Execution status and details follow the body font size.
+- Side-by-side view appears only for conversations with a parent. The right sidebar starts collapsed without a saved preference. Only running conversations show a spinner.
+- Desktop deletion and archiving prompts appear near the click. Simplified comments on selected text and aligned switches, icons and reasoning controls.
+
 ## [0.5.7] - 2027-01-02
 
 Stop Curio and back up your instance before upgrading. The personal database migrates to 0024 automatically. For self-hosted relays, stop the service and back up the binary, configuration and entire data directory before upgrading the relay and clients together. The relay database migrates to r0006. Restore both the previous binary and its backup to roll back. Sites older than r0003 should review the [legacy account migration notes](https://github.com/H-Major/Curio/blob/v0.5.7/app/remote/deploy/README.md) first to avoid losing anonymous account data.
