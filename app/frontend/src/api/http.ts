@@ -105,6 +105,7 @@ export interface CurioApiClient {
   questionQueue(id: string): Promise<QueueSnapshot>;
   queueCommand(id: string, cmd: QueueCommand, revision: number, key: string): Promise<QueueReceipt>;
   queueReceipt(id: string, operation: QueueReceipt['operation'], key: string): Promise<QueueResult>;
+  sideChat?: import('@/types/sideChat').SideRequest;
   execution?<T>(id: string, path: string, data?: object, signal?: AbortSignal): Promise<T>;
   executionMedia?(
     id: string,
@@ -300,7 +301,7 @@ export class RealHttpClient implements CurioApiClient {
         const send = axios.getAdapter('fetch');
         return this.run(
           method,
-          !personal && (method !== 'GET' || path.endsWith('/sync') || path.endsWith('/switch-history')),
+          !personal && (method !== 'GET' || path.endsWith('/sync') || path.endsWith('/switch-history') || path.startsWith('/side-chats/')),
           async (headers, signal) => {
             const previous = config.headers.get('X-Library-Id');
             if (previous && previous !== this.library) aborted();
@@ -433,6 +434,16 @@ export class RealHttpClient implements CurioApiClient {
       throw requestError(err);
     }
   }
+
+  sideChat: import('@/types/sideChat').SideRequest = (method, url, data, signal) =>
+    this.request(() =>
+      this.http.request({
+        method, url, data, signal,
+        ...(method === 'PUT' && {
+          headers: { 'Content-Type': 'application/octet-stream' }, timeout: 0,
+        }),
+      }),
+    );
 
   execution<T>(id: string, path: string, data?: object, signal?: AbortSignal): Promise<T> {
     return this.request<T>(() =>

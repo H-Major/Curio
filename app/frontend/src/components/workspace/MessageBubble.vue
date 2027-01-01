@@ -111,6 +111,7 @@ const emit = defineEmits<{
   'branch-source': [
     payload: {
       anchor: AnchorInput;
+      sideOnly?: boolean;
       rect: { top: number; left: number; width: number; height: number };
     },
   ];
@@ -959,8 +960,12 @@ function handleContentClick(event: MouseEvent) {
   }
 }
 
+const canSelect = computed(() => canBranchFromAnswer.value || (
+  isStreamingRun.value && !props.isHistoricalMode && effectiveStatus.value === 'running'
+));
 function handleSelectionCheck() {
-  if (!canBranchFromAnswer.value || !contentEl.value || !props.version) return;
+  const version = props.version?.id ?? shownRun.value?.answer_version_id;
+  if (!canSelect.value || !contentEl.value || !version) return;
   const sel = window.getSelection();
   if (!sel || sel.rangeCount !== 1 || sel.isCollapsed) return;
 
@@ -980,7 +985,7 @@ function handleSelectionCheck() {
     return;
   }
 
-  const extracted = extractAnchorFromRange(range, contentEl.value, props.version.id);
+  const extracted = extractAnchorFromRange(range, contentEl.value, version);
   if (!extracted.valid) {
     branchStore.clearActiveSelection();
     return;
@@ -989,6 +994,7 @@ function handleSelectionCheck() {
   const rect = range.getBoundingClientRect();
   emit('branch-source', {
     anchor: extracted.anchor,
+    sideOnly: !canBranchFromAnswer.value,
     rect: {
       top: rect.top,
       left: rect.left,
@@ -1144,18 +1150,20 @@ function handleSelectionCheck() {
         v-if="inlineSlots.length === 0"
         ref="contentEl"
         class="curio-prose"
-        :class="canBranchFromAnswer ? 'select-text' : ''"
+        :class="canSelect ? 'select-text' : ''"
         @click="handleContentClick"
         @mouseup.left="handleSelectionCheck"
+        @touchend="handleSelectionCheck"
         @keyup="handleSelectionCheck"
         v-html="renderedHtml"
       />
       <div
         v-else
         ref="contentEl"
-        :class="canBranchFromAnswer ? 'select-text' : ''"
+        :class="canSelect ? 'select-text' : ''"
         @click="handleContentClick"
         @mouseup.left="handleSelectionCheck"
+        @touchend="handleSelectionCheck"
         @keyup="handleSelectionCheck"
       >
         <template v-for="(slot, idx) in inlineSlots" :key="slot.id">

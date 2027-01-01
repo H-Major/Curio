@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, useId } from 'vue';
-import { Files, FolderTree, GitBranch, LayoutGrid, Terminal } from 'lucide-vue-next';
+import {
+  MessageSquareText,
+  Files,
+  FolderTree,
+  GitBranch,
+  LayoutGrid,
+  Terminal,
+} from 'lucide-vue-next';
 import Sheet from '@/components/ui/Sheet.vue';
 import SidebarResizer from '@/components/layout/SidebarResizer.vue';
 import { sidebarMax, useSidebarLayout } from '@/composables/useSidebarLayout';
@@ -29,7 +36,9 @@ const Workbench = defineAsyncComponent({
   delay: 180,
 });
 const project = computed(() => props.standalone ?? sidebar.project.value);
+const SideChat = defineAsyncComponent(() => import('./SideChat.vue'));
 const tools = {
+  side: { label: '侧边聊天', icon: MessageSquareText },
   files: { label: '文件系统', icon: FolderTree },
   terminal: { label: '终端', icon: Terminal },
   git: { label: 'Git', icon: GitBranch },
@@ -52,7 +61,10 @@ const tabs = props.standalone
       ),
     )
   : sidebar.tabs;
-const { current, list, choices } = tabs;
+const { current, list } = tabs;
+const choices = computed(() =>
+  tabs.choices.value.filter((tool) => tool !== 'side' || sidebar.sideAllowed.value),
+);
 if (props.standalone && current.value.kind === 'new') tabs.open(choices.value[0]);
 const strip = ref<InstanceType<typeof RightSidebarTabs>>();
 const edits = computed(() =>
@@ -68,6 +80,7 @@ const items = computed(() =>
     id,
     icon: tools[kind].icon,
     label: tools[kind].label + (number > 1 ? ' ' + number : ''),
+    side: kind === 'side',
     dirty: kind === 'files' && edits.value.some(([, draft]) => draft.tab === number),
   })),
 );
@@ -76,9 +89,14 @@ function closeTab() {
   if (changed.some(([, draft]) => draft.saving)) return;
   if (changed.length && !window.confirm('关闭此标签页并丢弃其中尚未保存的修改？')) return;
   for (const [key] of changed) drafts?.delete(key);
+  if (current.value.kind === 'side') sidebar.side.discard(current.value);
   tabs.close();
 }
 function choose(kind: RightTab) {
+  if (kind === 'side') {
+    if (branches.currentBranchId) sidebar.side.start(branches.currentBranchId);
+    return;
+  }
   tabs.open(kind, true);
   strip.value?.focusCurrent();
 }
@@ -168,12 +186,16 @@ onBeforeUnmount(() => {
       class="flex min-h-0 flex-1 flex-col"
     >
       <div v-if="current.kind === 'new'" class="@container p-2">
-        <div class="mx-auto flex max-w-md gap-1.5 @min-[320px]:gap-2" role="group" aria-label="选择工具">
+        <div
+          class="mx-auto flex max-w-md flex-wrap gap-1.5 @min-[320px]:gap-2"
+          role="group"
+          aria-label="选择工具"
+        >
           <button
             v-for="kind in choices"
             :key="kind"
             type="button"
-            class="flex min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-2 rounded-[var(--radius-md)] bg-[var(--bg-sidebar-selected)] py-3 text-xs whitespace-nowrap text-[var(--text-primary)] transition-colors hover:bg-[color-mix(in_srgb,var(--bg-sidebar-selected),var(--text-primary)_6%)] active:bg-[color-mix(in_srgb,var(--bg-sidebar-selected),var(--text-primary)_12%)] @min-[320px]:text-sm"
+            class="flex min-w-0 flex-1 basis-16 cursor-pointer flex-col items-center justify-center gap-2 rounded-[var(--radius-md)] bg-[var(--bg-sidebar-selected)] py-3 text-xs whitespace-nowrap text-[var(--text-primary)] transition-colors hover:bg-[color-mix(in_srgb,var(--bg-sidebar-selected),var(--text-primary)_6%)] active:bg-[color-mix(in_srgb,var(--bg-sidebar-selected),var(--text-primary)_12%)] @min-[320px]:text-sm"
             @click="choose(kind)"
           >
             <component :is="tools[kind].icon" :size="20" :stroke-width="1.65" aria-hidden="true" />
@@ -181,6 +203,12 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </div>
+      <SideChat
+        v-else-if="current.kind === 'side'"
+        :key="current.id"
+        :tab="current"
+        :mobile="mobile"
+      />
       <slot v-else-if="current.kind === 'materials'">
         <p
           class="m-3 rounded-lg border border-dashed border-[var(--border-default)] px-3 py-8 text-center text-xs text-[var(--text-muted)]"
@@ -190,7 +218,12 @@ onBeforeUnmount(() => {
       </slot>
       <KeepAlive>
         <Workbench
-          v-if="project && current.kind !== 'new' && current.kind !== 'materials'"
+          v-if="
+            project &&
+            current.kind !== 'new' &&
+            current.kind !== 'materials' &&
+            current.kind !== 'side'
+          "
           :project="project"
           :active="current.kind"
           :tabs="tabs"

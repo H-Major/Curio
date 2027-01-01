@@ -308,6 +308,10 @@ def batch_question_files(d, question_version_ids):
 
 def cleanup_orphans(d):
     answer_files.prune(d)
+    # Recovery also runs against pre-0024 backup copies before migration.
+    side_refs = ""
+    if d.value("SELECT 1 FROM sqlite_schema WHERE name='side_files'"):
+        side_refs = " AND NOT EXISTS (SELECT 1 FROM side_files WHERE attachment_id=attachments.id)"
     d.execute(
         """DELETE FROM attachments
         WHERE upload_id IS NULL
@@ -317,7 +321,7 @@ def cleanup_orphans(d):
         AND NOT EXISTS (SELECT 1 FROM queue_files q WHERE q.attachment_id=attachments.id)
         AND NOT EXISTS (SELECT 1 FROM question_attachments qa WHERE qa.attachment_id=attachments.id)
         AND NOT EXISTS (SELECT 1 FROM question_focus qf WHERE qf.attachment_id=attachments.id)
-        AND NOT EXISTS (SELECT 1 FROM draft_focus df WHERE df.attachment_id=attachments.id)"""
+        AND NOT EXISTS (SELECT 1 FROM draft_focus df WHERE df.attachment_id=attachments.id)""" + side_refs
     )
     rows = d.rows(
         """SELECT id FROM attachment_blobs

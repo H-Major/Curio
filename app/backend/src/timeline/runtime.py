@@ -111,6 +111,8 @@ def attach(r, ticket):
 
 
 async def flush(e):
+    if getattr(e.ticket, "side_chat", False):
+        return  # Side chats have their own progress and terminal records.
     jobs = e.ticket.jobs
     if e.purpose == "answer":
         await jobs.flush_ticket(e.ticket)
@@ -136,6 +138,7 @@ def trace_for(e):
         trace.execution = e
         trace.approval_timeout = jobs.cfg.approval_timeout
         e.trace = trace
+    assert e.trace is not None
     return e.trace
 
 
@@ -143,6 +146,22 @@ def trace_for(e):
 async def auxiliary(ticket, target):
     parent = current.get()
     jobs = ticket.jobs
+
+    if getattr(ticket, "side_chat", None):
+        from development.sessions import Trace
+
+        assert parent is not None and parent.directory is not None
+        e = Execution(ticket, parent.branch, target.harness_id, "compression")
+        e.directory = parent.directory
+        e.trace = Trace(parent.directory["project_id"])
+        e.trace.execution = e
+        token = current.set(e)
+        try:
+            yield e
+        finally:
+            e.trace.finish()
+            current.reset(token)
+        return
 
     def source(d):
         return d.one(

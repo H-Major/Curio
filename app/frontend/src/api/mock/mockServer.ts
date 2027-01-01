@@ -1,3 +1,4 @@
+import { mockSideChats } from './sideChat';
 import { MockQuestionQueue } from './questionQueue';
 import { historicalLocation, MockBranchSync } from './branchSync';
 import { ARCHIVED_CHATS, CHATS, pageSize } from '@/engine/catalog';
@@ -2324,6 +2325,7 @@ export class MockCurioServer {
         }
       },
 
+      sideChat: mockSideChats(),
       getBranch: async (branchId: string): Promise<BranchDetail> => {
         return this.buildBranchDetail(branchId);
       },

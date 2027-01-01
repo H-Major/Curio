@@ -314,7 +314,7 @@ class Capacity:
         )
         uploading = (
             method == "PUT"
-            and parts[0] == "drafts"
+            and parts[0] in ("drafts", "side-chats")
             and len(parts) == 5
             and parts[2] == "uploads"
             and parts[-1] == "content"
@@ -354,7 +354,10 @@ class Capacity:
         )
         declared = None
         if uploading:
-            declared = await workspace.db.read(_declared, parts[1], parts[3])
+            from side_chat.files import declared as side_declared
+
+            lookup = side_declared if parts[0] == "side-chats" else _declared
+            declared = await workspace.db.read(lookup, parts[1], parts[3])
             require(_length(scope) in (None, declared.size), "SIZE_MISMATCH", 422)
         if exporting:
             await workspace.db.read(

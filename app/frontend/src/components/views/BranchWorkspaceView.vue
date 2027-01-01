@@ -226,6 +226,7 @@ watch(rightSidebar.coversConversation, (full) => {
 const visibleSelection = computed(() => {
   if (rightSidebar.coversConversation.value) return null;
   const sel = branchStore.activeSelection;
+  if (sel?.sideOnly && !rightSidebar.sideAllowed.value) return null;
   if (!sel || blocked.value || branchStore.versionBusy(sel.branchId)) return null;
   const isVisibleBranch =
     sel.branchId === props.branchId ||
@@ -467,6 +468,7 @@ async function handleJumpToParent() {
 function handleBranchSource(payload: {
   branchId: string;
   anchor: AnchorInput;
+  sideOnly?: boolean;
   rect: { top: number; left: number; width: number; height: number };
 }) {
   if (payload.anchor.kind === 'answer') {
@@ -478,6 +480,7 @@ function handleBranchSource(payload: {
   branchStore.setActiveSelection({
     branchId: payload.branchId,
     anchor: payload.anchor,
+    sideOnly: payload.sideOnly,
     rect: payload.rect,
   });
 }
@@ -493,6 +496,18 @@ function addToChat(note: string, focusComposer: boolean) {
   if (!focusComposer) return;
   const parent = isDualActive.value && sel.branchId === parentBranchId.value;
   (parent ? parentPaneRef : currentPaneRef).value?.focusComposer();
+}
+
+function addToSideChat() {
+  const sel = visibleSelection.value;
+  if (!sel || !rightSidebar.sideAllowed.value) return;
+  rightSidebar.side.start(sel.branchId, {
+    branch_id: sel.branchId,
+    version: sel.anchor.message_version_id,
+    text: sel.anchor.exact_text,
+  });
+  branchStore.clearActiveSelection();
+  window.getSelection()?.removeAllRanges();
 }
 
 function handleOpenChild() {
@@ -720,8 +735,10 @@ onBeforeUnmount(() => {
     <SelectionPopover
       v-if="visibleSelection"
       :selection="visibleSelection"
-      :allow-quote="!isMobile"
+      :allow-quote="!isMobile && !visibleSelection.sideOnly"
+      :allow-side="rightSidebar.sideAllowed.value"
       :locked="branchStore.questionFilesLocked(visibleSelection.branchId)"
+      @add-to-side="addToSideChat"
       @start-quote="visibleSelection.editingQuote = true"
       @add-to-chat="addToChat"
       @create-child="handleOpenChild"

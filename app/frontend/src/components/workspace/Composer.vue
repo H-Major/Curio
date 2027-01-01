@@ -44,6 +44,7 @@ import type { Attachment } from '@/types/api';
 import AuxiliaryTasks from '@/components/development/AuxiliaryTasks.vue';
 import ApprovalCard from './ApprovalCard.vue';
 import ContextRemainingBadge from './ContextRemainingBadge.vue';
+import { useRightSidebar } from '@/composables/useRightSidebar';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import SessionPicker from './SessionPicker.vue';
 import type { SessionCandidate } from '@/types/api';
@@ -811,9 +812,19 @@ function handlePreviewDraftAttachment(payload: {
   });
 }
 
+const sideBar = useRightSidebar();
 async function handleSend() {
   if (voice.active || composing.value || accessBlocked.value || (activeRun.value && !canQueue.value) || stopping.value || command.value || isSubmitting.value || needsDraftRetry.value)
     return;
+  if (!home.value && !props.child && sideBar?.sideAllowed.value &&
+    /^\/btw(?:\s|$)/.test(draft.value.trim())) {
+    if (hasAttachmentsOrFocus.value || quotes.value.length || references.value.length) {
+      pushToast('请在侧聊输入框中添加引用和附件。', { variant: 'warning' });
+      return;
+    }
+    if (sideBar.side.start(props.branchId, undefined, draft.value.trim().slice(4).trim())) draft.value = '';
+    return;
+  }
   if (needsTarget.value) return void chooseTarget();
   if (!sendGate.value.allowed) {
     if (sendGate.value.reasonCode === 'EMPTY_QUESTION' && hasAttachmentsOrFocus.value) {

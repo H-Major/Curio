@@ -67,7 +67,7 @@ def decode(block, directory):
 
 
 def capture(e, update, parent=None):
-    if e.purpose != "answer" or e.clock.phase == "ended":
+    if getattr(e.ticket, "side_chat", False) or e.purpose != "answer" or e.clock.phase == "ended":
         return
     blocks = update.get("content") or []
     for slot, block in enumerate(blocks if isinstance(blocks, list) else [blocks]):

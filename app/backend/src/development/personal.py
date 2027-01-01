@@ -214,7 +214,7 @@ async def generate(ctx, secret, turn):
         assert isinstance(launch.host, host.Personal)
         servers = []
         trace = None
-        if not turn.private:
+        if not turn.private and not getattr(ticket, "side_chat", False):
             servers.append(
                 await stack.enter_async_context(
                     session_bridge(launch.host.platform, root, ticket)
@@ -229,18 +229,19 @@ async def generate(ctx, secret, turn):
                 cwd=directory["path"],
                 adapter=launch.trace_adapter,
             )
-            servers.append(
-                await stack.enter_async_context(
-                    bridge(
-                        ticket.jobs.development,
-                        trace,
-                        execution.id,
-                        directory,
-                        root,
-                        ctx.authorize,
+            if not getattr(ticket, "side_chat", False):
+                servers.append(
+                    await stack.enter_async_context(
+                        bridge(
+                            ticket.jobs.development,
+                            trace,
+                            execution.id,
+                            directory,
+                            root,
+                            ctx.authorize,
+                        )
                     )
                 )
-            )
         if turn.token:
             attachment = launch.host.platform.attachments(
                 turn.broker, turn.token, ctx.authorize

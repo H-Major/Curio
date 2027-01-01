@@ -606,3 +606,40 @@ async def test_codex_concurrent_subscriptions_and_quota(monkeypatch, tmp_path):
             headers=condition(right["revision"]),
         )
         assert [c["id"] for c in remaining["connections"]] == [left["id"]]
+
+
+async def test_side_chat_owner_admission_and_progress(monkeypatch, tmp_path):
+    from timeline import runtime
+
+    async with go_connection(monkeypatch, tmp_path) as scenario:
+        _, actor, _, gateway, driver, _, _, _, branch, model, _ = scenario
+        async def ready(ctx, secret):
+            ctx.authorize()
+
+        async def generate(ctx, secret, turn):
+            ctx.authorize()
+            execution = runtime.current.get()
+            await runtime.before_prompt()
+            if execution.ticket.side_chat:
+                assert turn.owner_native and turn.approval_mode == "auto"
+                assert "main answer" in turn.prompt
+                turn.delta("side answer")
+            else:
+                turn.delta("main answer")
+
+        monkeypatch.setattr(driver, "rotate", ready, raising=False)
+        monkeypatch.setattr(gateway.driver, "generate", generate)
+        await submit(actor, branch, model)
+        await actor.wait_jobs()
+        chat = await actor.request("POST", f"/branches/{branch}/side-chats", {}, status=201)
+        base = "/side-chats/" + chat["id"]
+        await actor.request("POST",base+"/turns", {
+            "operation":uid(),"revision":0,
+            "draft":{"model":model,"harness_id":"opencode","question":"side"}
+        },status=202)
+        for _ in range(80):
+            turn = (await actor.get(base))["turns"][0]
+            if turn["status"] != "running":
+                break
+            await asyncio.sleep(0.025)
+        assert turn["answer"]=="side answer" and turn["status"]=="completed",turn

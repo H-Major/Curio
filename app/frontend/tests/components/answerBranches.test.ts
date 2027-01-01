@@ -390,3 +390,49 @@ it('never treats an answer anchor as a text highlight, overlap badge or failed s
   expect(root.querySelector('mark')?.textContent).toBe('递归');
   expect(root.querySelector('.curio-anchor-badge')).toBeNull();
 });
+
+it('SC-02 quotes the displayed side chat and creates a new one after collapse', async () => {
+  const { wrapper, prose } = await mountAnswerWorkspace();
+  const branch = useBranchStore();
+  const question = wrapper.get<HTMLTextAreaElement>('textarea[aria-label="输入问题"]');
+  await question.setValue('主聊草稿');
+  const add = async (text:string,sideOnly=false) => {
+    window.getSelection()!.selectAllChildren(wrapper.get(prose).get('p').element);
+    branch.setActiveSelection({
+      branchId:'b-root', sideOnly,
+      anchor:{message_version_id:'v-root-a1',start_offset:0,end_offset:text.length,
+        exact_text:text,prefix:'',suffix:'',normalization_version:1},
+      rect:{top:100,left:0,width:60,height:16},
+    });
+    await flushPromises();
+    const panel=document.querySelector<HTMLElement>('[data-testid="selection-popover"]')!;
+    if(sideOnly) expect(panel.textContent).not.toContain('新建分支');
+    Array.from(panel.querySelectorAll('button')).find(b=>b.textContent?.includes('添加到侧聊'))!.click();
+    await vi.waitFor(()=>expect(wrapper.get('section[aria-label="侧边聊天"]').text()).toContain(text));
+  };
+  await add('第一次引用');
+  const input='textarea[aria-label="侧聊输入框"]';
+  await wrapper.get(input).setValue('别丢这段输入');
+  await add('来自生成中', true);
+  expect(wrapper.get<HTMLTextAreaElement>(input).element.value).toBe('别丢这段输入');
+  await wrapper.get('[aria-label="发送侧聊问题"]').trigger('click');
+  await vi.waitFor(()=>expect(wrapper.text()).toContain('这是一条独立的侧聊回答'));
+  await wrapper.get('header [aria-label="收起右侧栏"]').trigger('click');
+  await add('另一页');
+  expect(wrapper.findAll('[role="tab"]')).toHaveLength(2);
+  await wrapper.get('[aria-label="关闭并删除此侧聊"]').trigger('click');
+  await vi.waitFor(()=>expect(wrapper.text()).toContain('别丢这段输入'));
+  expect(question.element.value).toBe('主聊草稿');
+});
+
+it('SC-10 routes /btw only on submit and keeps the main chat available',async()=>{
+  const {wrapper}=await mountAnswerWorkspace();
+  const normal=vi.spyOn(mock.api,'submitQuestion');
+  const input=wrapper.get<HTMLTextAreaElement>('textarea[aria-label="输入问题"]');
+  await input.setValue('/btw 解释一下');
+  await input.trigger('keydown',{key:'Enter'});
+  await vi.waitFor(()=>expect(wrapper.get('section[aria-label="侧边聊天"]').text()).toContain('解释一下'));
+  expect(input.element.value).toBe('');
+  expect(normal).not.toHaveBeenCalled();
+  expect(useBranchStore().currentBranchId).toBe('b-root');
+});

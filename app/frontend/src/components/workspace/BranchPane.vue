@@ -33,6 +33,7 @@ const emit = defineEmits<{
     payload: {
       branchId: string;
       anchor: AnchorInput;
+      sideOnly?: boolean;
       rect: { top: number; left: number; width: number; height: number };
     },
   ];
@@ -110,11 +111,13 @@ async function handleRetryRun(runId: string) {
 
 function handleBranchSource(payload: {
   anchor: AnchorInput;
+  sideOnly?: boolean;
   rect: { top: number; left: number; width: number; height: number };
 }) {
   emit('branch-source', {
     branchId: props.branchId,
     anchor: payload.anchor,
+    sideOnly: payload.sideOnly,
     rect: payload.rect,
   });
 }

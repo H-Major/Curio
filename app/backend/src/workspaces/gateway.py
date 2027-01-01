@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from .registry import Registry, Workspace
 
 _QUERY = {
+    "/side-chats/{id}/turns/{turn}": {"after", "offset"},
     "/executions/{id}/timeline": {"epoch", "after", "before"},
     "/executions/{id}/items/{item}/detail": {"revision", "offset"},
     "/executions/{id}/media/{media_id}": {"variant"},
@@ -73,7 +74,7 @@ _QUERY = {
     "/trees/{id}/impact": {"action"},
     "/projects/{id}/impact": {"action"},
 }
-_UPLOAD = "/drafts/{draft_id}/uploads/{upload_id}/content"
+_UPLOAD = {"/drafts/{draft_id}/uploads/{upload_id}/content", "/side-chats/{id}/uploads/{file}/content"}
 _RESTORE = "/backups/{id}/restore"
 
 
@@ -201,7 +202,7 @@ class Transfer:
             if method != "GET":
                 await handle.db.read(lambda d: None)
             async with runtime.gateway.capacity.request(scope, handle):
-                if self.template == _UPLOAD:
+                if self.template in _UPLOAD:
                     require(
                         headers.get("content-type", "").lower()
                         == "application/octet-stream"

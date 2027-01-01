@@ -20,7 +20,7 @@ import { directoryKey } from '@/lib/development';
 
 const props = defineProps<{
   project: Project;
-  active: Exclude<RightTab, 'materials'>;
+  active: Exclude<RightTab, 'materials' | 'side'>;
   standalone?: boolean;
   scope: string;
   tabs: ReturnType<typeof useSidebarTabs>;
@@ -45,7 +45,7 @@ if (restoring.value) {
 }
 const view = computed(() => tools.viewing.value ?? props.project);
 const panelsInUse = computed(() =>
-  props.tabs.state.value.opened.filter((tab) => tab.kind !== 'materials'),
+  props.tabs.state.value.opened.filter((tab) => tab.kind !== 'materials' && tab.kind !== 'side'),
 );
 const dirty = computed(
   () => !!drafts && [...drafts.values()].some((draft) => draft.view === editorKey(view.value)),

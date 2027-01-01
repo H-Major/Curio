@@ -872,6 +872,7 @@ class Provider(AgentProvider):
                 and (not ticket.handle or not ticket.handle.cancelling())
                 and (
                     not ticket.run
+                    or ticket.side_active()
                     or row
                     and not row.get("cancelled_by_user")
                     and not row.get("output_exhausted")

@@ -269,7 +269,7 @@ def test_icon_colors_upgrade_once_and_survive_backup(tmp_path):
         )
 
 
-@pytest.mark.parametrize("source", ["0021", "0022"])
+@pytest.mark.parametrize("source", ["0021", "0022", "0023"])
 def test_timeline_and_mail_survive_staged_upgrade(tmp_path, source):
     from alembic import command
     from alembic.config import Config
@@ -284,7 +284,7 @@ def test_timeline_and_mail_survive_staged_upgrade(tmp_path, source):
     seed(path)
     workspace = uid()
     with connection(path, write=True) as d:
-        if source == "0022":
+        if source != "0021":
             d.insert(
                 "timeline_workspaces",
                 id=workspace,
@@ -312,7 +312,7 @@ def test_timeline_and_mail_survive_staged_upgrade(tmp_path, source):
         assert d.value("SELECT count(*) FROM timeline_executions") == 0
         assert d.value("SELECT count(*) FROM queue_items") == 0
         assert d.value("SELECT id FROM timeline_workspaces") == (
-            workspace if source == "0022" else None
+            workspace if source != "0021" else None
         )
         detail = TreeDetail.model_validate(records.tree(d, sample_id("tree")))
         assert all(not row.todo for row in detail.branches)

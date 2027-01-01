@@ -5,6 +5,10 @@ from __future__ import annotations
 import asyncio
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from development.sessions import Trace
 
 from db import uid
 
@@ -40,7 +44,7 @@ class Execution:
         self.questions = set()
         self.pending = set()
         self.changed = True
-        self.trace = None
+        self.trace: Trace | None = None
         self.work = None
         self.restore_work = False
         self.directory: dict | None = None

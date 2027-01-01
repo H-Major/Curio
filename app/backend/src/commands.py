@@ -44,6 +44,9 @@ MAX_NATIVE_IMAGE_TOTAL_BYTES = 12 * 1024 * 1024
 
 
 def recover(d):
+    if d.value("SELECT 1 FROM sqlite_schema WHERE name='side_chats'"):
+        d.execute("UPDATE side_turns SET status='interrupted' WHERE status='running'")
+        d.execute("DELETE FROM side_files WHERE attachment_id IS NULL")
     followups.recover(d)
     ts = now()
     d.execute(

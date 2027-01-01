@@ -4,7 +4,7 @@ import { Plus, X } from 'lucide-vue-next';
 
 const props = defineProps<{
   id: string;
-  items: { id: string; label: string; icon: Component; dirty: boolean }[];
+  items: { id: string; label: string; icon: Component; dirty: boolean; side?: boolean }[];
   selected: string;
   mobile?: boolean;
   saving: boolean;
@@ -128,8 +128,8 @@ defineExpose({ focusCurrent });
           type="button"
           class="mr-0.5 flex cursor-pointer items-center justify-center rounded-full hover:bg-[var(--bg-surface)] focus-visible:outline-current disabled:opacity-50"
           :class="mobile ? 'size-8' : 'size-6'"
-          :aria-label="'关闭标签页「' + item.label + '」'"
-          :title="saving ? '正在保存' : '关闭标签页'"
+          :aria-label="item.side ? '关闭并删除此侧聊' : '关闭标签页「' + item.label + '」'"
+          :title="item.side ? '关闭并删除此侧聊' : saving ? '正在保存' : '关闭标签页'"
           :disabled="saving"
           @click="
             emit('close');

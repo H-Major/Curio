@@ -561,6 +561,7 @@ class Ticket:
         # A one-shot configuration query has normal answer capabilities but
         # no conversation row, draft or output to persist on revocation.
         self.ephemeral = ephemeral
+        self.side_chat: str | None = None
         self.approval_mode: str | None = None
         self.authority = authority
         self.jobs = jobs
@@ -605,6 +606,10 @@ class Ticket:
             self.close()
             raise
         authority.active[id(self)] = self
+
+    def side_active(self):
+        run = self.jobs.side_runs.get(self.side_chat) if self.side_chat else None
+        return run is not None and run.ticket is self and not run.stopping
 
     def matches(self, event):
         return (
@@ -766,7 +771,7 @@ class Ticket:
                     _terminal(self.jobs.db, recover, None, execution.id),
                     self.scope,
                 )
-        if self.ephemeral or self.targets[0].purpose == "title":
+        if self.ephemeral or self.side_chat or self.targets[0].purpose == "title":
             return
         if self.title and not self.title.handle:
             self.title.revoke()

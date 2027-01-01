@@ -79,6 +79,7 @@ class Scheduler:
         self.title_tasks = {}
         self.workspace_lock = asyncio.Lock()
         self.auxiliaries = {}
+        self.side_runs = {}
         self.title_slots = {h: asyncio.Semaphore(1) for h in self.providers}
         self.preparing = {}
         self.pending = {}
@@ -473,6 +474,7 @@ class Scheduler:
     def busy(self, h):
         return (
             any(r["harness_id"] == h for r in self.runs.values())
+            or any(r.ticket.targets[0].harness_id == h for r in self.side_runs.values())
             or any(h in self.prepare_owners.get(i, ()) for i in self.preparing)
             or any(
                 self.title_configs.get(b, {}).get("harness_id", None) == h
@@ -483,6 +485,7 @@ class Scheduler:
     def using_model(self, matches):
         return (
             any(matches(r["model"]) for r in self.runs.values())
+            or any(matches(r.ticket.targets[0].model) for r in self.side_runs.values())
             or any(matches(m) for items in self.prepare_models.values() for m in items)
             or any(matches(c["model"]) for c in self.title_configs.values())
         )
@@ -1451,6 +1454,9 @@ class Scheduler:
     def isolate(self, branches, upload_ids, remove):
         """Detach old handles under db.lock. Never release a replacement session."""
         self.followups.detach(branches)
+        for side in list(self.side_runs.values()):
+            if side.branch in branches:
+                side.stop()
         if self.on_revoke:
             self.on_revoke(branches=branches)
         for ids in self.listeners.values():
@@ -1510,6 +1516,7 @@ class Scheduler:
             self.followups.close()
             tasks = [*self.jobs.values(), *(job for _, job in self.preparing.values())]
             tasks.extend(self.title_tasks.values())
+            tasks.extend(side.ticket.handle for side in self.side_runs.values())
             tasks.extend(self.followups.workers.values())
             tasks.extend(self.followups.deliveries.values())
             for task in tasks:

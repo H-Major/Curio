@@ -51,6 +51,7 @@ const emit = defineEmits<{
   'branch-source': [
     payload: {
       anchor: AnchorInput;
+      sideOnly?: boolean;
       rect: { top: number; left: number; width: number; height: number };
     },
   ];

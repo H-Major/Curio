@@ -165,7 +165,7 @@ it('MOB-06 only shows the mobile toggle in directory sessions and keeps the mate
   const reopened = body.get('[role="dialog"][aria-label="会话右侧栏"]');
   expect(reopened.get(selected).text()).toBe('新标签页');
   const choices = reopened.findAll('[aria-label="选择工具"] button');
-  expect(choices.map((item) => item.text())).toEqual(['文件系统', '终端', 'Git', '资料']);
+  expect(choices.map((item) => item.text())).toEqual(['文件系统', '终端', 'Git', '资料', '侧边聊天']);
   await choices[3].trigger('click');
   await reopened.get('[aria-label="新建标签页"]').trigger('click');
   await reopened.findAll('[aria-label="选择工具"] button')[3].trigger('click');
@@ -499,4 +499,23 @@ it('expands the desktop right sidebar across the middle pane without changing th
     .find((button) => button.text() === '开发工具')!
     .trigger('click');
   expect(body.get('[role="dialog"]').find(fullExpand).exists()).toBe(false);
+});
+
+it('SC-08 restores the side tab after leaving its conversation during creation',async()=>{
+  const key=ref('curio.sidebar.tabs.v1.first');
+  const tools=ref<RightTab[]>(['materials','side']);
+  const scope=effectScope();
+  const tabs=scope.run(()=>useSidebarTabs(key,tools))!;
+  tabs.open('side',true);
+  const tab=tabs.current.value;
+  tab.source='b-root';
+  const id=crypto.randomUUID();
+  key.value='curio.sidebar.tabs.v1.second';
+  tabs.bindSideId(tab,id);
+  expect(tabs.current.value.kind).toBe('new');
+  scope.stop();
+  key.value='curio.sidebar.tabs.v1.first';
+  const restored=effectScope();
+  expect(restored.run(()=>useSidebarTabs(key,tools))!.current.value.sideId).toBe(id);
+  restored.stop();
 });

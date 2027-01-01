@@ -1,20 +1,22 @@
 <script setup lang="ts">
 import { useLayer } from '@/remote/controller';
-const machineLayer=useLayer();
+const machineLayer = useLayer();
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { Check, GitBranchPlus, MessageSquarePlus, X } from 'lucide-vue-next';
+import { Check, GitBranchPlus, MessageSquarePlus, MessageSquareText, X } from 'lucide-vue-next';
 import { isPointInSelection } from '@/engine/selection';
 import type { SelectionDraft } from '@/stores/branch';
 
 const props = defineProps<{
   selection: SelectionDraft;
   allowQuote?: boolean;
+  allowSide?: boolean;
   locked?: boolean;
 }>();
 
 const emit = defineEmits<{
   'create-child': [];
   'start-quote': [];
+  'add-to-side': [];
   'add-to-chat': [note: string, focusComposer: boolean];
   dismiss: [];
 }>();
@@ -51,16 +53,22 @@ function onInputKey(event: KeyboardEvent) {
 
 let checkedRange: Range | undefined;
 
-watch(() => props.selection, () => {
-  const selection = window.getSelection();
-  checkedRange = selection?.rangeCount === 1 ? selection.getRangeAt(0).cloneRange() : undefined;
-}, { immediate: true });
+watch(
+  () => props.selection,
+  () => {
+    const selection = window.getSelection();
+    checkedRange = selection?.rangeCount === 1 ? selection.getRangeAt(0).cloneRange() : undefined;
+  },
+  { immediate: true },
+);
 
 // 选区正上方弹出；靠近视口顶部 (< 96px) 时自动翻转至下方
 const positionStyle = computed(() => {
   const { top, left, width, height } = props.selection.rect;
   const centerX = left + width / 2;
-  const inset = editing.value ? 156 : props.allowQuote ? 132 : 68;
+  const count =
+    Number(!props.selection.sideOnly) + Number(!!props.allowSide) + Number(!!props.allowQuote);
+  const inset = Math.min(window.innerWidth / 2, editing.value ? 156 : count * 66);
   const clampedX = Math.max(inset, Math.min(window.innerWidth - inset, centerX));
   const flipBelow = top < 96;
   return {
@@ -86,11 +94,13 @@ function onPointerDown(event: MouseEvent) {
 }
 
 function onSelectionChange() {
-  if (editing.value) return;
+  if (editing.value || props.selection.sideOnly) return;
   const selection = window.getSelection();
   const range = selection?.rangeCount === 1 ? selection.getRangeAt(0) : undefined;
   if (
-    !range || range.collapsed || !checkedRange ||
+    !range ||
+    range.collapsed ||
+    !checkedRange ||
     range.startContainer !== checkedRange.startContainer ||
     range.endContainer !== checkedRange.endContainer ||
     range.startOffset !== checkedRange.startOffset ||
@@ -142,12 +152,23 @@ onBeforeUnmount(() => {
           <button type="button" class="cancel" aria-label="取消" @click="emit('dismiss')">
             <X :size="16" :stroke-width="1.75" />
           </button>
-          <button type="button" class="confirm" aria-label="完成" :disabled="locked" @click="finishQuote()">
+          <button
+            type="button"
+            class="confirm"
+            aria-label="完成"
+            :disabled="locked"
+            @click="finishQuote()"
+          >
             <Check :size="15" />
           </button>
         </div>
         <div v-else class="selection-actions" @mousedown.prevent>
-          <button type="button" class="curio-selection-action" @click="emit('create-child')">
+          <button
+            v-if="!selection.sideOnly"
+            type="button"
+            class="curio-selection-action"
+            @click="emit('create-child')"
+          >
             <GitBranchPlus :size="15" :stroke-width="1.75" aria-hidden="true" />
             新建分支
           </button>
@@ -161,6 +182,15 @@ onBeforeUnmount(() => {
             <MessageSquarePlus :size="15" :stroke-width="1.75" aria-hidden="true" />
             添加到对话
           </button>
+          <button
+            v-if="allowSide"
+            type="button"
+            class="curio-selection-action"
+            @click="emit('add-to-side')"
+          >
+            <MessageSquareText :size="15" :stroke-width="1.75" aria-hidden="true" />
+            添加到侧聊
+          </button>
         </div>
       </div>
     </Transition>
@@ -168,7 +198,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.selection-actions, .quote-editor {
+.selection-actions,
+.quote-editor {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
@@ -176,10 +207,13 @@ onBeforeUnmount(() => {
   box-shadow: var(--shadow-popover);
 }
 .selection-actions {
+  max-width: 96vw;
+  overflow-x: auto;
   display: flex;
   align-items: center;
 }
 .selection-actions button {
+  flex-shrink: 0;
   border: 0;
   box-shadow: none;
 }

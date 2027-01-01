@@ -375,7 +375,11 @@ class Developer:
             require(
                 owner
                 and not owner.cancelling()
-                and ticket.jobs.live(ticket.run)
+                and (
+                    ticket.side_active() and ticket.valid()
+                    if ticket.side_chat
+                    else ticket.jobs.live(ticket.run)
+                )
                 and p.sessions.get(sid) is entry
                 and not trace.closed,
                 "INTERRUPTED",
@@ -433,21 +437,22 @@ class Developer:
                 if entry.token:
                     reader = host.backend().attachments(p.broker, entry.token, check)
                     mcp.append(await stack.enter_async_context(reader))
-                background = await stack.enter_async_context(
-                    bridge(
-                        hub, trace, ticket.run, directory, root, check, launch.delegated
+                if not getattr(ticket, "side_chat", False):
+                    background = await stack.enter_async_context(
+                        bridge(
+                            hub, trace, ticket.run, directory, root, check, launch.delegated
+                        )
                     )
-                )
-                mcp.append(background)
-                from session_messaging.bridge import bridge as session_bridge
+                    mcp.append(background)
+                    from session_messaging.bridge import bridge as session_bridge
 
-                folder = Path(root) / "sessions"
-                folder.mkdir(mode=0o700)
-                mcp.append(
-                    await stack.enter_async_context(
-                        session_bridge(host.backend(), folder, ticket, launch.delegated)
+                    folder = Path(root) / "sessions"
+                    folder.mkdir(mode=0o700)
+                    mcp.append(
+                        await stack.enter_async_context(
+                            session_bridge(host.backend(), folder, ticket, launch.delegated)
+                        )
                     )
-                )
                 workspace = answer_files.current.get()
                 if workspace and workspace.base:
                     if launch.delegated:

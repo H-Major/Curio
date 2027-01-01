@@ -21,12 +21,13 @@ from identity.storage import require_owned
 from private_files import is_link
 from project_export import connection
 
-VERSION = "0023"
-LEGACY = ("0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022")
+VERSION = "0024"
+LEGACY = ("0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023")
 PREVIOUS = "0013"
 # Approved schema projections, including every table, index and trigger.
 # Generate each from an empty DB upgraded to that exact Alembic revision.
 _SCHEMAS = {
+    "0024": "fddb30912bc5788413e9cdf7c5e557ed6cf8ef2b37a6b3c8aaea689611abaf59",
     "0023": "8b0dbcf8fe3f9aae9a9a704ff067721287b1ac5f879c546a29ba2c5f9ad26093",
     "0022": "6c7009714523f2e7d0a4c933dff67f31f247687c7a6d5c0735e370577c780c15",
     "0021": "482ce6ea2163b3e93f627a7cb9ab6f040b6356de2665f04a10228fe594235e11",
@@ -41,6 +42,7 @@ _SCHEMAS = {
 }
 
 _INVALID = ("INVALID_BACKUP", 422)
+_SIDE = {"side_chats", "side_turns", "side_files"}
 _TIMELINE = {
     "timeline_interactions",
     "timeline_batches",
@@ -287,7 +289,7 @@ def _digest(
         )
     }
     version = d.value("SELECT version_num FROM alembic_version")
-    has_timeline = version in ("0022", VERSION)
+    has_timeline = version in ("0022", "0023", VERSION)
     has_mail = has_timeline or version == "0021"
     has_queue = has_mail or version in ("0017", "0018", "0019", "0020")
     require(
@@ -296,20 +298,22 @@ def _digest(
         | {"alembic_version"}
         | (_QUEUE_TABLES if has_queue else set())
         | (_MAIL_TABLES if has_mail else set())
-        | (_TIMELINE if has_timeline else set()),
+        | (_TIMELINE if has_timeline else set())
+        | (_SIDE if version == VERSION else set()),
         *_INVALID,
     )
     colors = None
-    if version in LEGACY and version not in ("0020", "0021", "0022"):
+    if version in LEGACY and version not in ("0020", "0021", "0022", "0023"):
         colors = project_colors.colors_0020(
             pid for (pid,) in d.execute("SELECT id FROM projects ORDER BY position")
         )
     summary = {}
-    for table in sorted(_TABLES | _QUEUE_TABLES | _MAIL_TABLES | _TIMELINE):
+    for table in sorted(_TABLES | _QUEUE_TABLES | _MAIL_TABLES | _TIMELINE | _SIDE):
         digest = sha256()
         count = 0
         if (
-            table in _TIMELINE
+            table in _SIDE and version != VERSION
+            or table in _TIMELINE
             and not has_timeline
             or table in _MAIL_TABLES
             and not has_mail
@@ -380,11 +384,11 @@ def _validate(d: Query):
     )
     lifecycle.validate(d)
     version = d.value("SELECT version_num FROM alembic_version")
-    if version in ("0022", VERSION):
+    if version in ("0022", "0023", VERSION):
         from timeline import store
 
         store.validate(d)
-    if version in ("0020", "0021", "0022", VERSION):
+    if version in ("0020", "0021", "0022", "0023", VERSION):
         from chat_groups import GROUPS
 
         require(
@@ -394,11 +398,11 @@ def _validate(d: Query):
             ),
             *_INVALID,
         )
-    if version in ("0017", "0018", "0019", "0020", "0021", "0022", VERSION):
+    if version in ("0017", "0018", "0019", "0020", "0021", "0022", "0023", VERSION):
         from question_queue.storage import validate
 
         validate(d)
-    if version in ("0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", VERSION):
+    if version in ("0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", VERSION):
         require(
             not d.value("""SELECT 1 FROM anchors a
             JOIN branches c ON a.child_branch_id=c.id
@@ -491,7 +495,7 @@ def _prepare(
     snapshot = restore or backup
     live = source in LEGACY and not snapshot
     canonical = conversion = None
-    if source in ("0022", VERSION) and snapshot:
+    if source in ("0022", "0023", VERSION) and snapshot:
         # Settle live-only resources on the private copy before comparing the
         # two durable projections. No runtime, credentials or programs exist here.
         from commands import recover
@@ -499,6 +503,18 @@ def _prepare(
         with connection(path, write=True) as copy:
             copy.execute("PRAGMA trusted_schema=OFF")
             _validate(copy)
+            if source == VERSION:
+                # Only the unpublished backup/restore copy. Shared blobs stay live.
+                copy.execute("PRAGMA secure_delete=ON")
+                copy.execute("""CREATE TEMP TABLE side_copies AS
+                    SELECT a.id, a.blob_id FROM attachments a
+                    JOIN side_files f ON f.attachment_id=a.id""")
+                copy.execute("DELETE FROM side_chats")
+                copy.execute("DELETE FROM attachments WHERE id IN (SELECT id FROM side_copies)")
+                copy.execute("""DELETE FROM attachment_blobs
+                    WHERE id IN (SELECT blob_id FROM side_copies)
+                    AND NOT EXISTS (SELECT 1 FROM attachments WHERE blob_id=attachment_blobs.id)""")
+                copy.execute("DROP TABLE side_copies")
             recover(copy)
     with connection(path) as d:
         d.execute("PRAGMA trusted_schema=OFF")

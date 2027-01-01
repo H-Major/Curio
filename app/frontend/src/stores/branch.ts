@@ -72,6 +72,7 @@ export interface SelectionDraft {
   branchId: string;
   anchor: SelectionAnchor;
   editingQuote?: boolean;
+  sideOnly?: boolean;
   rect: { top: number; left: number; width: number; height: number };
 }
 

@@ -1,9 +1,12 @@
 import { computed, inject, provide, ref, watch, type InjectionKey, type Ref } from 'vue';
+import { useRouter } from 'vue-router';
+import { turnCount } from '@/engine/branchSync';
 import { useBranchStore, useProjectStore, useSettingsStore } from '@/stores';
 import { useTimelineStore } from '@/stores/timeline';
 import { useAuthStore } from '@/stores/auth';
 import { useWorktreeViews } from './useWorktreeViews';
 import { useSidebarSwipe } from '@/composables/useSidebarSwipe';
+import { useSideChats } from './useSideChats';
 import { useSidebarTabs, type RightTab } from './useSidebarTabs';
 
 const key: InjectionKey<ReturnType<typeof createSidebar>> = Symbol('rightSidebar');
@@ -18,6 +21,8 @@ function createSidebar(
   closeLeft?: () => void,
   gesture?: OpeningGesture,
 ) {
+  const router = useRouter();
+  const onBranch = computed(() => router.currentRoute.value.name === 'branch');
   const settings = useSettingsStore();
   const projects = useProjectStore();
   const branches = useBranchStore();
@@ -52,14 +57,31 @@ function createSidebar(
     const key = [
       projects.libraryId,
       session?.project ?? projects.currentId,
-      session ? null : branches.currentBranchId,
+      session || !onBranch.value ? null : branches.currentBranchId,
       project.value?.development?.id,
     ];
     return 'curio.sidebar.tabs.v1.' + JSON.stringify(key);
   });
-  const choices = computed<RightTab[]>(() =>
-    project.value ? ['files', 'terminal', 'git', 'materials'] : ['materials'],
+  const sideScope = computed(
+    () =>
+      onBranch.value &&
+      auth.view?.state === 'authenticated' &&
+      auth.view.user.role === 'admin' &&
+      !!branches.currentBranchId &&
+      !branches.activeSession,
   );
+  const sideAllowed = computed(
+    () =>
+      sideScope.value &&
+      (!!branches.currentBranch?.active_run || turnCount(branches.currentBranch ?? undefined) > 0),
+  );
+  const choices = computed<RightTab[]>(() => {
+    const tools: RightTab[] = project.value
+      ? ['files', 'terminal', 'git', 'materials']
+      : ['materials'];
+    if (sideScope.value) tools.push('side');
+    return tools;
+  });
   const tabs = useSidebarTabs(scope, choices, settings.localPrefs.materialsDrawerOpen);
   const active = computed(() => tabs.current.value.kind);
   const worktrees = useWorktreeViews(project, tabs.worktree);
@@ -79,6 +101,7 @@ function createSidebar(
       tabs.state.value.desktop = visible;
     }
   }
+  const side = useSideChats(tabs, open, change);
   const swipe = gesture
     ? useSidebarSwipe(
         () => mobile.value && !open.value && gesture.enabled(),
@@ -134,6 +157,8 @@ function createSidebar(
   );
   return {
     active,
+    side,
+    sideAllowed,
     scope,
     tabs,
     open,
