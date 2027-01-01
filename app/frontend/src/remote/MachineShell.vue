@@ -308,10 +308,13 @@ function light(tab: Tab): ConnectionLight {
   if (phase === 'ready' && !tab.endpoint?.available.value) return '连接中';
   return labels[phase];
 }
-function status(link?: Link) {
+function status(link?: Link, { hideRelayMode = false } = {}) {
   if (!link) return '连接中';
-  if (link.state === 'ready' && link.mode)
-    return modes[link.mode] + (link.rtt_ms == null ? '' : ' · ' + Math.round(link.rtt_ms) + ' ms');
+  if (link.state === 'ready' && link.mode) {
+    const latency = link.rtt_ms == null ? '' : Math.round(link.rtt_ms) + ' ms';
+    if (hideRelayMode && link.mode === 'relay') return latency;
+    return modes[link.mode] + (latency ? ' · ' + latency : '');
+  }
   return (labels[link.state] ?? '连接中') + (link.position ? ' · 第 ' + link.position + ' 位' : '');
 }
 function drop(at: number) {
@@ -714,7 +717,7 @@ onBeforeUnmount(end);
                       (t.recovering && t.link?.state === 'offline' && labels.reconnecting) ||
                       (t === pending && t.link?.state === 'ready'
                         ? '正在打开工作区'
-                        : status(t.link))
+                        : status(t.link, { hideRelayMode: true }))
                     }}
                     {{ t === active ? '' : taskSignal(t.activity.value)?.label }}
                   </small>

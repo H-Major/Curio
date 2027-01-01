@@ -667,7 +667,14 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
       const id = (body as { machine_id: string }).machine_id;
       view = this.view;
       opened.push(id);
-      return { machine_id: id, link_id: id, view_id: this.view, state: linkState };
+      return {
+        machine_id: id,
+        link_id: id,
+        view_id: this.view,
+        state: linkState,
+        mode: 'relay',
+        rtt_ms: 42,
+      };
     }
     if (path.endsWith('/workspace')) {
       if (path.includes('/B/')) await wait;
@@ -726,6 +733,14 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
     await drawer('A');
     expect(picker('A').text()).toBe('Host A');
     expect(picker('A').attributes('aria-label')).toContain('已连接');
+    await picker('A').trigger('click');
+    const menu = shell.get('[aria-label="切换电脑"]');
+    expect(menu.text()).toContain('42 ms');
+    expect(menu.text()).not.toContain('加密中转');
+    await menu.get('[aria-label="连接详情 Host A"]').trigger('click');
+    const connectionDetails = shell.get('[role="dialog"][aria-label="连接详情"]');
+    expect(connectionDetails.text()).toContain('加密中转 · 42 ms');
+    await connectionDetails.get('[aria-label="关闭"]').trigger('click');
     await picker('A').trigger('click');
     await shell.get('[aria-expanded="false"].pick').trigger('click');
     expect(shell.find('.machine-menu [aria-label="未连接"]').exists()).toBe(true);
