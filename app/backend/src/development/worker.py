@@ -562,7 +562,7 @@ def candidates(paths, resolve):
         try:
             info = resolve(path)
             info["path"].encode()
-            result[path] = (info["path"], info["identity"])
+            result[path] = info
         except (OSError, ValueError, Problem):
             continue
     return result

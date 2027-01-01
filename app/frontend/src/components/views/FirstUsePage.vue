@@ -2,6 +2,9 @@
 import { computed, ref, watch } from 'vue';
 import { ArrowRight, Check, KeyRound } from 'lucide-vue-next';
 import FirstUseKey from './FirstUseKey.vue';
+import ProjectImportPanel from '@/components/settings/ProjectImportPanel.vue';
+import { useProjectStore } from '@/stores/project';
+import { useDevelopment, type ImportCandidate } from '@/lib/development';
 import FirstUseRecommendation from './FirstUseRecommendation.vue';
 import FirstUseInstall from './FirstUseInstall.vue';
 import { supported } from '@/composables/usePrograms';
@@ -52,6 +55,40 @@ const report = ref(new Map<string, AccountHarnessV2>());
 const hasDetectedHarness = computed(() =>
   resultRows.value.some(({ h }) => h.available || (admin.value && programDetected(h))),
 );
+const projects = useProjectStore();
+const { importCandidates } = useDevelopment();
+const detected = ref<ImportCandidate[]>([]);
+const importing = ref(false);
+const batch = ref<ImportCandidate[]>([]);
+const sources = ref<string[]>([]);
+
+// The workspace directory and first-use discovery start concurrently.
+watch(
+  () => admin.value && !auth.masked && projects.libraryId,
+  (library, _, cleanup) => {
+    if (!library || importing.value) return;
+    const controller = new AbortController();
+    cleanup(() => controller.abort());
+    void importCandidates(controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted && !importing.value) detected.value = items;
+      })
+      .catch(() => {
+        // Optional discovery must not block model selection on a slow or older host.
+      });
+  },
+  { immediate: true },
+);
+
+const installed = computed(() =>
+  ordered.value
+    .filter((h) => report.value.get(h.harness_id)?.program_detected)
+    .map((h) => h.harness_id),
+);
+const eligible = computed(() =>
+  detected.value.filter((item) => installed.value.some((id) => item.names[id])),
+);
+
 const loading = ref(true);
 const recommendOpenCode = computed(
   () =>
@@ -222,7 +259,7 @@ watch(
           });
         }
         const first = choices.value[0]?.harness_id;
-        if (first && !available.value.has(harnessId.value)) {
+        if (!importing.value && first && !available.value.has(harnessId.value)) {
           await settings.resolveModels(first, settings.newSessionCombo(first, CHATS).model);
           if (!live) return;
           chooseHarness(first);
@@ -245,11 +282,29 @@ watch(
 );
 
 watch(choices, (entries) => {
-  if (loading.value || saving.value || available.value.has(harnessId.value)) return;
+  if (loading.value || saving.value || importing.value || available.value.has(harnessId.value))
+    return;
   harnessId.value = '';
   model.value = effort.value = null;
   if (entries.length) chooseHarness(entries[0].harness_id);
 });
+
+function advance() {
+  if (disabled.value || !valid.value) return;
+  if (!eligible.value.length) return void confirm();
+  // Freeze the list so later discovery cannot silently add a checked project.
+  sources.value = installed.value.filter((id) => eligible.value.some((item) => item.names[id]));
+  sources.value.sort((a, b) => Number(b === harnessId.value) - Number(a === harnessId.value));
+  batch.value = eligible.value;
+  importing.value = true;
+}
+
+async function finish() {
+  detected.value = batch.value;
+  if (valid.value && !auth.masked) await confirm();
+  else error.value = '请重新确认模型和思考强度。';
+  if (settings.needsFirstUseConfirmation) importing.value = false;
+}
 
 async function confirm() {
   if (disabled.value || !valid.value || !model.value) return;
@@ -271,9 +326,18 @@ async function confirm() {
 
 <template>
   <main
-    class="welcome flex h-dvh overflow-y-auto bg-[var(--bg-canvas)] px-4 py-8 text-[var(--text-primary)]"
+    class="welcome flex h-dvh bg-[var(--bg-canvas)] px-4 text-[var(--text-primary)]"
+    :class="importing ? 'overflow-hidden' : 'overflow-y-auto py-8'"
   >
-    <div class="m-auto w-full max-w-[40rem]">
+    <ProjectImportPanel
+      first-use
+      v-if="importing && admin"
+      v-model="batch"
+      :sources="sources"
+      :disabled="disabled"
+      @finish="finish"
+    />
+    <div v-else class="m-auto w-full max-w-[40rem]">
       <header class="mb-6 text-center">
         <img src="/favicon.svg" alt="" class="mx-auto mb-4 size-11" />
         <h1 class="text-2xl font-medium tracking-tight">欢迎使用 Curio</h1>
@@ -393,9 +457,10 @@ async function confirm() {
             <Button
               class="mt-6 h-11 w-full rounded-xl"
               :disabled="disabled || !valid"
-              @click="confirm"
+              @click="advance"
             >
-              {{ saving ? '正在保存…' : '开始聊天' }} <ArrowRight :size="16" />
+              {{ saving ? '正在保存…' : eligible.length ? '导入项目' : '开始聊天' }}
+              <ArrowRight :size="16" />
             </Button>
           </template>
           <div

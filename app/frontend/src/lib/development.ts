@@ -26,6 +26,7 @@ export interface ImportCandidate {
   import_id: string;
   path: string;
   names: Record<string, string>;
+  named_by?: string[];
 }
 export interface DirectoryPage extends Listing {
   drives?: string[];
@@ -201,6 +202,9 @@ export function useDevelopment(pinia = getActivePinia()) {
   function request<T>(operation: string, body: object, signal?: AbortSignal) {
     return getApiClient(pinia).development<T>('/development/' + operation, body, signal);
   }
+  function importCandidates(signal: AbortSignal) {
+    return request<ImportCandidate[]>('directories/imports', {}, signal);
+  }
   function browse(path: string, offset: number, signal: AbortSignal) {
     return request<DirectoryPage>('directories/list', { path, offset }, signal);
   }
@@ -272,7 +276,7 @@ export function useDevelopment(pinia = getActivePinia()) {
     );
   }
 
-  return { request, browse, createFolder, bindDirectory, files, start, io };
+  return { request, importCandidates, browse, createFolder, bindDirectory, files, start, io };
 }
 export function bindDirectory(project: Project, path: string | null, pinia = getActivePinia()) {
   return useDevelopment(pinia).bindDirectory(project, path);

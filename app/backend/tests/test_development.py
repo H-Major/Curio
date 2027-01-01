@@ -1080,6 +1080,7 @@ async def test_import_harness_projects(tmp_path, monkeypatch):
             "antigravity": shared.name,
             "dsh": "Beta",
         }
+        assert set(by_path[str(shared)]["named_by"]) == {"codex", "opencode", "dsh"}
         assert by_path[str(single)]["names"] == {"codex": single.name}
 
         async def add(path, title, status=201):
@@ -1100,6 +1101,23 @@ async def test_import_harness_projects(tmp_path, monkeypatch):
                 },
             )
 
+        batch = {
+            "imports": [
+                {
+                    "title": "Batch",
+                    "working_directory": item["path"],
+                    "import_id": item["import_id"],
+                }
+                for item in (by_path[str(single)], by_path[str(shared)])
+            ]
+        }
+        await guest.request(
+            "POST",
+            "/projects",
+            batch,
+            headers={"idempotency-key": uid(), "x-catalog-revision": "1"},
+            status=403,
+        )
         await add(shared, "Custom")
         assert await admin.request("POST", url) == [by_path[str(single)]]
         assert (await add(shared, "Again", 409))["code"] == "CATALOG_CONFLICT"
@@ -1107,9 +1125,44 @@ async def test_import_harness_projects(tmp_path, monkeypatch):
         single.mkdir()
         assert (await add(single, "Other", 409))["code"] == "DIRECTORY_CHANGED"
         by_path[str(single)] = (await admin.request("POST", url))[0]
-        await add(single, "Other")
-        assert [p["title"] for p in (await admin.get("/projects"))["projects"]][:2] == [
-            "Other",
+        headers = {
+            "idempotency-key": uid(),
+            "x-catalog-revision": str(
+                (await admin.get("/projects"))["catalog_revision"]
+            ),
+        }
+        batch["imports"][0]["import_id"] = by_path[str(single)]["import_id"]
+        conflict = await admin.request(
+            "POST", "/projects", batch, headers=headers, status=409
+        )
+        assert conflict["code"] == "CATALOG_CONFLICT"
+        assert await admin.request("POST", url) == [by_path[str(single)]]
+        extra = tmp_path / "extra"
+        extra.mkdir()
+        (codex / "config.toml").write_text(
+            f'[projects."{extra}"]\ntrust_level="trusted"'
+        )
+        item = (await admin.request("POST", url))[0]
+        batch["imports"][1].update(
+            working_directory=str(extra), import_id=item["import_id"]
+        )
+        collision = await admin.request(
+            "POST", "/projects", batch, headers=headers, status=409
+        )
+        assert collision["code"] == "PROJECT_TITLE_TAKEN"
+        batch["imports"][1]["title"] = "Extra"
+        receipt = await admin.request(
+            "POST", "/projects", batch, headers=headers, status=201
+        )
+        assert receipt["catalog_revision"] == int(headers["x-catalog-revision"]) + 1
+        assert [p["title"] for p in (await admin.get("/projects"))["projects"]][:3] == [
+            "Extra",
+            "Batch",
             "Custom",
         ]
+        extra.rmdir()
+        replay = await admin.request(
+            "POST", "/projects", batch, headers=headers, status=201
+        )
+        assert replay["replayed"] and replay["target_id"] == receipt["target_id"]
         assert await admin.request("POST", url) == []

@@ -213,7 +213,12 @@ def move(d, jobs, tid, body, revision):
     return isolation
 
 
-def project_title(d, pid, title):
+def make_room(d, count):
+    d.execute("update projects set position=-position-?", count)
+    d.execute("update projects set position=-position")
+
+
+def project_title(d, pid, title, *, import_position=None):
     title = title.strip()
     require(title, "VALIDATION_ERROR", 422)
     key = unicodedata.normalize("NFC", unicodedata.normalize("NFC", title).casefold())
@@ -226,15 +231,15 @@ def project_title(d, pid, title):
     ts = now()
     if pid is None:
         pid = uid()
-        d.execute("update projects set position=-position-1")
-        d.execute("update projects set position=-position")
+        if import_position is None:
+            make_room(d, 1)
         d.insert(
             "projects",
             id=pid,
             title=title,
             title_key=key,
             icon_color=project_colors.random_color(d),
-            position=0,
+            position=import_position or 0,
             created_at=ts,
             updated_at=ts,
         )
@@ -321,7 +326,7 @@ def create_tree(d, jobs, body):
 
 def response(d, jobs, kind, target, oid, replayed):
     p = t = None
-    if kind in ("create_project", "rename_project", "color_project", "restore_project"):
+    if kind in ("create_project", "import_projects", "rename_project", "color_project", "restore_project"):
         p = next(iter(projects(d, "active", target)), None)
     if kind in ("create_tree", "rename_tree", "move_tree"):
         pid = d.value("select project_id from trees where id=?", target)
@@ -391,9 +396,21 @@ def execute(
         require(snap["catalog_revision"] == revision, "CATALOG_CONFLICT")
     oid = isolation = None
     match kind:
+        case "import_projects":
+            if not isinstance(resolved, list):
+                raise Fault("DIRECTORY_CHANGED")
+            items = payload["imports"]
+            pairs = list(zip(items, resolved, strict=True))
+            imports.check(d, [(item["import_id"], folder) for item, folder in pairs])
+            make_room(d, len(items))
+            for index, (item, folder) in enumerate(pairs):
+                target = project_title(
+                    d, None, item["title"], import_position=len(items) - index - 1
+                )
+                bindings.save(d, target, folder)
         case "create_project" | "rename_project":
             if payload.get("import_id"):
-                imports.check(d, payload["import_id"], resolved)
+                imports.check(d, [(payload["import_id"], resolved)])
             target = project_title(d, target, payload["title"])
             if kind == "create_project" and payload.get("working_directory"):
                 require(resolved, "DIRECTORY_CHANGED")
@@ -655,18 +672,20 @@ def register(router, jobs, wake, *, branch_sync=True, speech_status=None):
         )
 
     @router.post("/projects", status_code=201, response_model=c.CatalogResult)
-    async def add_project(body: c.NewProject, key: Key, revision: Revision):
+    async def add_project(body: c.NewProject | c.ImportProjects, key: Key, revision: Revision):
         directory = None
-        if body.working_directory or body.import_id:
+        batch = isinstance(body, c.ImportProjects)
+        if batch or body.working_directory or body.import_id:
             bindings.admin()
-            require(body.working_directory, "INVALID_PATH", 422)
             if not await db.read(
                 lambda d: d.value("select 1 from catalog_commands where key=?", key)
             ):
-                directory = await bindings.resolve(body.working_directory)
-        return await write(
-            key, "create_project", None, body, revision, None, None, directory
-        )
+                if batch:
+                    directory = await imports.resolve_batch(body.imports)
+                else:
+                    directory = await bindings.resolve(body.working_directory)
+        kind = "import_projects" if batch else "create_project"
+        return await write(key, kind, None, body, revision, None, None, directory)
 
     @router.put("/projects/order", response_model=c.CatalogResult)
     async def project_order(body: c.ProjectOrder, key: Key, revision: Revision):

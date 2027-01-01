@@ -701,7 +701,7 @@ it.each([false, true])('切换电脑的添加连接打开本机远程连接设�
   expect(router.currentRoute.value.fullPath).toBe(path);
 });
 
-it('导入项目按来源筛选，同目录跨标签选名、改名和去重，同名直接导入', async () => {
+it('设置中按目录合并项目，跨筛选保留手选名称并批量导入', async () => {
   useSettingsStore().accountCapabilities = {
     harnesses: ['codex', 'opencode', 'antigravity', 'dsh'].map(mockHarness),
   };
@@ -709,35 +709,40 @@ it('导入项目按来源筛选，同目录跨标签选名、改名和去重，�
   await store.refresh();
   mount(SettingsModal, { props: { open: true }, global: { plugins: [getActivePinia()!] } });
   await button('导入项目').trigger('click');
-  const panel = () => body().get(page + ' [role="tabpanel"]');
+  const panel = () => body().get(page + ' section[aria-label="导入项目"]');
   const rows = () => panel().findAll('article');
-  await vi.waitFor(() => expect(rows()).toHaveLength(4));
-  expect(panel().findAll('.harness-icon')).toHaveLength(4);
-  const tab = (name: string) => body().findAll(page + ' [role="tab"]').find((b) => b.text() === name)!;
-  await tab('OpenCode').trigger('click');
+  await vi.waitFor(() => expect(rows()).toHaveLength(2));
+  const origins = () => rows()[1].findAll('[aria-label$="的 Harness"] button');
+  const names = () => rows()[1].findAll('[aria-label$="的项目名"] button');
+  expect(names()).toHaveLength(1);
+  await origins()[0].trigger('click');
+  expect(names()).toHaveLength(1);
+  await origins()[1].trigger('click');
+  expect(names()).toHaveLength(0);
+  expect(button('导入（1）').exists()).toBe(true);
+  await button('全选').trigger('click');
+  expect(origins().every((item) => item.attributes('aria-pressed') === 'true')).toBe(true);
+  expect(panel().text()).not.toContain('不导入');
+  const source = (name: string) => panel().get('button[aria-label^="' + name + '，命名优先级"]');
+  await source('OpenCode').trigger('click');
   expect(rows()).toHaveLength(1);
-  expect(panel().text()).toContain('/workspace/site');
-  await button('导入').trigger('click');
-  expect(panel().findAll('form button').map((b) => b.text())).toEqual(['site', '官网', '']);
-  const first = store.projects[0].title;
-  await panel().get('input').setValue(first);
-  await panel().get('form').trigger('submit');
-  await flushPromises();
-  expect(panel().find('[role="alert"]').exists()).toBe(true);
-  expect(panel().get('input').element.value).toBe(first);
-  await panel().get('input').setValue('新网站');
-  await panel().get('form').trigger('submit');
-  await flushPromises();
-  expect(rows()).toHaveLength(0);
-  await tab('全部 Harness').trigger('click');
-  expect(rows()).toHaveLength(2);
-  await button('导入').trigger('click');
+  expect(button('官网').attributes('aria-pressed')).toBe('true');
+  await button('site').trigger('click');
+  const codex = rows()[0].get('button[aria-label="Codex"]');
+  await codex.trigger('click');
+  expect(button('官网').attributes('aria-pressed')).toBe('true');
+  await codex.trigger('click');
+  await source('OpenCode').trigger('keydown', { altKey: true, key: 'ArrowLeft' });
+  await button('全部').trigger('click');
+  expect(button('site').attributes('aria-pressed')).toBe('true');
+  expect(panel().find('form').exists()).toBe(false);
+  await button('导入（2）').trigger('click');
   await flushPromises();
   expect(rows()).toHaveLength(0);
   await store.refresh();
   expect(store.projects.slice(0, 2).map((p) => [p.title, p.development?.path])).toEqual([
     ['api', '/workspace/api'],
-    ['新网站', '/workspace/site'],
+    ['site', '/workspace/site'],
   ]);
   clearToasts();
 });

@@ -4,7 +4,7 @@ import hashlib
 from pathlib import Path
 
 from contracts import Contract
-from db import require
+from db import require, uid
 
 from . import bindings, host
 
@@ -13,17 +13,23 @@ class Candidate(Contract):
     import_id: str
     path: str
     names: dict[str, str]
+    named_by: list[str]
 
 
 def identifier(identity):
     return hashlib.sha256(f"import:{identity}".encode()).hexdigest()
 
 
-def available(d, candidates):
+def bound(d):
     paths, ids = set(), set()
     for _, binding in bindings.entries(d):
         paths.add(Path(binding.path))
         ids.add(identifier(binding.identity))
+    return paths, ids
+
+
+def available(d, candidates):
+    paths, ids = bound(d)
     return [
         item
         for item in candidates
@@ -31,18 +37,24 @@ def available(d, candidates):
     ]
 
 
-def check(d, import_id, resolved):
-    require(
-        resolved and identifier(resolved.identity) == import_id, "DIRECTORY_CHANGED"
-    )
-    require(
-        all(
-            item.identity != resolved.identity
-            and Path(item.path) != Path(resolved.path)
-            for _, item in bindings.entries(d)
-        ),
-        "CATALOG_CONFLICT",
-    )
+def check(d, items):
+    paths, ids = bound(d)
+    for import_id, resolved in items:
+        require(
+            resolved and identifier(resolved.identity) == import_id, "DIRECTORY_CHANGED"
+        )
+        path = Path(resolved.path)
+        require(path not in paths and import_id not in ids, "CATALOG_CONFLICT")
+        paths.add(path)
+        ids.add(import_id)
+
+
+async def resolve_batch(items):
+    paths = [item.working_directory for item in items]
+    require(all(Path(path).is_absolute() for path in paths), "INVALID_PATH", 422)
+    info = await host.call("candidates", paths=paths)
+    require(all(path in info for path in paths), "DIRECTORY_CHANGED")
+    return [bindings.Binding(id=uid(), **info[path]) for path in paths]
 
 
 async def discover(runtime):
@@ -59,7 +71,7 @@ async def discover(runtime):
         for raw, name in source.items():
             if raw not in info:
                 continue
-            path, identity = info[raw]
+            path, identity = info[raw]["path"], info[raw]["identity"]
             if (
                 Path(path).is_relative_to(instance)
                 or not Path(path).name
@@ -69,8 +81,10 @@ async def discover(runtime):
             item = candidates.get(identity)
             if not item:
                 item = candidates[identity] = Candidate(
-                    import_id=identifier(identity), path=path, names={}
+                    import_id=identifier(identity), path=path, names={}, named_by=[]
                 )
+            if name and harness not in item.named_by:
+                item.named_by.append(harness)
             if harness not in item.names or name:
                 item.names[harness] = name or Path(raw).name
     return await runtime.handle.db.read(available, list(candidates.values()))

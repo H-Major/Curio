@@ -1860,8 +1860,8 @@ export class MockCurioServer {
         if (path === '/development/directories/imports') {
           const used = new Set(this.sweepCatalog().projects.map((p) => p.development?.path));
           return [
-            { import_id: '1'.repeat(64), path: '/workspace/site', names: { codex: 'site', opencode: '官网' } },
-            { import_id: '2'.repeat(64), path: '/workspace/api', names: { codex: 'api', dsh: 'api' } },
+            { import_id: '1'.repeat(64), path: '/workspace/site', named_by: ['opencode'], names: { codex: 'site', opencode: '官网' } },
+            { import_id: '2'.repeat(64), path: '/workspace/api', named_by: [], names: { codex: 'api', dsh: 'api' } },
           ].filter((item) => !used.has(item.path)) as T;
         }
         if (path.startsWith('/development/directories'))
@@ -1958,6 +1958,7 @@ export class MockCurioServer {
           cond.revision !== c.revision
         )
           failure('CATALOG_CONFLICT');
+        const imported: string[] = [];
         let reused = false;
         let unchangedColor = false;
         let t: TreeSummary | null = null,
@@ -1977,6 +1978,27 @@ export class MockCurioServer {
               p.icon_color = color;
               p.updated_at = now;
             } else unchangedColor = true;
+            break;
+          }
+          case 'import_projects': {
+            const paths = new Set(c.projects.map((item) => item.development?.path));
+            const titles = new Set(c.projects.map((item) => item.title.normalize().toLowerCase()));
+            for (const item of action.imports) {
+              if (paths.has(item.working_directory)) failure('CATALOG_CONFLICT');
+              paths.add(item.working_directory);
+              const key = item.title.trim().normalize().toLowerCase();
+              if (!key) failure('VALIDATION_ERROR');
+              if (titles.has(key)) failure('PROJECT_TITLE_TAKEN');
+              titles.add(key);
+            }
+            for (const item of action.imports) {
+              const title = item.title.trim();
+              p = project(title, generateUuid(), c.projects);
+              p.development = { id: generateUuid(), path: item.working_directory, environment: 'Mock' };
+              c.projects.unshift(p);
+              c.order[p.id] = [];
+              imported.push(p.id);
+            }
             break;
           }
           case 'create_project':
@@ -2120,7 +2142,7 @@ export class MockCurioServer {
             type: 'catalog.changed',
             library_id: c.library,
             catalog_revision: c.revision,
-            project_ids: action.kind === 'move_tree' ? [action.from, action.to]
+            project_ids: imported.length ? imported : action.kind === 'move_tree' ? [action.from, action.to]
               : [t?.project_id ?? p?.id ?? op!.project_id],
             tree_ids: t ? [t.id] : op?.kind === 'delete_tree' ? [op.target_id] : [],
           });

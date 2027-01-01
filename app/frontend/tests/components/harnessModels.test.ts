@@ -3,9 +3,12 @@ import type { KeyPage } from '@/types/apiKeys';
 import { ApiError } from '@/api/errors';
 import { workspacePinia } from '../workspaceAccount';
 import { deferred } from '../workspaceFixture';
-import { setActivePinia } from 'pinia';
+import { getActivePinia, setActivePinia } from 'pinia';
+import { MockCurioServer } from '@/api/mock/mockServer';
+import { setTransportForTest } from '@/api/transport';
+import { useProjectStore } from '@/stores/project';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi, onTestFinished as afterTest } from 'vitest';
 import { mockAccount, mockHarness } from '@/api/mock/accountHarness';
 import BackgroundModelControls from '@/components/modals/BackgroundModelControls.vue';
 import FirstUsePage from '@/components/views/FirstUsePage.vue';
@@ -841,4 +844,105 @@ it('显示勾选保存失败时恢复已确认的选择，不写入剩余勾选'
   await flushPromises();
   expect(patch).toHaveBeenCalledTimes(1);
   expect(checkboxes().map((box) => box.element.checked)).toEqual([true, false]);
+});
+
+async function firstUseImports(onlyMissing = false) {
+  const mock = new MockCurioServer({ persist: false });
+  setTransportForTest({ api: mock.api, ws: mock.ws });
+  afterTest(() => {
+    mock.clearAllTimers();
+    setTransportForTest(null);
+  });
+  const projects = useProjectStore();
+  await projects.refresh();
+  const settings = useSettingsStore();
+  const harnesses = ['codex', 'opencode', 'antigravity', 'dsh'].map((id) => ({
+    ...mockHarness(id),
+    program_detected: id !== 'dsh',
+    available: id === 'codex',
+    models:
+      id === 'codex'
+        ? [{ ...first, files: null, supports_title: true, supports_summary: true }]
+        : [],
+  }));
+  settings.accountCapabilities = { harnesses };
+  settings.accountSettings = mockAccount(harnesses).settings;
+  vi.spyOn(settings, 'refreshCapabilities').mockResolvedValue({ harnesses });
+  const confirm = vi.spyOn(settings, 'confirmChoice').mockResolvedValue();
+  const catalog = vi.spyOn(mock.api, 'catalog');
+  const candidates = [
+    {
+      import_id: '1'.repeat(64),
+      path: '/a/site',
+      names: { codex: 'Website', opencode: '官网' },
+      named_by: ['codex', 'opencode'],
+    },
+    {
+      import_id: '2'.repeat(64),
+      path: '/b/site',
+      names: { codex: 'site', opencode: '官网' },
+      named_by: ['opencode'],
+    },
+    { import_id: '3'.repeat(64), path: '/old', names: { dsh: '已卸载' }, named_by: [] },
+  ];
+  vi.spyOn(mock.api, 'development').mockResolvedValue(
+    onlyMissing ? candidates.slice(-1) : candidates,
+  );
+  const page = mount(FirstUsePage, { global: { plugins: [getActivePinia()!] } });
+  const button = (label: string) => page.findAll('button').find((b) => b.text() === label)!;
+  await flushPromises();
+  return { page, button, confirm, catalog };
+}
+
+it('首次导入按真实目录默认全选，拖动改变命名优先级，手选和勾选跨筛选保留', async () => {
+  const { page, button, confirm, catalog } = await firstUseImports();
+  await button('导入项目').trigger('click');
+  expect(confirm).not.toHaveBeenCalled();
+  expect(page.find('[aria-label="首次选择"]').exists()).toBe(false);
+  expect(page.findAll('article')).toHaveLength(2);
+  expect(page.text()).not.toContain('已卸载');
+  expect(button('导入（2）').element.disabled).toBe(false);
+  await button('取消全选').trigger('click');
+  expect(button('导入（0）').element.disabled).toBe(true);
+  expect(button('不导入').element.disabled).toBe(false);
+  await button('全选').trigger('click');
+
+  const source = button('OpenCode');
+  const strip = source.element.parentElement!;
+  strip.setPointerCapture = vi.fn();
+  vi.spyOn(button('Codex').element, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(0, 0, 80, 40),
+  );
+  await source.trigger('pointerdown', { button: 0, pointerId: 1, clientX: 120, clientY: 10 });
+  await source.trigger('pointermove', { pointerId: 1, clientX: 20, clientY: 10 });
+  await source.trigger('pointerup', { pointerId: 1, clientX: 20, clientY: 10 });
+  expect(page.findAll('article[data-conflict]')).toHaveLength(2);
+  expect(button('导入（2）').element.disabled).toBe(true);
+  await button('Website').trigger('click');
+  expect(button('Website').attributes('aria-pressed')).toBe('true');
+  expect(button('导入（2）').element.disabled).toBe(false);
+  await button('OpenCode').trigger('keydown', { altKey: true, key: 'ArrowRight' });
+  await page.findAll('input[type=checkbox]')[1].setValue(false);
+  await button('Codex').trigger('click');
+  await button('导入（1）').trigger('click');
+  await flushPromises();
+  expect(catalog).toHaveBeenCalledWith(
+    {
+      kind: 'import_projects',
+      imports: [{ import_id: '1'.repeat(64), title: 'Website', working_directory: '/a/site' }],
+    },
+    expect.anything(),
+  );
+  expect(confirm).toHaveBeenCalledWith('codex', 'one', null);
+});
+
+it.each([true, false])('首次导入可跳过，未安装来源不触发导入页（仅未安装 %s）', async (missing) => {
+  const { button, catalog, confirm } = await firstUseImports(missing);
+  if (missing) await button('开始聊天').trigger('click');
+  else {
+    await button('导入项目').trigger('click');
+    await button('不导入').trigger('click');
+  }
+  expect(catalog).not.toHaveBeenCalled();
+  expect(confirm).toHaveBeenCalledOnce();
 });

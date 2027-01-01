@@ -551,7 +551,7 @@ export class RealHttpClient implements CurioApiClient {
           url,
           data,
           headers,
-          ...(action.kind === 'create_project' && action.working_directory
+          ...(action.kind === 'import_projects' || (action.kind === 'create_project' && action.working_directory)
             ? { timeout: directoryTimeout }
             : {}),
         }),
@@ -572,6 +572,8 @@ export class RealHttpClient implements CurioApiClient {
     }
     headers['X-Catalog-Revision'] = String(conditions.revision);
     switch (action.kind) {
+      case 'import_projects':
+        return send('post', '/projects', { imports: action.imports });
       case 'create_project':
         return send('post', '/projects', {
           title: action.title,

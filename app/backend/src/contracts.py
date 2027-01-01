@@ -314,6 +314,15 @@ class NewProject(ProjectTitle):
     working_directory: str | None = Field(default=None, min_length=1, max_length=4096)
 
 
+class ProjectImport(ProjectTitle):
+    import_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+    working_directory: str = Field(min_length=1, max_length=4096)
+
+
+class ImportProjects(Contract):
+    imports: list[ProjectImport] = Field(min_length=1, max_length=64)
+
+
 class TreeDetail(CatalogSnapshot):
     project_id: str
     id: str

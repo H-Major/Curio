@@ -316,7 +316,13 @@ export interface CatalogResult extends CatalogSnapshot {
   root_branch: BranchNodeSummary | null;
   operation: CatalogOperation | null;
 }
+export interface ProjectImport {
+  import_id: string;
+  working_directory: string;
+  title: string;
+}
 export type CatalogCommand =
+  | { kind: 'import_projects'; imports: ProjectImport[] }
   | { kind: 'create_project'; title: string; working_directory?: string; import_id?: string }
   | { kind: 'color_project'; id: string; icon_color: string }
   | { kind: 'rename_project'; id: string; title: string }
