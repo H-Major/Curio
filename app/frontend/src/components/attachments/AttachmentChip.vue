@@ -34,6 +34,7 @@ const props = withDefaults(
     error?: ApiErrorPayload | null;
     focused?: boolean;
     disabled?: boolean;
+    removeOnly?: boolean;
     compact?: boolean;
   }>(),
   {
@@ -219,7 +220,7 @@ function handleReselectChange(event: Event) {
     <!-- 草稿操作：引用、重试、重选和移除 -->
     <div v-if="mode === 'draft'" class="flex shrink-0 items-center gap-0.5" @click.stop>
       <button
-        v-if="isReady && !isMissing && !disabled"
+        v-if="isReady && !isMissing && !disabled && !removeOnly"
         type="button"
         data-testid="attachment-toggle-focus"
         :aria-pressed="focused"

@@ -15,7 +15,10 @@ WITH RECURSIVE path(id) AS (
 ), bounds AS (
     SELECT min(q.rowid) AS first, max(q.rowid) AS last
     FROM messages m JOIN message_versions q ON q.message_id=m.id
-    WHERE m.branch_id=? AND m.role='user' AND (
+    WHERE m.branch_id=? AND m.role='user'
+    AND NOT EXISTS (SELECT 1 FROM message_versions edit
+                    WHERE edit.message_id=q.message_id AND edit.ordinal>q.ordinal)
+    AND (
         q.id IN path OR (
             (m.predecessor_version_id IS NULL OR m.predecessor_version_id IN path)
             AND NOT EXISTS (

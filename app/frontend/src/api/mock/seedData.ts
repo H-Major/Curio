@@ -51,6 +51,8 @@ export interface MockQuestionFilesRecord {
 }
 
 export interface MockTurnRecord {
+  previous_questions?: Record<string, Pick<MockTurnRecord,
+    'question_version_id' | 'question_text' | 'question_created_at'>>;
   question_message_id: string;
   question_version_id: string;
   question_text: string;

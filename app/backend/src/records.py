@@ -755,7 +755,7 @@ def remove(d, table, i, revision):
 
 
 def question(d, b, text, tip):
-    q, m, ts = uid(), uid(), now()
+    m, ts = uid(), now()
     d.insert(
         "messages",
         id=m,
@@ -764,20 +764,84 @@ def question(d, b, text, tip):
         predecessor_version_id=tip,
         created_at=ts,
     )
-    version(d, m, q, text)
+    return question_version(d, b, m, text, 1)
+
+
+def question_version(d, branch, message, text, ordinal):
+    q = uid()
+    version(d, message, q, text, ordinal)
     d.insert(
         "messages",
         id=uid(),
-        branch_id=b,
+        branch_id=branch,
         role="assistant",
         predecessor_version_id=q,
-        created_at=ts,
+        created_at=now(),
     )
     return q
 
 
-def version(d, m, v, text):
-    ordinal = d.value("select max(1,count(*)) from runs where message_id=?", m)
+def revise_question(d, previous, edit):
+    """Keep immutable input snapshots. Only files of this question may be omitted."""
+    old = previous["id"]
+    files = d.rows(
+        """SELECT a.id,a.blob_id,a.name,a.extension,a.media_type,a.preview_kind
+           FROM question_attachments qa JOIN attachments a ON a.id=qa.attachment_id
+           WHERE qa.question_version_id=? ORDER BY qa.position""",
+        old,
+    )
+    removed = set(edit["removed_attachment_ids"])
+    require(removed <= {f["id"] for f in files}, "INVALID_ATTACHMENT_INPUT", 422)
+    if not removed and previous["body"] == edit["question"]:
+        return old
+    q = question_version(
+        d,
+        previous["branch_id"],
+        previous["message_id"],
+        edit["question"],
+        previous["ordinal"] + 1,
+    )
+    # Attachment IDs have one owner. Reuse the blob and remap local focus IDs.
+    copies = {}
+    for file in files:
+        source = file.pop("id")
+        if source in removed:
+            continue
+        aid = uid()
+        d.insert("attachments", id=aid, created_at=now(), **file)
+        d.insert(
+            "question_attachments",
+            question_version_id=q,
+            attachment_id=aid,
+            position=len(copies),
+        )
+        copies[source] = aid
+    for (aid,) in d.execute(
+        "SELECT attachment_id FROM question_focus WHERE question_version_id=? ORDER BY rowid",
+        old,
+    ):
+        if aid not in removed:
+            d.insert(
+                "question_focus",
+                question_version_id=q,
+                attachment_id=copies.get(aid, aid),
+            )
+    # Preserve the shared reference snapshot without granting access again.
+    d.execute(
+        """INSERT INTO session_mail(id, branch_id, peer, envelope, created_at, state, question_id, task_epoch, entry)
+           SELECT ?, branch_id, peer, envelope, ?, state, ?, task_epoch, entry
+           FROM session_mail WHERE question_id=? AND state='shared'""",
+        uid(),
+        now(),
+        q,
+        old,
+    )
+    return q
+
+
+def version(d, m, v, text, ordinal=None):
+    if ordinal is None:
+        ordinal = d.value("select max(1,count(*)) from runs where message_id=?", m)
     d.insert(
         "message_versions",
         id=v,
@@ -860,6 +924,8 @@ def pending_inputs(d, branch, tip):
              AND m.branch_id=r.branch_id AND m.role='user'
              AND m.predecessor_version_id IS r.previous_tip
              AND r.cancelled_by_user=1
+             AND NOT EXISTS (SELECT 1 FROM message_versions edit
+                 WHERE edit.message_id=v.message_id AND edit.ordinal>v.ordinal)
              AND NOT EXISTS (SELECT 1 FROM runs newer
                  WHERE newer.question_version_id=r.question_version_id AND newer.rowid>r.rowid)
            ORDER BY r.rowid""",
@@ -877,7 +943,7 @@ def cancelled_inputs(d, branch):
         return {}
     result = {}
     for row in d.rows(
-        """SELECT next.question_version_id destination, r.planned_id, r.question_version_id,
+        """SELECT next.question_version_id destination, r.id run_id, r.planned_id, r.question_version_id,
                   v.message_id question_message_id, r.branch_id
            FROM runs next JOIN requests req ON req.result_id=next.id
            JOIN json_each(req.execution_json, '$.cancelled_inputs') ref
@@ -938,9 +1004,20 @@ class PathView:
         self.path.reverse()
         self.runs = d.rows("select * from runs where branch_id=? order by rowid", b)
         self.attempts = {r["planned_id"]: r for r in self.runs}
+        # A turn spans revisions of the same user message. Each run still owns
+        # its exact question version for history, context and attachment access.
+        self.latest_question = {
+            v["message_id"]: key for key, v in self.versions.items() if v["role"] == "user"
+        }
         self.by_question = {}
+        self.by_message = {}
+        self.answer_numbers = {}
         for run in self.runs:
-            self.by_question.setdefault(run["question_version_id"], []).append(run)
+            q = run["question_version_id"]
+            self.by_question.setdefault(q, []).append(run)
+            attempts = self.by_message.setdefault(self.versions[q]["message_id"], [])
+            attempts.append(run)
+            self.answer_numbers[run["planned_id"]] = len(attempts)
         self.anchors = anchors(d, b)
         self.source = None
         self.source_id = None
@@ -1093,22 +1170,17 @@ class PathView:
             a.get("exact_text"),
         )
 
+    def turn_attempts(self, q):
+        return self.by_message.get(self.versions[q]["message_id"], [])
+
     def attempt_index(self, run):
         v = run["planned_id"]
-        item = self.versions.get(v)
-        ordinal = (
-            item["ordinal"]
-            if item
-            else 1
-            + sum(
-                x["message_id"] == run["message_id"]
-                and x["created_at"] < run["created_at"]
-                for x in self.by_question[run["question_version_id"]]
-            )
-        )
+        q = run["question_version_id"]
+        previous = self.latest_question[self.versions[q]["message_id"]] != q
         return {
+            **({"question_version_id": q} if previous else {}),
             "id": v,
-            "version_index": ordinal,
+            "version_index": self.answer_numbers[v],
             "run_id": run["id"],
             "status": visible(run),
         }
@@ -1190,7 +1262,7 @@ class PathView:
             **({"changed_files": files} if files else {}),
             "branch_id": item["branch_id"],
             "role": item["role"],
-            "version_index": item["ordinal"],
+            "version_index": self.answer_numbers.get(v, item["ordinal"]),
             **(
                 {"guidance": self.notes[r["id"]]} if r and r["id"] in self.notes else {}
             ),
@@ -1219,7 +1291,7 @@ class PathView:
         path = set(self.path)
         result = {}
         for v, q in self.versions.items():
-            if q["role"] != "user":
+            if q["role"] != "user" or self.latest_question[q["message_id"]] != v:
                 continue
             attempts = self.by_question.get(v, [])
             if v not in path and (
@@ -1280,7 +1352,7 @@ class PathView:
         result = []
         for v, choice in chosen.items():
             answers = [
-                self.detail(r["planned_id"]) for r in self.by_question.get(v, [])
+                self.detail(r["planned_id"]) for r in self.turn_attempts(v)
             ]
             if current and current["message_id"] == self.versions[v]["message_id"]:
                 for answer in answers:
@@ -1373,7 +1445,7 @@ def lookup(d, v, snapshot=None):
         if x["predecessor_version_id"] not in descendants:
             continue
         descendants.add(x["id"])
-        if x["role"] == "user":
+        if x["role"] == "user" and p.latest_question[x["message_id"]] == x["id"]:
             attempts = p.by_question.get(x["id"], [])
             later_qvs.append(x["id"])
             later.append(

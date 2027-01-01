@@ -81,6 +81,7 @@ import type {
   RestoreBackupRequest,
   RestoreBackupResponse,
   RetryRunAccepted,
+  QuestionEdit,
   RunSnapshot,
   SessionCandidate,
   SubmitQuestionAccepted,
@@ -106,6 +107,7 @@ import {
 import {
   type MockBranchRecord,
   type MockDbState,
+  type MockTurnRecord,
   buildBranchNodeSummary,
   buildUsageSnapshot,
   createSeedState,
@@ -623,6 +625,44 @@ export class MockCurioServer {
       }));
   }
 
+  private reviseQuestion(turn: MockTurnRecord, edit: QuestionEdit) {
+    const q = turn.question_version_id;
+    const binding = this.state.question_files_by_qv[q];
+    const removed = new Set(edit.removed_attachment_ids);
+    if (!edit.question.trim()) failure('VALIDATION_ERROR');
+    for (const aid of removed)
+      if (!binding?.attachment_ids.includes(aid)) failure('INVALID_ATTACHMENT_INPUT');
+    if (!removed.size && edit.question === turn.question_text) return;
+    const previous = (turn.previous_questions ??= {});
+    for (const id of turn.answer_version_ids) {
+      previous[id] ??= {
+        question_text: turn.question_text,
+        question_version_id: q,
+        question_created_at: turn.question_created_at,
+      };
+    }
+    const next = generateUuid();
+    turn.question_text = edit.question;
+    turn.question_version_id = next;
+    turn.question_created_at = nowIso();
+    if (this.state.sharedSessions?.[q])
+      this.state.sharedSessions[next] = structuredClone(this.state.sharedSessions[q]);
+    if (binding) {
+      const copies = new Map<string, string>();
+      for (const id of binding.attachment_ids) {
+        if (removed.has(id)) continue;
+        const copy = generateUuid();
+        copies.set(id, copy);
+        this.state.attachments[copy] = { ...this.state.attachments[id], attachment_id: copy };
+      }
+      this.state.question_files_by_qv[next] = {
+        attachment_ids: [...copies.values()],
+        focus_attachment_ids: binding.focus_attachment_ids.filter(id => !removed.has(id))
+          .map(id => copies.get(id) ?? id),
+      };
+    }
+  }
+
   private buildBranchDetail(branchId: string): BranchDetail {
     if (this.state.branches[branchId]) getTree(this.state, this.state.branches[branchId].tree_id);
     const branch = this.state.branches[branchId];
@@ -659,6 +699,12 @@ export class MockCurioServer {
         regenerate_disabled_reason: regenCheck.reason,
         active_answer_version_id: t.active_answer_version_id,
         answer_versions: versions,
+        ...(t.previous_questions && {
+          versions: versions.map(({ id, version_index, run_id, status }) => ({
+            id, version_index, run_id, status,
+            question_version_id: t.previous_questions?.[id]?.question_version_id,
+          })),
+        }),
         question_files: buildQuestionFilesDto(this.state, t.question_version_id),
       };
     });
@@ -2461,8 +2507,9 @@ export class MockCurioServer {
         const current = branch.turns.find(
           (t) => t.question_version_id === versionId || t.answer_version_ids.includes(versionId),
         );
-        const turn = current ?? history?.turn;
-        const question = current?.question_version_id ?? history?.question;
+        const prior = current?.previous_questions?.[versionId];
+        const turn = current ? { ...current, ...prior } : history?.turn;
+        const question = prior?.question_version_id ?? current?.question_version_id ?? history?.question;
         if (!turn || !question) failure('NOT_FOUND');
         const version: MessageVersionDetail | undefined | null =
           versionId === question
@@ -3173,8 +3220,8 @@ export class MockCurioServer {
         return accepted;
       },
 
-      retryRun: async (runId: string, idempotencyKey: string): Promise<RetryRunAccepted> => {
-        const fingerprint = JSON.stringify({ runId });
+      retryRun: async (runId, idempotencyKey, _developmentId, edit) => {
+        const fingerprint = JSON.stringify({ runId, edit });
         const cached = this.checkIdempotency<RetryRunAccepted>(idempotencyKey, fingerprint);
         if (cached) return cached;
 
@@ -3216,6 +3263,7 @@ export class MockCurioServer {
           branch.harness_id,
         );
 
+        if (edit) this.reviseQuestion(turn, edit);
         // 与服务端一致，同一问题追加一次尝试，保留旧版本的残文与状态。
         const previous = this.state.versions[oldRun.answer_version_id];
         const version: MessageVersionDetail = {

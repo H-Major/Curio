@@ -97,7 +97,8 @@ export class MockBranchSync {
         const current = t && (t.question_version_id === read.at || displayId(t) === read.at);
         target = {
           version_id: read.at,
-          question_version_id: t?.question_version_id ?? historyQuestion!,
+          question_version_id: t?.versions?.find(v => v.id === read.at)?.question_version_id
+            ?? t?.question_version_id ?? historyQuestion!,
           view: current ? 'current' : 'history',
         };
         if (current) {
@@ -133,7 +134,7 @@ export class MockBranchSync {
       if (!keep.has(t.question_version_id)) return;
       const { question_text, answer_versions, ...fields } = t;
       const answer = answer_versions.find((a) => a.id === displayId(t));
-      const versions = answer_versions.map(({ id, version_index, run_id, status }) => ({
+      const versions = t.versions ?? answer_versions.map(({ id, version_index, run_id, status }) => ({
         id,
         version_index,
         run_id,

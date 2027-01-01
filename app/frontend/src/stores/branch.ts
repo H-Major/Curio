@@ -12,7 +12,7 @@ import { useSessionOpening } from '@/composables/useSessionOpening';
 import { useQuestionDraftSync } from '@/composables/useQuestionDraftSync';
 import { useSwitchHistory } from '@/composables/useSwitchHistory';
 import { useQuestionQueue } from '@/composables/useQuestionQueue';
-import type { QueueCommand, QueueItem } from '@/types/api';
+import type { QuestionEdit, QueueCommand, QueueItem } from '@/types/api';
 import { useHarnessSwitch } from '@/composables/useHarnessSwitch';
 import { useChildDrafts } from '@/composables/useChildDrafts';
 import { computed, ref } from 'vue';
@@ -1821,9 +1821,9 @@ function refreshOnDenied(error: ApiError) {
         override?.responseVerbosity ?? useSettingsStore(pinia).globalSettings.response_verbosity,
     });
   }
-  async function retryRun(id: string, runId: string) {
+  async function retryRun(id: string, runId: string, edit?: QuestionEdit) {
     branchActionError.value[id] = null;
-    await actions.retry(id, runId);
+    await actions.retry(id, runId, edit);
   }
 
   // ============================================================================

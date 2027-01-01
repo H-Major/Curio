@@ -11,7 +11,7 @@ import {
   ref,
   watch,
 } from 'vue';
-import { AlertTriangle, RotateCcw } from 'lucide-vue-next';
+import { AlertTriangle } from 'lucide-vue-next';
 import AnswerDownload from '@/components/attachments/AnswerDownload.vue';
 import AttachmentTypeIcon from '@/components/attachments/AttachmentTypeIcon.vue';
 import { formatFileSize } from '@/engine/attachmentRules';
@@ -19,7 +19,8 @@ import SessionNote from './SessionNote.vue';
 import FollowupBubble from './FollowupBubble.vue';
 import MessageAttachmentStrip from '@/components/attachments/MessageAttachmentStrip.vue';
 import Alert from '@/components/ui/Alert.vue';
-import Button from '@/components/ui/Button.vue';
+import RetryActions from './RetryActions.vue';
+import QuestionEditor from './QuestionEditor.vue';
 import {
   ThrottledRenderController,
   applyHighlightsToDom,
@@ -40,6 +41,7 @@ import type {
   Attachment,
   MessageVersionDetail,
   QuestionFiles,
+  QuestionEdit,
   ResponseVerbosity,
   RunSnapshot,
   SelectionAnchorRecord,
@@ -125,7 +127,7 @@ const emit = defineEmits<{
       responseVerbosity: ResponseVerbosity;
     },
   ];
-  retry: [runId: string];
+  retry: [runId: string, edit?: QuestionEdit];
 }>();
 
 const settingsStore = useSettingsStore();
@@ -323,6 +325,23 @@ const retryRunId = computed(() => {
   return props.activeRun?.run_id ?? props.version?.run_id;
 });
 
+const editingRun = ref<string | null>(null);
+const retryActions = computed(() => {
+  const runId = retryRunId.value;
+  if (!runId || editingRun.value) return null;
+  const command = branchStore.commands[props.branchId];
+  return {
+    canEdit: !questionNote.value || questionNote.value.direction === 'shared',
+    disabled: !!command,
+    retrying: command?.kind === 'retry',
+    onEdit: () => { editingRun.value = runId; },
+    onRetry: () => emit('retry', runId),
+  };
+});
+watch(retryRunId, (id) => {
+  if (id !== editingRun.value) editingRun.value = null;
+});
+
 const topStatusHeader = computed<ExecutionStatusHeader | null>(() => {
   if (toolBlocks.value.length > 0) return null;
   if (!isStreamingRun.value && !isRemnant.value) return null;
@@ -436,7 +455,7 @@ function blockHeader(block: Block): ExecutionStatusHeader | null {
 }
 
 function blockShowsRetry(block: Block): boolean {
-  return toolBlocks.value.length === 1 && block.items[0]?.kind === 'tool' && !!retryRunId.value;
+  return toolBlocks.value.length === 1 && block.items[0]?.kind === 'tool';
 }
 
 const canBranchFromAnswer = computed(() => {
@@ -1021,14 +1040,27 @@ function handleSelectionCheck() {
     :aria-busy="delivery === 'sending' || isStreamingRun"
   >
     <!-- 用户提问气泡（紧凑偏右）+ 本轮新增附件卡片 -->
-    <div ref="questionBubbleRef" class="ml-auto flex w-max max-w-[85%] flex-col items-end sm:max-w-3/4">
+    <div
+      ref="questionBubbleRef"
+      class="ml-auto flex max-w-[85%] flex-col items-end sm:max-w-3/4"
+      :class="editingRun ? 'w-full' : 'w-max'"
+    >
+      <QuestionEditor
+        v-if="editingRun"
+        :question="questionText"
+        :files="effectiveQuestionFiles"
+        :busy="!!branchStore.commands[branchId]"
+        @cancel="editingRun = null"
+        @send="emit('retry', editingRun, $event)"
+        @preview="handlePreviewQuestionAttachment"
+      />
       <SessionNote
-        v-if="questionNote && !showsQuestionText"
+        v-if="!editingRun && questionNote && !showsQuestionText"
         :message="questionNote"
         :class="{ 'mb-2': questionNote.direction === 'shared' }"
       />
       <div
-        v-if="showsQuestionText"
+        v-if="!editingRun && showsQuestionText"
         data-testid="question-bubble"
         :data-question-flashing="String(questionFlashing)"
         class="max-w-full rounded-[22px] bg-[var(--bg-user-bubble)] text-[var(--text-primary)] transition-shadow duration-150 motion-reduce:transition-none"
@@ -1049,7 +1081,7 @@ function handleSelectionCheck() {
       </div>
 
       <MessageAttachmentStrip
-        v-if="effectiveQuestionFiles && effectiveQuestionFiles.attachments.length > 0"
+        v-if="!editingRun && effectiveQuestionFiles && effectiveQuestionFiles.attachments.length > 0"
         :attachments="effectiveQuestionFiles.attachments"
         :compact="compact"
         @preview="handlePreviewQuestionAttachment"
@@ -1108,23 +1140,8 @@ function handleSelectionCheck() {
           :live="topStatusHeader.live"
           :meta="topStatusHeader.meta"
         >
-          <template v-if="retryRunId" #trailing>
-            <Button
-              variant="outline"
-              size="xs"
-              :disabled="!!branchStore.commands[branchId]"
-              :aria-busy="branchStore.commands[branchId]?.kind === 'retry'"
-              @click="emit('retry', retryRunId)"
-            >
-              <RotateCcw
-                :size="13"
-                :stroke-width="1.75"
-                :class="{
-                  'motion-safe:animate-spin': branchStore.commands[branchId]?.kind === 'retry',
-                }"
-              />
-              重新发送
-            </Button>
+          <template v-if="retryActions" #trailing>
+            <RetryActions v-bind="retryActions" />
           </template>
         </ExecutionStatusRow>
       </div>
@@ -1196,23 +1213,8 @@ function handleSelectionCheck() {
               :ended="timelineEnded"
               :header="blockHeader(slot.block)"
             >
-              <template v-if="blockShowsRetry(slot.block)" #trailing>
-                <Button
-                  variant="outline"
-                  size="xs"
-                  :disabled="!!branchStore.commands[branchId]"
-                  :aria-busy="branchStore.commands[branchId]?.kind === 'retry'"
-                  @click="emit('retry', retryRunId!)"
-                >
-                  <RotateCcw
-                    :size="13"
-                    :stroke-width="1.75"
-                    :class="{
-                      'motion-safe:animate-spin': branchStore.commands[branchId]?.kind === 'retry',
-                    }"
-                  />
-                  重新发送
-                </Button>
+              <template v-if="retryActions && blockShowsRetry(slot.block)" #trailing>
+                <RetryActions v-bind="retryActions" />
               </template>
             </TimelineBlock>
             <FollowupBubble
@@ -1249,23 +1251,8 @@ v-if="slot.note"
           :live="bottomStatusHeader.live"
           :meta="bottomStatusHeader.meta"
         >
-          <template v-if="retryRunId" #trailing>
-            <Button
-              variant="outline"
-              size="xs"
-              :disabled="!!branchStore.commands[branchId]"
-              :aria-busy="branchStore.commands[branchId]?.kind === 'retry'"
-              @click="emit('retry', retryRunId)"
-            >
-              <RotateCcw
-                :size="13"
-                :stroke-width="1.75"
-                :class="{
-                  'motion-safe:animate-spin': branchStore.commands[branchId]?.kind === 'retry',
-                }"
-              />
-              重新发送
-            </Button>
+          <template v-if="retryActions" #trailing>
+            <RetryActions v-bind="retryActions" />
           </template>
         </ExecutionStatusRow>
       </div>

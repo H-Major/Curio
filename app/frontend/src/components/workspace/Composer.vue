@@ -45,6 +45,7 @@ import AuxiliaryTasks from '@/components/development/AuxiliaryTasks.vue';
 import ApprovalCard from './ApprovalCard.vue';
 import ContextRemainingBadge from './ContextRemainingBadge.vue';
 import { useRightSidebar } from '@/composables/useRightSidebar';
+import { useSendShortcut } from '@/composables/useSendShortcut';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import SessionPicker from './SessionPicker.vue';
 import type { SessionCandidate } from '@/types/api';
@@ -924,19 +925,7 @@ async function handleRetryConnection() {
   }
 }
 
-function handleTextareaKeydown(event: KeyboardEvent) {
-  if (event.isComposing || event.keyCode === 229) return;
-  const shortcut = settingsStore.localPrefs.sendShortcut;
-  if (shortcut === 'enter') {
-    if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
-      event.preventDefault();
-      if (!event.repeat) void handleSend();
-    }
-  } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-    event.preventDefault();
-    if (!event.repeat) void handleSend();
-  }
-}
+const handleTextareaKeydown = useSendShortcut(handleSend);
 
 defineExpose({
   focus: focusInput,

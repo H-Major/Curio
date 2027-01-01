@@ -10,6 +10,7 @@ import { useProjectStore } from '@/stores/project';
 import { useRunStore } from '@/stores/run';
 import type {
   BranchDetail,
+  QuestionEdit,
   RegenerateAccepted,
   RegenerateMessageRequest,
   SessionLabel,
@@ -21,7 +22,7 @@ import type {
 type Request =
   | { kind: 'question'; body: SubmitQuestionRequest }
   | { kind: 'regenerate'; body: RegenerateMessageRequest; target: string }
-  | { kind: 'retry'; target: string; developmentId?: string };
+  | { kind: 'retry'; target: string; developmentId?: string; edit?: QuestionEdit };
 type Receipt = RegenerateAccepted & Partial<SubmitQuestionAccepted>;
 
 export interface BranchCommand {
@@ -194,7 +195,7 @@ export function useBranchCommands(bindings: Bindings) {
             if (request.kind === 'question') return api.submitQuestion(id, request.body, c.key);
             if (request.kind === 'regenerate')
               return api.regenerateMessage(request.target, request.body, c.key);
-            return api.retryRun(request.target, c.key, request.developmentId);
+            return api.retryRun(request.target, c.key, request.developmentId, request.edit);
           }),
       });
     } catch (error) {
@@ -262,7 +263,7 @@ export function useBranchCommands(bindings: Bindings) {
     const c = begin(id, 'regenerate', undefined, target);
     if (c) await send(c, { kind: 'regenerate', target, body });
   }
-  async function retry(id: string, runId: string) {
+  async function retry(id: string, runId: string, edit?: QuestionEdit) {
     const turn = bindings
       .detail(id)
       ?.turns.find((t) => versionsOf(t).some((v) => v.run_id === runId));
@@ -271,6 +272,7 @@ export function useBranchCommands(bindings: Bindings) {
       await send(c, {
         kind: 'retry',
         target: runId,
+        edit,
         developmentId: useProjectStore(pinia).current?.development?.id,
       });
   }

@@ -314,7 +314,9 @@ export function computeAuthorizedMaterials(
 
   if (query && 'version_id' in query && query.version_id) {
     const vId = query.version_id;
-    const found = findTurnByAnswerVersion(state, branch, vId);
+    const previous = branch.turns.find((t) =>
+      Object.values(t.previous_questions ?? {}).some(q => q.question_version_id === vId));
+    const found = findTurnByAnswerVersion(state, branch, previous?.question_version_id ?? vId);
     if (!found) {
       throw new ApiError(404, {
         code: 'NOT_FOUND',
@@ -331,7 +333,11 @@ export function computeAuthorizedMaterials(
     );
     markTargetAsNew = true;
     if (chain.length > 0) {
-      chain[chain.length - 1].isTargetTurn = true;
+      const last = chain[chain.length - 1];
+      last.isTargetTurn = true;
+      const revision = branch.turns.find(t => t.question_message_id === last.questionMessageId)
+        ?.previous_questions?.[vId];
+      if (previous || revision) last.questionVersionId = revision?.question_version_id ?? vId;
     }
   } else if (query && 'fork_version_id' in query && query.fork_version_id) {
     const fvId = query.fork_version_id;
@@ -546,6 +552,8 @@ export function cleanupOrphanAttachmentsAndBlobs(state: MockDbState): void {
     for (const turn of branch.turns) {
       aliveQuestionVersionIds.add(turn.question_version_id);
       for (const avId of turn.answer_version_ids) {
+        const previous = turn.previous_questions?.[avId];
+        if (previous) aliveQuestionVersionIds.add(previous.question_version_id);
         const subs = state.historical_subsequent[avId] ?? [];
         for (const st of subs) {
           if (st.question_files?.question_version_id) {

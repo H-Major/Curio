@@ -267,6 +267,62 @@ def test_no_repeated_text_on_append_anchor_or_rename(ui):
     )
 
 
+def test_edit_failed_question_preserves_history_and_material_scope(ui):
+    from test_attachments_api import ClientHelper
+
+    b = ui.root()
+    draft = ui.post(f"branches/{b}/drafts", {"kind": "question"}, 201)
+    files = []
+    for name in ("keep.txt", "omit.txt"):
+        upload, revision = ClientHelper.upload_file(
+            ui, draft["draft_id"], name, b"sample"
+        )
+        files.append(upload["attachment"]["attachment_id"])
+    ui.agent.failure = "MODEL_UNAVAILABLE"
+    first = ui.post(
+        f"branches/{b}/questions",
+        dict(
+            question="obsolete",
+            tip_version_id=None,
+            draft_id=draft["draft_id"],
+            draft_revision=revision,
+            attachment_ids=files,
+            focus_attachment_ids=files,
+        ),
+    )
+    assert ui.wait("runs/" + first["run_id"])["status"] == "failed"
+    before = sync(ui, b)
+    route = "runs/" + first["run_id"] + "/retry"
+    edit = {"question": "revised", "removed_attachment_ids": [uid()]}
+    ui.post(route, {"edit": edit}, 422)
+    ui.agent.failure = None
+    edit["removed_attachment_ids"] = files[1:]
+    key = uid()
+    result = ui.post(route, {"edit": edit}, key=key)
+    assert ui.post(route, {"edit": edit}, key=key) == result
+    assert ui.wait("runs/" + result["run_id"])["status"] == "completed"
+    assert (
+        "revised" in ui.agent.calls[-1][-1] and "obsolete" not in ui.agent.calls[-1][-1]
+    )
+    (turn,) = ui.branch(b)["turns"]
+    assert turn["question_message_id"] == first["question_message_id"]
+    assert turn["question_text"] == "revised"
+    current = turn["question_files"]
+    (kept,) = current["attachments"]
+    assert kept["name"] == "keep.txt" and kept["attachment_id"] not in files
+    assert current["focus_attachment_ids"] == [kept["attachment_id"]]
+    (page,) = sync(ui, b, before["token"])["changes"]["turns"]
+    assert [a["version_index"] for a in page["versions"]] == [1, 2]
+    assert page["versions"][0]["question_version_id"] == first["question_version_id"]
+    old = ui.get("versions/" + first["answer_version_id"])
+    assert old["is_historical"] and old["question_text"] == "obsolete"
+    assert old["question_files"]["focus_attachment_ids"] == files
+    ui.post(route, {"edit": edit}, 409)
+    again = ui.regen(dict(result, question_message_id=first["question_message_id"]))
+    assert ui.wait("runs/" + again["run_id"])["status"] == "completed"
+    assert "revised" in ui.agent.calls[-1][-1]
+
+
 def test_activity_live_preview_cancellation_retry_and_failure(ui):
     b = ui.root()
     ui.agent.delay = 0.12

@@ -266,6 +266,32 @@ def test_failed_turn_stops_queue_and_retry_resumes(ui):
     assert not ui.get(url)["items"]
 
 
+def test_edit_cancelled_question_keeps_guidance_and_excludes_superseded_input(ui):
+    b = ui.root()
+    ui.agent.delay = 0.4
+    run = ui.submit(b, "superseded")["run_id"]
+    url = f"branches/{b}/question-queue"
+    item = add(ui, b, "keep guidance", run)
+    wait_for(lambda: ui.get(url)["items"][0]["can_steer"])
+    ui.post(
+        url + "/" + item["item_id"] + "/steer",
+        {"queue_revision": item["queue_revision"], "expected_run_id": run},
+    )
+    wait_for(lambda: not ui.get(url)["items"])
+    ui.post(f"runs/{run}/cancel", {"displayed_seq": 0}, 200)
+    ui.wait(f"runs/{run}")
+    ui.agent.delay = 0.001
+    edited = ui.post(f"runs/{run}/retry", {"edit": {"question": "replacement"}})
+    assert ui.wait("runs/" + edited["run_id"])["status"] == "completed"
+    prompt = ui.agent.calls[-1][-1]
+    assert "replacement" in prompt and prompt.count("keep guidance") == 1
+    # Cancel at the last visible sequence and continue from only the revised input.
+    ui.post("runs/" + edited["run_id"] + "/cancel", {"displayed_seq": 0}, 200)
+    ui.ask(b, "continue")
+    assert "replacement" in ui.agent.calls[-1][-1]
+    assert "superseded" not in ui.agent.calls[-1][-1]
+
+
 def test_restart_retry_and_receipt(tmp_path):
     with Browser(tmp_path) as ui:
         ui.confirm()

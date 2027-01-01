@@ -99,7 +99,8 @@ export function useVersionView(bindings: {
         } else {
           historical =
             turn.question_version_id !== versionId && turn.active_answer_version_id !== versionId;
-          focus = turn.question_version_id;
+          focus = versionsOf(turn).find((v) => v.id === versionId)?.question_version_id
+            ?? turn.question_version_id;
         }
         if (historical) {
           const saved = cache.get(id);

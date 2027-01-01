@@ -10,15 +10,17 @@ import MessageBubble from '@/components/workspace/MessageBubble.vue';
 import { useBranchStore, useRunStore, useSettingsStore, useTreeStore } from '@/stores';
 
 let mock: MockCurioServer;
+let pinia: ReturnType<typeof workspacePinia>;
 
 enableAutoUnmount(afterEach);
 beforeEach(async () => {
   localStorage.clear();
-  setActivePinia(workspacePinia());
+  pinia = workspacePinia();
+  setActivePinia(pinia);
   mock = new MockCurioServer({ persist: false, chunkIntervalMs: 20 });
   setTransportForTest({ api: mock.api, ws: mock.ws });
   await useSettingsStore().init();
-  await useSettingsStore().confirmChoice('codex','gpt-6-luna','low');
+  await useSettingsStore().confirmChoice('codex', 'gpt-6-luna', 'low');
 });
 
 afterEach(() => {
@@ -32,15 +34,17 @@ it.each([
   ['cancelled', '已取消', '重新发送'],
   ['failed', '生成失败', '重新发送'],
 ] as const)(
-  'only offers a manual retry for the latest %s answer',
+  'only offers edit and retry for the latest %s answer',
   async (status, label, action) => {
     const turn = (await mock.api.getBranch('b-root')).turns[0];
     const version = { ...turn.answer_versions[0], status, run_id: 'original' };
     const bubble = mount(MessageBubble, {
+      global: { plugins: [pinia] },
       props: {
         branchId: version.branch_id,
         questionMessageId: turn.question_message_id,
         questionText: turn.question_text,
+        questionFiles: turn.question_files,
         questionCreatedAt: turn.question_created_at,
         isLastTurn: true,
         canRegenerate: true,
@@ -49,13 +53,35 @@ it.each([
     });
     const retry = () => bubble.findAll('button').find((b) => b.text() === action);
     expect(bubble.text()).toContain(label);
+    expect(bubble.text()).toContain('重新编辑');
     expect(bubble.text()).not.toContain('残文不可划词');
     expect(bubble.text()).not.toContain('重新生成');
     expect(bubble.emitted('retry')).toBeUndefined();
-    await retry()!.trigger('click');
-    expect(bubble.emitted('retry')).toEqual([['original']]);
+    if (status === 'failed') {
+      const file = turn.question_files!.attachments[0];
+      await bubble
+        .findAll('button')
+        .find((b) => b.text() === '重新编辑')!
+        .trigger('click');
+      await bubble.get('[data-testid="attachment-remove"]').trigger('click');
+      await bubble.get('button[aria-label="发送"]').trigger('click');
+      expect(bubble.emitted('retry')).toEqual([
+        [
+          'original',
+          {
+            question: turn.question_text,
+            removed_attachment_ids: [file.attachment_id],
+          },
+        ],
+      ]);
+      expect(turn.question_files!.attachments).toContain(file);
+    } else {
+      await retry()!.trigger('click');
+      expect(bubble.emitted('retry')).toEqual([['original']]);
+    }
 
     await bubble.setProps({ isHistoricalMode: true });
+    expect(bubble.text()).not.toContain('重新编辑');
     expect(retry()).toBeUndefined();
     await bubble.setProps({ isHistoricalMode: false, isLastTurn: false });
     expect(retry()).toBeUndefined();
@@ -84,6 +110,7 @@ it.each([true, false])(
     await store.flushQuestionDraftSync(id);
     store.setQuestionVerbosity(id, 'concise');
     const pane = mount(BranchPane, {
+      global: { plugins: [pinia] },
       props: { branchId: id, role: 'single' },
     });
     const button = pane.findAll('button').find((b) => b.text() === '重新发送')!;
@@ -130,3 +157,50 @@ it.each([true, false])(
     expect(pane.text()).not.toContain('重新发送');
   },
 );
+
+it('edits the last question in place and preserves the composer and previous version', async () => {
+  mock.branchSync = true;
+  const store = useBranchStore();
+  const runs = useRunStore();
+  runs.setBranchRefreshHook((id, request) => store.refreshBranchIfLoaded(id, request));
+  runs.initWs();
+  const id = (await useTreeStore().createTree('编辑', 'codex')).root_branch.id;
+  await store.loadBranch(id);
+  store.setDraft(id, '原始问题');
+  await store.submitQuestion(id);
+  const original = runs.getActiveRunForBranch(id)!;
+  await runs.cancelRun(original.run_id);
+  store.setDraft(id, '下一问');
+  await store.flushQuestionDraftSync(id);
+  const pane = mount(BranchPane, {
+    global: { plugins: [pinia] },
+    props: { branchId: id, role: 'single' },
+  });
+  const action = (label: string) => pane.findAll('button').find((b) => b.text() === label)!;
+  const editor = () => pane.get<HTMLTextAreaElement>('textarea[aria-label="重新编辑问题"]');
+  const retry = vi.spyOn(mock.api, 'retryRun');
+  await action('重新编辑').trigger('click');
+  expect(editor().element.value).toBe('原始问题');
+  await editor().setValue('取消这次修改');
+  await action('取消').trigger('click');
+  expect(pane.get('[data-testid="question-bubble"]').text()).toBe('原始问题');
+  expect(retry).not.toHaveBeenCalled();
+
+  await action('重新编辑').trigger('click');
+  await editor().setValue('  ');
+  expect(action('发送').attributes('disabled')).toBeDefined();
+  await editor().setValue('修改后的问题');
+  await editor().trigger('keydown', { key: 'Enter', isComposing: true });
+  expect(retry).not.toHaveBeenCalled();
+  const send = action('发送');
+  await Promise.all([send.trigger('click'), send.trigger('click')]);
+  await flushPromises();
+  expect(retry).toHaveBeenCalledTimes(1);
+  expect(store.branchesById[id].turns).toHaveLength(1);
+  expect(pane.get('[data-testid="question-bubble"]').text()).toBe('修改后的问题');
+  expect(store.getDraft(id)).toBe('下一问');
+  await runs.cancelRun(runs.getActiveRunForBranch(id)!.run_id);
+  await store.openVersionView(original.answer_version_id);
+  expect(pane.get('[data-testid="question-bubble"]').text()).toBe('原始问题');
+  expect(action('重新编辑')).toBeUndefined();
+});

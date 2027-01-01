@@ -155,7 +155,7 @@ def project(d, jobs, scope, old, mode, at):
             dict(
                 **turn,
                 position=position,
-                versions=[path.attempt_index(r) for r in path.by_question.get(q, [])],
+                versions=[path.attempt_index(r) for r in path.turn_attempts(q)],
                 display=display,
             )
         )

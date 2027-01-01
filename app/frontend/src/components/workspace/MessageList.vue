@@ -15,6 +15,7 @@ import type {
   AnchorRecord,
   BranchDetail,
   BranchTurn,
+  QuestionEdit,
   ResponseVerbosity,
   VersionLookupResponse,
 } from '@/types/api';
@@ -63,7 +64,7 @@ const emit = defineEmits<{
       responseVerbosity: ResponseVerbosity;
     },
   ];
-  retry: [runId: string];
+  retry: [runId: string, edit?: QuestionEdit];
 }>();
 
 const branchStore = useBranchStore();
@@ -384,7 +385,7 @@ const showSource = computed(() => {
                 responseVerbosity: $event.responseVerbosity,
               })
             "
-            @retry="emit('retry', $event)"
+            @retry="(runId, edit) => emit('retry', runId, edit)"
           />
           <div
             v-if="hasAfter"

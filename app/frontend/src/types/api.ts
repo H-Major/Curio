@@ -644,7 +644,10 @@ export interface MessageVersionDetail {
   anchors: AnchorRecord[];
 }
 
-export type AnswerIndex = Pick<MessageVersionDetail, 'id' | 'version_index' | 'run_id' | 'status'>;
+export type AnswerIndex = Pick<MessageVersionDetail, 'id' | 'version_index' | 'run_id' | 'status'> & {
+  /** Only present for attempts made before the question was edited. */
+  question_version_id?: string;
+};
 
 export interface BranchTurn {
   /** Present on paged details. Only the displayed answer has a materialized body. */
@@ -894,6 +897,11 @@ export interface RegenerateAccepted {
   run_id: string;
   branch_id: string;
   answer_version_id: string;
+}
+
+export interface QuestionEdit {
+  question: string;
+  removed_attachment_ids: string[];
 }
 
 export interface RetryRunAccepted {
