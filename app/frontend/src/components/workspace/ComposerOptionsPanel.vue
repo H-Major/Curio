@@ -75,18 +75,13 @@ const pinned = ref(false);
 const mainCard = ref<HTMLElement>();
 const panel = ref<HTMLElement>();
 const list = ref<HTMLElement>();
-// Reka positions the outer anchor. Keep that box at the overview height so
-// the inner surface can grow upward without waiting for a resize/reposition.
-const anchor = ref<HTMLElement>();
 const inlinePage = computed(() => (floating.value ? null : page.value));
 let resize: Animation | undefined;
 watch(inlinePage, async (next, _, cleanup) => {
   const card = mainCard.value;
-  const box = anchor.value;
-  if (!card || !box) return;
+  if (!card) return;
   const from = card.offsetHeight;
   resize?.cancel();
-  if (next && from && !box.style.height) box.style.height = from + 'px';
   let stale = false;
   cleanup(() => {
     stale = true;
@@ -94,14 +89,10 @@ watch(inlinePage, async (next, _, cleanup) => {
   await nextTick();
   if (stale || mainCard.value !== card) return;
   const to = card.offsetHeight;
-  const finish = () => {
-    if (!next && !stale) box.style.height = '';
-  };
-  if (!from || !to || !card.animate || prefersReducedMotion()) return finish();
+  if (!from || !to || !card.animate || prefersReducedMotion()) return;
   const duration = next ? 240 : 190;
   const easing = 'cubic-bezier(0.2, 0, 0, 1)';
   resize = card.animate([{ height: from + 'px' }, { height: to + 'px' }], { duration, easing });
-  resize.onfinish = finish;
   const content = next ? list.value : panel.value;
   content?.animate([{ opacity: 0.15 }, { opacity: 1 }], { duration, easing });
 });
@@ -329,13 +320,17 @@ defineExpose({ openPicker, escape, previewPage });
 </script>
 
 <template>
-  <div ref="anchor" class="flex w-full items-end group-data-[side=bottom]/popover:items-start">
-    <div ref="mainCard" class="option-card w-full" :class="{ 'overflow-clip': !floating }">
+  <div class="option-anchor flex w-full items-end group-data-[side=bottom]/popover:items-start">
+    <div
+      ref="mainCard"
+      class="option-card w-full"
+      :class="{ 'overflow-clip': !floating, expanded: inlinePage }"
+    >
       <div
         v-if="!inlinePage"
         ref="panel"
         data-testid="composer-options-main"
-        class="options overflow-y-auto overscroll-contain"
+        class="options overview overflow-y-auto overscroll-contain"
         @mousemove="keepListReachable"
       >
         <ComposerEffort
@@ -407,7 +402,7 @@ defineExpose({ openPicker, escape, previewPage });
           class="shrink-0"
           :class="
             !floating
-              ? 'w-full'
+              ? 'h-full w-full'
               : 'option-card subpanel-floating absolute bottom-0 z-10 w-64 group-data-[side=bottom]/popover:bottom-auto group-data-[side=bottom]/popover:top-0'
           "
           @mouseenter="clearHoverTimer"
@@ -523,19 +518,35 @@ defineExpose({ openPicker, escape, previewPage });
   </div>
 </template>
 <style scoped>
+/* Keep Reka's anchor at the overview size while the card expands toward free space. */
+.option-anchor,
+.option-anchor > .option-card {
+  aspect-ratio: 9 / 5;
+  max-height: var(--reka-popover-content-available-height, 80dvh);
+  min-height: 0;
+}
 .option-card {
-  --options-limit: min(22rem, calc(var(--reka-popover-content-available-height, 80dvh) - 1rem));
-  padding: 0.375rem;
+  padding: 0.375em;
   border-radius: 1rem;
   border: 1px solid var(--border-default);
   background: var(--bg-surface);
   box-shadow: var(--shadow-popover);
 }
-.options {
-  max-height: var(--options-limit);
+.option-card.expanded {
+  aspect-ratio: 4 / 5;
 }
-.back-list:has(.back) {
-  min-height: min(9rem, var(--options-limit));
+.subpanel-floating .options {
+  max-height: min(22rem, calc(var(--reka-popover-content-available-height, 80dvh) - 1rem));
+}
+.overview,
+.expanded .back-list {
+  height: 100%;
+}
+.overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: safe center;
+  row-gap: 0.25em;
 }
 .subpanel-floating::before {
   content: '';
@@ -585,8 +596,8 @@ defineExpose({ openPicker, escape, previewPage });
   align-items: center;
   width: 100%;
   min-height: 2.625rem;
-  gap: 0.625rem;
-  padding: 0.5rem 0.625rem;
+  gap: 0.625em;
+  padding: 0.5em 0.625em;
   border-radius: var(--radius-md);
   text-align: left;
   transition: background-color var(--duration-fast) var(--ease-standard);
@@ -605,7 +616,7 @@ defineExpose({ openPicker, escape, previewPage });
 }
 .picker[data-field='model'] {
   position: relative;
-  padding-inline: 1.375rem;
+  padding-inline: 1.375em;
   min-height: 1.75rem;
   color: var(--text-secondary);
 }

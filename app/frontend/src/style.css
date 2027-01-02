@@ -1537,44 +1537,44 @@ button.curio-selection-action:active {
 }
 
 .composer-options-popover {
+  container-type: inline-size;
+  max-width: min(288px, 100vw - 24px);
   transform-origin: var(--reka-popover-content-transform-origin, right bottom);
 }
 
-:where([data-mobile-layout]) {
-  .composer-options-popover {
-    /* Scale across phone widths, with caps for larger narrow layouts. */
-    --text-sm: clamp(0.9375rem, calc(0.6875rem + 1.25vw), 1.0625rem);
-    --text-sm--line-height: 1.5;
-    --text-xs: calc(var(--text-sm) - 0.125rem);
-    --text-xs--line-height: calc(20 / 14);
-    --composer-menu-segment-font: calc(var(--text-sm) - 0.0625rem);
-    --composer-menu-icon: clamp(18px, calc(10px + 2.5vw), 22px);
-    --composer-menu-overview-icon: clamp(28px, calc(12px + 5vw), 36px);
-    --composer-menu-indicator: clamp(15px, calc(7px + 2.5vw), 19px);
-    width: calc(100vw - 24px);
-  }
+:where([data-mobile-layout]) .composer-options-popover {
+  width: 100vw;
+}
 
-  .composer-options-popover[data-composer-aligned] {
-    width: min(344px, var(--reka-popover-trigger-width, 100vw) - 2 * var(--composer-radius));
-    --composer-tools-max-height: min(23rem, var(--reka-popover-content-available-height));
-  }
+.composer-options-popover[data-composer-aligned] {
+  width: calc(var(--reka-popover-trigger-width, 100vw) - 2 * var(--composer-radius));
+}
 
-  /* ModelIcon and HarnessIcon set their default dimensions inline. */
-  .composer-options-popover .composer-menu-icon {
-    width: var(--composer-menu-icon) !important;
-    height: var(--composer-menu-icon) !important;
-    flex-shrink: 0;
-  }
+/* Resolve cqw inside the popover, independently of the viewport and trigger. */
+.composer-options-popover > * {
+  --text-sm: clamp(0.875rem, 100cqw / 18, 1rem);
+  --text-sm--line-height: 1.5;
+  --text-xs: calc(var(--text-sm) - 0.125rem);
+  --text-xs--line-height: calc(20 / 14);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
 
-  .composer-options-popover .composer-menu-overview-icon {
-    width: var(--composer-menu-overview-icon) !important;
-    height: var(--composer-menu-overview-icon) !important;
-  }
+/* ModelIcon and HarnessIcon set their default dimensions inline. */
+.composer-options-popover .composer-menu-icon {
+  width: calc(1.25 * var(--text-sm)) !important;
+  height: calc(1.25 * var(--text-sm)) !important;
+  flex-shrink: 0;
+}
 
-  .composer-options-popover :is(.composer-menu-indicator, svg[role='progressbar']) {
-    width: var(--composer-menu-indicator);
-    height: var(--composer-menu-indicator);
-  }
+.composer-options-popover .composer-menu-overview-icon {
+  width: 2em !important;
+  height: 2em !important;
+}
+
+.composer-options-popover :is(.composer-menu-indicator, svg[role='progressbar']) {
+  width: calc(1.125 * var(--text-sm));
+  height: calc(1.125 * var(--text-sm));
 }
 
 .composer-options-popover[data-align='start'] {

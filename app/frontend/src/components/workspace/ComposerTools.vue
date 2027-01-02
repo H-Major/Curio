@@ -40,7 +40,7 @@ const emit = defineEmits<{
 const triggerClass =
   'grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--text-primary)] transition-colors enabled:hover:bg-[var(--bg-subtle)] disabled:cursor-default aria-expanded:bg-[var(--bg-subtle)] focus-visible:outline-[var(--text-primary)]';
 const actionClass =
-  'flex h-11 w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-md)] px-3 transition-colors enabled:hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-50';
+  'tool-row w-full cursor-pointer rounded-[var(--radius-md)] transition-colors enabled:hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-50';
 
 function openSessions(manage: boolean) {
   open.value = false;
@@ -84,19 +84,18 @@ function openMaterials() {
         hide-when-detached
         :aria-label="label ?? tr('输入工具')"
         data-testid="composer-tools"
-        class="composer-options-popover group/popover relative z-50 w-[17rem] max-w-[calc(100vw-24px)] text-sm text-[var(--text-primary)]"
+        class="composer-options-popover group/popover relative z-50 w-[17rem] text-[var(--text-primary)]"
       >
         <div
           data-testid="composer-tools-main"
-          class="w-full overflow-y-auto overscroll-contain rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]"
-          style="max-height: var(--composer-tools-max-height, var(--reka-popover-content-available-height))"
+          class="tools w-full overflow-y-auto overscroll-contain rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-[var(--shadow-popover)]"
         >
-          <div class="reading">
+          <div class="tool-row reading">
             <Layers class="composer-menu-icon" :size="18" :stroke-width="1.75" aria-hidden="true" />
             {{ tr('上下文') }}
             <div class="ml-auto text-xs"><slot name="context">—</slot></div>
           </div>
-          <div v-if="showQuota && $slots.quota" class="reading">
+          <div v-if="showQuota && $slots.quota" class="tool-row reading">
             <Gauge class="composer-menu-icon" :size="18" :stroke-width="1.75" aria-hidden="true" />
             {{ tr('额度余量') }}
             <div class="ml-auto text-xs"><slot name="quota">—</slot></div>
@@ -106,7 +105,7 @@ function openMaterials() {
             v-if="verbosity !== undefined"
             role="group"
             :aria-label="tr('回答篇幅')"
-            class="flex h-11 items-center gap-2.5 px-3"
+            class="tool-row"
           >
             <Text
               class="composer-menu-icon shrink-0"
@@ -183,19 +182,30 @@ function openMaterials() {
 </template>
 
 <style scoped>
-.reading {
+.tools {
   display: flex;
+  flex-direction: column;
+  aspect-ratio: 8 / 9;
+  max-height: var(--reka-popover-content-available-height, 80dvh);
+  padding: 0.375em;
+}
+.tool-row {
+  display: flex;
+  flex: 1 0 auto;
   align-items: center;
-  gap: 0.625rem;
-  padding: 0 0.75rem;
-  min-height: 2.5rem;
+  gap: 0.625em;
+  padding: 0 0.75em;
+  min-height: max(40px, 2.75em);
+}
+.reading {
+  min-height: 2.5em;
   color: var(--text-secondary);
 }
 .segments {
   background: color-mix(in srgb, var(--text-primary) 7%, var(--bg-surface));
 }
 .segments button {
-  font-size: var(--composer-menu-segment-font, 0.8125rem);
+  font-size: calc(var(--text-sm) - 0.0625rem);
   color: var(--text-secondary);
 }
 .segments button:enabled:hover {
