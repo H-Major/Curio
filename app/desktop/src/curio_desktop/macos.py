@@ -1,6 +1,7 @@
 """Bind one named WKWebsiteDataStore before pywebview 6.2.1 builds its WKWebView."""
 
 import threading
+from contextlib import suppress
 
 
 def install(client):
@@ -101,7 +102,17 @@ def install(client):
             window.setTitlebarSeparatorStyle_(AppKit.NSTitlebarSeparatorStyleNone)
             window.setToolbarStyle_(AppKit.NSWindowToolbarStyleUnifiedCompact)
             window.setToolbar_(toolbar)
+            # Don't turn clicks or tab reordering in the content view into
+            # background drags. AppKit handles the empty titlebar as usual.
+            window.setMovableByWindowBackground_(False)
             client.chrome = "macos"
+            # The normal left inset is sufficient on compact toolbars. Account
+            # for larger native controls without moving or replacing them.
+            with suppress(Exception):
+                window.contentView().superview().layoutSubtreeIfNeeded()
+                zoom = window.standardWindowButton_(AppKit.NSWindowZoomButton)
+                frame = zoom.convertRect_toView_(zoom.bounds(), None)
+                client.traffic_lights_end = round(frame.origin.x + frame.size.width)
         except Exception:  # noqa: BLE001 - leave a working standard window
             window.setToolbar_(None)
             window.setStyleMask_(mask)

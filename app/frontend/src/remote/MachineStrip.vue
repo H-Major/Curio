@@ -28,10 +28,19 @@ const emit = defineEmits<{
 }>();
 const tr = useDisplayText();
 const element = ref<HTMLElement>();
+// A mouse wheel should still reach the last tab when every name is already truncated.
+function scrollTabs(event: WheelEvent) {
+  const strip = element.value;
+  if (!strip || event.ctrlKey || event.deltaX || !event.deltaY) return;
+  if (strip.scrollWidth <= strip.clientWidth || !document.documentElement.dataset.curioChrome) return;
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? strip.clientWidth : 1;
+  strip.scrollLeft += event.deltaY * unit;
+  event.preventDefault();
+}
 defineExpose({ element });
 </script>
 <template>
-  <nav ref="element" class="machine-strip" role="tablist" aria-label="机器标签">
+  <nav ref="element" class="machine-strip" role="tablist" aria-label="机器标签" @wheel="scrollTabs">
     <button
       type="button"
       role="tab"
@@ -47,7 +56,7 @@ defineExpose({ element });
       v-if="!portal"
       type="button"
       role="tab"
-      class="machine-tab"
+      class="machine-tab local"
       :aria-selected="!current && !all"
       :tabindex="!current && !all ? 0 : -1"
       aria-controls="machine-local"
@@ -82,7 +91,7 @@ defineExpose({ element });
         :aria-selected="!all && t.id === current"
         :tabindex="!all && t.id === current ? 0 : -1"
         :aria-controls="'machine-' + t.id"
-        :title="t.name + ' · ' + t.status"
+        :title="[t.alias, t.name, t.status].filter(Boolean).join(' · ')"
         class="machine-tab"
         @click="emit('single', t.id)"
       >
@@ -110,7 +119,6 @@ defineExpose({ element });
 <style scoped>
 .machine-strip {
   height: var(--machine-bar-height);
-  padding-top: var(--window-top, 0px);
   flex: none;
   display: flex;
   align-items: center;
@@ -122,6 +130,28 @@ defineExpose({ element });
   border-bottom: 1px solid var(--border-default);
   background: var(--bg-sidebar);
   z-index: 160;
+}
+/* Keep the scroller itself clear of the native buttons, even at scroll end. */
+:root[data-curio-chrome] .machine-strip {
+  border-bottom: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+:root[data-curio-chrome='macos'] .machine-strip {
+  margin-inline: max(84px, var(--traffic-lights-end, 68px) + 12px) 64px;
+}
+:root[data-curio-chrome='windows'] .machine-strip {
+  position: fixed;
+  top: 0;
+  left: var(--machine-strip-start, 0px);
+  width: fit-content;
+  max-width: calc(100% - var(--machine-strip-start, 0px) - var(--native-caption-width, 200px));
+}
+/* A disconnected workspace has no sidebar and may follow a wider one. */
+:root[data-curio-chrome='windows']
+  .machine-shell:not(:has(> .frame:not([inert]) .workspace-shell))
+  .machine-strip {
+  --machine-strip-start: 0px;
 }
 .machine-strip button,
 .machine-unit {
@@ -148,6 +178,28 @@ defineExpose({ element });
 }
 .machine-unit .machine-tab {
   padding-left: 10px;
+}
+
+/* Shrink names before scrolling. Keep lights, the close affordance and + intact. */
+:root[data-curio-chrome] .machine-strip > .local,
+:root[data-curio-chrome] .machine-unit {
+  flex-shrink: 1;
+  min-width: 84px;
+}
+:root[data-curio-chrome] .machine-unit .machine-tab {
+  flex-shrink: 1;
+  min-width: 0;
+}
+:root[data-curio-chrome] .machine-strip > .machine-tab svg {
+  flex-shrink: 0;
+}
+:root[data-curio-chrome] .machine-strip > .machine-tab:first-child {
+  white-space: nowrap;
+}
+:root[data-curio-chrome] .selected,
+:root[data-curio-chrome] .machine-strip > [role='tab'][aria-selected='true'] {
+  background: var(--bg-sidebar-selected);
+  box-shadow: none;
 }
 
 .tab-close,

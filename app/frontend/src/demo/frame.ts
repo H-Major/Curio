@@ -6,6 +6,7 @@ export interface DemoState {
   scene: Scene;
   mobile?: boolean;
   host?: string;
+  localOnly?: boolean;
   paging?: boolean;
   model?: { id: string; page: 'model' | 'harness' | null };
   tools?: {

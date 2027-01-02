@@ -52,7 +52,7 @@ def install(client):
                     if launcher is not None and launcher.is_file():
                         set_taskbar_identity(self.form, launcher)
                 with suppress(Exception):
-                    client.caption = windows_caption.install(self.form)
+                    client.caption = windows_caption.install(self.form, self.webview)
                     if client.caption is not None:
                         client.chrome = "windows"
                 super().on_webview_ready(sender, args)

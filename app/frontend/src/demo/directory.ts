@@ -30,12 +30,16 @@ function seed(pinia: Pinia, rows: ReturnType<typeof directoryRows>) {
 export function provideDemoDirectory(snapshot: () => DemoState) {
   const tr = useDisplayText();
   const primary = getActivePinia()!;
-  const host = computed(() =>
-    snapshot().mobile ? (snapshot().scene.filtered ? apiProject.host : '') : snapshot().host,
-  );
-  const linux = computed(() =>
-    snapshot().host === undefined ? snapshot().scene.linux : snapshot().host === apiProject.host,
-  );
+  const host = computed(() => {
+    const state = snapshot();
+    if (state.localOnly) return uiProject.host;
+    return state.mobile ? (state.scene.filtered ? apiProject.host : '') : state.host;
+  });
+  const linux = computed(() => {
+    const state = snapshot();
+    if (state.localOnly) return false;
+    return state.host === undefined ? state.scene.linux : state.host === apiProject.host;
+  });
   const current = computed(() => (linux.value ? 'linux' : ''));
   const machines = ref<Machine[]>([
     { id: '', name: uiProject.host, light: '已连接' },

@@ -104,24 +104,82 @@
   }
 }
 
-/* AppKit overlays the content. Windows reserves its caption outside WebView2. */
+/* Both the installed workspace and the isolated demo host the same device strip. */
+.machine-shell {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+}
+
+.machine-shell > .frame {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.machine-shell.multi {
+  --machine-bar-height: var(--window-top, 36px);
+}
+
+/* Full-screen layers use --machine-bar-height instead of a second title inset. */
+.machine-shell.multi > .frame {
+  --window-top: 0px;
+  --workspace-top-inset: 0px;
+}
+
 :root[data-curio-chrome='macos'] {
   --window-top: 40px;
   --workspace-top-inset: var(--window-top);
 }
 
-:root[data-curio-chrome] .workspace-shell {
+:root[data-curio-chrome='windows'] {
+  /* WebView2 zoom changes CSS pixels, while DWM works in monitor pixels. */
+  --windows-caption-height: max(36px, var(--native-caption-height, 36px));
+  --window-top: var(--windows-caption-height);
+  --workspace-overlay-top: calc(var(--window-top) + var(--workspace-header-height) + 12px);
+}
+
+/* A fixed sheet can be teleported out of the column and starts at viewport y=0. */
+:root[data-curio-chrome] {
+  --caption-inset: var(--window-top);
+}
+
+:root[data-curio-chrome] :is(.workspace-shell, .machine-shell.multi) {
   background: var(--bg-sidebar);
 }
 
 :root[data-curio-chrome] .workspace-shell > main {
-  border-top-left-radius: 12px;
-  outline: 1px solid color-mix(in srgb, var(--border-default) 65%, transparent);
-  outline-offset: -1px;
+  border-top-left-radius: var(--radius-lg);
 }
 
-:root[data-curio-chrome='macos'] :is(.access-screen, .welcome) {
-  padding-top: var(--workspace-top-inset);
+:root[data-curio-chrome='windows'] .workspace-shell > main {
+  margin-top: var(--windows-caption-height);
+}
+
+/* Only a docked sidebar uses the title row. A preview slides under the tabs. */
+:root[data-curio-chrome='windows'] .desktop-sidebar[data-temporary] {
+  padding-top: var(--windows-caption-height);
+}
+
+:root[data-curio-chrome] :is(.access-screen, .welcome) {
+  padding-top: var(--window-top);
+}
+
+:root[data-curio-chrome='windows'] body::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--windows-caption-height);
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+:root[data-curio-chrome='windows']
+  :is(.desktop-sidebar, .sidebar-slot [role='separator'], .machine-strip) {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
 }
 
 /* Only the native shell registers these faces, after the workspace is ready. */

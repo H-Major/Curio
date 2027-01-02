@@ -93,6 +93,8 @@ it('隔离工作区用真实侧栏、消息和输入框呈现合成会话，未�
     frame.renderDemo!({ scene });
     await nextTick();
     const root = document.getElementById('root')!;
+    const selected = () => root.querySelector('[role="tab"][aria-selected="true"]');
+    expect(selected()?.textContent).toContain('全部设备');
     expect(root.querySelectorAll('[data-testid="branch-pane-single"]')).toHaveLength(1);
     expect(root.querySelector('.sidebar-row[data-branch-id="source"]')?.textContent).toContain(
       backend.title,
@@ -110,6 +112,13 @@ it('隔离工作区用真实侧栏、消息和输入框呈现合成会话，未�
       exchange[0],
     );
     expect(root.querySelector('[data-testid="composer-harness"]')?.textContent).toContain('High');
+    frame.renderDemo!({ scene, host: 'Linux' });
+    await nextTick();
+    expect(selected()?.textContent).toContain('Linux');
+    frame.renderDemo!({ scene, localOnly: true });
+    await nextTick();
+    expect(root.querySelector('[role="tablist"]')).toBeNull();
+    expect(root.querySelector('.sidebar-row[data-branch-id="source"]')).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
   } finally {

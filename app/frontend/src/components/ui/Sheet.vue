@@ -167,7 +167,7 @@ watch(
           cn(
             'pointer-events-auto relative flex h-full max-w-full shrink-0 flex-col border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)]',
             !inline &&
-              'z-10 shadow-[var(--shadow-modal)] pt-[var(--workspace-top-inset)] pb-[env(safe-area-inset-bottom)]',
+              'z-10 shadow-[var(--shadow-modal)] pt-[var(--caption-inset,var(--workspace-top-inset))] pb-[env(safe-area-inset-bottom)]',
             side === 'right'
               ? 'border-l rounded-l-[var(--radius-xl)]'
               : 'border-r rounded-r-[var(--radius-xl)]',

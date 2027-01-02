@@ -49,6 +49,22 @@ const sidebarWidth = computed(() =>
 );
 const drawer = ref<HTMLElement>();
 const main = ref<HTMLElement>();
+// Each device owns its sidebar. Only the visible workspace positions the shared tabs.
+// Measuring the main column also follows the collapse transition and compact layout.
+let observeColumn: ResizeObserver | undefined;
+onMounted(() => {
+  const column = main.value;
+  const shell = column?.closest<HTMLElement>('.machine-shell');
+  if (!column || !shell || typeof ResizeObserver === 'undefined') return;
+  observeColumn = new ResizeObserver(() => {
+    if (document.documentElement.dataset.curioChrome !== 'windows') return;
+    const rect = column.getBoundingClientRect();
+    if (rect.width) shell.style.setProperty('--machine-strip-start', rect.left + 'px');
+  });
+  observeColumn.observe(column);
+});
+onBeforeUnmount(() => observeColumn?.disconnect());
+
 const mountedDrawer = ref(props.mobileDrawerOpen && !compactDesktop.value);
 function closeForNavigation() {
   if (!props.mobileDrawerOpen) return;
@@ -186,6 +202,7 @@ defineExpose({
         :data-testid="!isCollapsed || visible ? 'desktop-sidebar' : undefined"
         :data-phase="!isCollapsed ? 'fixed' : collapsing && !visible ? 'collapsing' : phase"
         :inert="isCollapsed && (!visible || phase === 'dismissed')"
+        :data-temporary="visible || overlayOpen || undefined"
         class="desktop-sidebar relative flex h-full min-w-0 flex-col bg-[var(--bg-sidebar)]"
         :class="
           visible || overlayOpen

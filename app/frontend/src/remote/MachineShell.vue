@@ -797,21 +797,6 @@ onBeforeUnmount(end);
   </div>
 </template>
 <style scoped>
-.machine-shell {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-canvas);
-  color: var(--text-primary);
-}
-.frame {
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-}
-.machine-shell.multi {
-  --machine-bar-height: calc(36px + var(--window-top, 0px));
-}
 .pick:hover,
 .pick:focus-visible {
   background: var(--bg-subtle);
@@ -838,10 +823,6 @@ onBeforeUnmount(end);
   overflow: auto;
   overscroll-behavior: contain;
   max-height: 75dvh;
-}
-.multi .frame {
-  --window-top: 0px;
-  --workspace-top-inset: 0px;
 }
 .machine-menu {
   width: min(270px, 95vw);

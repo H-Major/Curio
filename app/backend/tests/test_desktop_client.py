@@ -10,7 +10,7 @@ from unittest.mock import Mock
 
 import pytest
 from app.desktop.install import mac_shortcuts
-from app.desktop.src.curio_desktop import control
+from app.desktop.src.curio_desktop import control, windows_caption
 from app.desktop.src.curio_desktop.policy import Launch, external, geometry, private
 from app.desktop.src.curio_desktop.window import Client
 
@@ -212,6 +212,21 @@ def test_shell_is_shown_before_auth_can_resume_and_only_acked_once(launch, monke
     client.window.show.assert_called_once()
     replies.assert_called_once_with("ready")
     assert not client.initialize("mshtml")
+
+
+def test_windows_caption_leaves_the_sidebar_and_tabs_interactive():
+    # 150% DPI, 1440 logical pixels. DWM handles the buttons before this fallback.
+    def hit(x, y, maximized=False):
+        return windows_caption.caption_hit(x, y, 2160, 1.5, maximized)
+
+    assert hit(72, 22) == hit(480, 22) == windows_caption.HTCLIENT
+    assert hit(1870, 22) == windows_caption.HTCAPTION
+    assert hit(480, 2) == windows_caption.HTTOP
+    assert hit(480, 2, maximized=True) == windows_caption.HTCLIENT
+    assert hit(2, 2) == windows_caption.HTTOPLEFT
+    assert hit(2158, 2) == windows_caption.HTTOPRIGHT
+    assert hit(1870, 54) is None
+    assert hit(-1, 22) is None
 
 
 def test_old_macos_and_moved_application(launch, monkeypatch, tmp_path):

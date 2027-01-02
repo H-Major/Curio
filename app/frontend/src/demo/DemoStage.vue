@@ -8,6 +8,7 @@ import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
 import BranchPane from '@/components/workspace/BranchPane.vue';
 import RightSidebar from '@/components/workspace/RightSidebar.vue';
 import MaterialsPanel from '@/components/attachments/MaterialsPanel.vue';
+import MachineStrip from '@/remote/MachineStrip.vue';
 import MachineChoices from '@/remote/MachineChoices.vue';
 import { provideSidebarLayout, useWorkspaceViewport } from '@/composables/useSidebarLayout';
 import { provideRightSidebar } from '@/composables/useRightSidebar';
@@ -24,6 +25,7 @@ import type { DemoState } from './frame';
 const props = defineProps<{ snapshot: DemoState }>();
 const tr = useDisplayText();
 const mobile = computed(() => !!props.snapshot.mobile);
+const bar = computed(() => !mobile.value && !props.snapshot.localOnly);
 const scene = computed(() => props.snapshot.scene);
 const tools = computed(() => props.snapshot.tools);
 const auth = useAuthStore();
@@ -114,9 +116,16 @@ watch(
 
 <template>
   <ModelScene v-if="snapshot.model" v-bind="snapshot.model" :mobile="mobile" />
-  <div v-else class="flex h-full min-h-0 flex-col" :class="{ 'pb-5': mobile }">
+  <div v-else class="machine-shell" :class="{ multi: bar, 'pb-5': mobile }">
     <div v-if="!mobile" class="demo-lights" aria-hidden="true" />
-    <div class="relative min-h-0 flex-1">
+    <MachineStrip
+      v-if="bar"
+      :local-name="uiProject.host"
+      :tabs="machines"
+      :all="all"
+      :current="current"
+    />
+    <div class="frame relative">
       <AppShell :mobile-drawer-open="mobile && scene.drawer && !scene.closingDrawer">
         <template #sidebar><Sidebar :active-branch-id="id" /></template>
         <template #main>
@@ -155,6 +164,9 @@ watch(
 </template>
 
 <style scoped>
+:root:not([data-curio-chrome='macos']) .demo-lights {
+  display: none;
+}
 .demo-lights {
   position: fixed;
   z-index: 170;
