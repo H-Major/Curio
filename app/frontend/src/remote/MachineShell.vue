@@ -13,8 +13,9 @@ import { formatFileSize } from '@/engine/attachmentRules';
 import { CHATS } from '@/engine/catalog';
 import { useWorkspaceViewport } from '@/composables/useSidebarLayout';
 import { platformName } from '@/lib/platformName';
-import { Monitor, Plus, X, Check, Ellipsis, LogOut, ArrowRight } from 'lucide-vue-next';
+import { Monitor, Plus, X, Check, Ellipsis, LogOut, ArrowRight, QrCode } from 'lucide-vue-next';
 import MachineChoices from './MachineChoices.vue';
+import BrowserConnectDialog from './BrowserConnectDialog.vue';
 import { deviceDirectory } from './deviceDirectory';
 import MachineStrip from './MachineStrip.vue';
 import { useRunStore } from '@/stores/run';
@@ -59,6 +60,7 @@ const overlay = document.createElement('div');
 const overlayHost = ref<HTMLElement>();
 const strip = ref<InstanceType<typeof MachineStrip>>();
 const picker = ref<{ top: number; left: number }>();
+const browserConnect = ref(false);
 const drawer = shallowRef<() => void>();
 const anchor = shallowRef<HTMLElement>();
 const detail = shallowRef<Tab>();
@@ -215,6 +217,10 @@ function dismiss() {
 function configure() {
   choose();
   settingsRequest.value = { page: 'public' };
+}
+function showBrowserConnect() {
+  dismiss();
+  browserConnect.value = true;
 }
 function choose(machine?: Machine) {
   if (machine && tabs.length === 5 && !tabs.some((t) => t.id === machine.machine_id)) {
@@ -680,6 +686,7 @@ onBeforeUnmount(end);
         <OfflineNotice v-if="t.endpoint?.available.value === false" :name="t.name" />
       </section>
     </template>
+    <BrowserConnectDialog v-if="browserConnect" @close="browserConnect = false" />
     <div
       v-if="extra"
       role="status"
@@ -778,9 +785,14 @@ onBeforeUnmount(end);
               关闭连接
             </button></template
           >
-          <button v-if="!portal" class="pick" @click="configure">
-            <Plus :size="16" aria-hidden="true" />添加连接
-          </button>
+          <template v-if="!portal">
+            <button class="pick" @click="configure">
+              <Plus :size="16" aria-hidden="true" />添加连接
+            </button>
+            <button class="pick" aria-haspopup="dialog" @click="showBrowserConnect">
+              <QrCode :size="16" aria-hidden="true" />通过手机/浏览器连接
+            </button>
+          </template>
           <button v-else class="pick" @click="exit">退出远程</button>
           <p role="alert">{{ notice }}</p>
         </template>

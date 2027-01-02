@@ -65,7 +65,7 @@ export function truncateText(text: string, maxCodePoints: number): string {
   return `${chars.slice(0, maxCodePoints).join('')}…`;
 }
 
-export async function copyToClipboard(text: string): Promise<boolean> {
+export async function copyToClipboard(text: string, container?: HTMLElement): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);
@@ -75,16 +75,18 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     }
   }
   if (typeof document === 'undefined') return false;
+  const focused = container ? document.activeElement : null;
   const textarea = document.createElement('textarea');
   textarea.value = text;
   textarea.style.position = 'fixed';
   textarea.style.opacity = '0';
-  document.body.appendChild(textarea);
+  (container ?? document.body).appendChild(textarea);
   textarea.focus();
   textarea.select();
   try {
     return document.execCommand('copy');
   } finally {
-    document.body.removeChild(textarea);
+    textarea.remove();
+    if (focused instanceof HTMLElement) focused.focus();
   }
 }
