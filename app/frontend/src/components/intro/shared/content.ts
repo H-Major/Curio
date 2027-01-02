@@ -86,8 +86,8 @@ export function introRelease(portal: boolean) {
       icon: linux,
       architecture: 'x86_64',
       packages: [
-        { label: '.deb', href: asset('linux-amd64.deb') },
         { label: 'AppImage', href: asset('linux-x86_64.AppImage') },
+        { label: '.deb', href: asset('linux-amd64.deb') },
         { label: 'tar.gz', href: asset('linux-x86_64.tar.gz') },
       ],
     },
