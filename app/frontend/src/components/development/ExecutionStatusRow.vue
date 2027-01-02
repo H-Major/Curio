@@ -163,7 +163,7 @@ const wave = computed(() => {
                 v-for="(part, i) in wave.label"
                 :key="i"
                 class="wave-part"
-                :style="{ '--index': part.index }"
+                :style="{ '--index': part.index ?? undefined }"
                 >{{ part.char }}</span
               >
             </template>
@@ -175,7 +175,7 @@ const wave = computed(() => {
           aria-hidden="true"
           class="shrink-0"
           :class="{ 'wave-part': wave }"
-          :style="wave && { '--index': wave.arrow }"
+          :style="wave && { '--index': wave.arrow ?? undefined }"
         >
           <ChevronRight
             :size="14"
@@ -204,7 +204,7 @@ const wave = computed(() => {
                 :key="part.index === null ? `space-${i}` : i"
                 v-wave-phase
                 :class="{ 'wave-part': part.index !== null }"
-                :style="{ '--index': part.index }"
+                :style="{ '--index': part.index ?? undefined }"
                 >{{ part.char }}</span
               >
             </span>
