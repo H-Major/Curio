@@ -2,7 +2,7 @@ import { ref, watch, type Ref } from 'vue';
 import { useDisplayText } from '@/lib/displayText';
 import { useIntroEnglish } from './language';
 import { playSteps, useTourPointer } from './tour';
-import { frontend, pagination, requests, routeCheck } from './conversation';
+import { agentScript, frontend, requests, routeCheck } from './conversation';
 
 const stepMs = 1500;
 const desktopPreviewSpeed = 1.5;
@@ -53,7 +53,7 @@ export function activity(scene: Scene, host: string) {
 export function usePreviewTour(
   stage: Ref<HTMLElement | undefined>,
   active: () => boolean,
-  mode: () => 'desktop' | 'mobile' | 'paging',
+  mode: () => 'desktop' | 'mobile' | 'agents',
 ) {
   const tr = useDisplayText();
   const english = useIntroEnglish();
@@ -81,7 +81,7 @@ export function usePreviewTour(
     const frame = scene.value;
     const target = toBackend ? 'source' : 'client';
     // Only the narrow Agent showcase pans away from the session list.
-    const slideMs = mode() === 'paging' && stage.value
+    const slideMs = mode() === 'agents' && stage.value
       ? Number(getComputedStyle(stage.value).getPropertyValue('--rail-slide-ms'))
       : 0;
     if (slideMs) {
@@ -135,54 +135,54 @@ export function usePreviewTour(
     }
   }
 
-  function* compose(followUp: string, paging: boolean) {
+  function* compose(followUp: string, agents: boolean) {
     const frame = scene.value;
-    const dragSpeed = paging ? 2 : desktopPreviewSpeed;
+    const dragSpeed = agents ? 2 : desktopPreviewSpeed;
     const dropTravelMs = 1300 / dragSpeed;
     const hoverAfterMs = 930 / dragSpeed;
-    yield paging ? 1250 : 400;
+    yield agents ? 1250 : 400;
     move('source');
-    if (paging) yield 650;
+    if (agents) yield 650;
     pointer.pressing = true;
     yield 180;
     frame.dragging = true;
     pointer.pressing = false;
-    if (paging) yield 360 / dragSpeed;
+    if (agents) yield 360 / dragSpeed;
     move('drop', false, dropTravelMs);
     yield hoverAfterMs;
     frame.hovering = true;
-    yield paging ? 620 / dragSpeed : dropTravelMs - hoverAfterMs;
+    yield agents ? 620 / dragSpeed : dropTravelMs - hoverAfterMs;
     frame.dragging = false;
     frame.hovering = false;
     frame.reference = true;
-    if (paging) {
+    if (agents) {
       pointer.target = '';
       yield 950;
     }
-    yield* type('draft', tr(followUp), paging ? 1 : desktopPreviewSpeed);
-    if (paging) yield 380;
+    yield* type('draft', tr(followUp), agents ? 1 : desktopPreviewSpeed);
+    if (agents) yield 380;
     yield* click('send');
     frame.reference = false;
     frame.draft = '';
-    if (paging) pointer.target = '';
+    if (agents) pointer.target = '';
   }
 
-  function* play(view: 'desktop' | 'mobile' | 'paging') {
+  function* play(view: 'desktop' | 'mobile' | 'agents') {
     const frame = scene.value;
     const mobile = view === 'mobile';
-    const paging = view === 'paging';
-    const task = paging ? pagination.frontend : frontend;
-    if (!mobile) yield* compose(task.followUp, paging);
+    const agents = view === 'agents';
+    const task = agents ? agentScript : frontend;
+    if (!mobile) yield* compose(task.followUp, agents);
     frame.asked = true;
-    if (view !== 'desktop') yield paging ? 650 : stepMs;
+    if (view !== 'desktop') yield agents ? 650 : stepMs;
     const acknowledgment = tr('好的，我来确认一下。');
-    if (paging) yield* type('acknowledgment', acknowledgment);
+    if (agents) yield* type('acknowledgment', acknowledgment);
     else frame.acknowledgment = acknowledgment;
-    if (view !== 'desktop') yield paging ? 1600 : stepMs;
+    if (view !== 'desktop') yield agents ? 1600 : stepMs;
     frame.sent = true;
-    if (view !== 'desktop') yield paging ? 1250 : stepMs;
+    if (view !== 'desktop') yield agents ? 1250 : stepMs;
     yield* switchChat(true, mobile);
-    if (paging) {
+    if (agents) {
       yield 1700;
       frame.reviewSent = true;
       yield 2100;
@@ -190,13 +190,13 @@ export function usePreviewTour(
       yield 2200;
     } else yield* checkRoute();
     frame.replied = true;
-    yield paging ? 3100 : stepMs;
+    yield agents ? 3100 : stepMs;
     yield* switchChat(false, mobile);
-    yield paging ? 1650 : stepMs;
-    if (paging) yield* type('result', tr(task.result));
+    yield agents ? 1650 : stepMs;
+    if (agents) yield* type('result', tr(task.result));
     else frame.result = tr(task.result);
     frame.done = true;
-    if (paging || mobile) return;
+    if (agents || mobile) return;
     yield stepMs;
     yield* click('tools');
     frame.files = true;
@@ -212,7 +212,7 @@ export function usePreviewTour(
   watch(
     [active, english, mode],
     ([playing, , view], _, cleanup) => {
-      const paging = view === 'paging';
+      const agents = view === 'agents';
       pointer.target = '';
       pointer.pressing = false;
       scene.value = initialScene();
@@ -223,7 +223,7 @@ export function usePreviewTour(
           sent: true,
           replied: true,
           read: true,
-          result: tr(paging ? pagination.frontend.result : frontend.result),
+          result: tr(agents ? agentScript.result : frontend.result),
           done: true,
         });
         return;

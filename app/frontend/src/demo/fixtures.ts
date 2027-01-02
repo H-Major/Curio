@@ -7,16 +7,7 @@ import type {
   SessionMessage,
   TreeSummary,
 } from '@/types/api';
-import {
-  apiProject,
-  backend,
-  exchange,
-  frontend,
-  pagination,
-  projects,
-  requests,
-  uiProject,
-} from '@/components/intro/conversation';
+import { frontend, requests, type Session, type Story } from '@/components/intro/conversation';
 import { demoHarnesses } from '@/components/intro/harnesses';
 import { sharedSessionMessage } from '@/lib/sessionMessages';
 import { activity, type Scene } from '@/components/intro/previewTour';
@@ -62,7 +53,8 @@ export function catalog(modelScene: boolean): AccountHarnessV2[] {
   }));
 }
 
-export function directoryRows(scene: Scene, tr: Translate) {
+export function directoryRows(story: Story, scene: Scene, tr: Translate) {
+  const projects = [story.local, story.remote, ...(story.extra ? [story.extra] : [])];
   return projects.map((p) => {
     const count = p.sessions.length;
     const project: Project = {
@@ -77,9 +69,9 @@ export function directoryRows(scene: Scene, tr: Translate) {
       development: { id: p.name, path: '/Users/mia/Projects/' + p.name, environment: 'local' },
     };
     const trees = p.sessions.map((session, index): TreeSummary => {
-      const id = session === frontend ? 'client' : session === backend ? 'source' : p.name + index;
-      const light =
-        index === 0 && (session === frontend || session === backend) && activity(scene, p.host);
+      const main = index === 0 && p !== story.extra;
+      const id = main ? (p === story.local ? 'client' : 'source') : p.name + index;
+      const light = main && activity(scene, p.host);
       const title = tr(session.title);
       return {
         ...dates,
@@ -116,7 +108,7 @@ export function directoryRows(scene: Scene, tr: Translate) {
   });
 }
 
-function label(chat: typeof pagination.documentation, project: typeof apiProject, tr: Translate) {
+function label(chat: Session, project: Story['local'], tr: Translate) {
   return {
     name: tr(chat.title),
     remote_device: project.host,
@@ -125,13 +117,13 @@ function label(chat: typeof pagination.documentation, project: typeof apiProject
     model: { native_id: chat.model },
   };
 }
-export function reference(tr: Translate) {
+export function reference({ remote }: Story, tr: Translate) {
   return {
-    ...label(backend, apiProject, tr),
+    ...label(remote.sessions[0], remote, tr),
     address: 'linux:source',
-    device: apiProject.host,
+    device: remote.host,
     tree_id: 'source',
-    project_id: apiProject.name,
+    project_id: remote.name,
     updated_at: timestamp,
   };
 }
@@ -139,12 +131,12 @@ export function reference(tr: Translate) {
 export function conversation(
   scene: Scene,
   linux: boolean,
-  paging: boolean,
+  story: Story,
   tr: Translate,
 ): BranchDetail {
-  const story = paging ? pagination : { frontend, backend, exchange };
+  const { local, remote, review } = story;
   const id = linux ? 'source' : 'client';
-  const chat = linux ? story.backend : story.frontend;
+  const chat = (linux ? remote : local).sessions[0];
   const harness_id = linux ? 'codex' : 'opencode';
   const turns: BranchTurn[] = [];
   function turn(
@@ -193,9 +185,9 @@ export function conversation(
       ],
     });
   }
-  const client = label(frontend, uiProject, tr);
-  const server = label(backend, apiProject, tr);
-  const docs = { ...label(pagination.documentation, apiProject, tr), remote_device: undefined };
+  const client = label(local.sessions[0], local, tr);
+  const server = label(remote.sessions[0], remote, tr);
+  const advisor = review && { ...label(review.advisor, remote, tr), remote_device: undefined };
   const note = (
     peer: SessionLabel,
     direction: 'sent' | 'received',
@@ -206,15 +198,15 @@ export function conversation(
     content: tr(content),
     references: [],
   });
-  const [question, reply] = story.exchange;
+  const [question, reply] = story.exchange ?? [];
   turn(
     tr(chat.question),
     tr(chat.answer),
-    paging && linux ? sharedSessionMessage([docs]) : undefined,
+    advisor && linux ? sharedSessionMessage([advisor]) : undefined,
   );
-  if (!linux && scene.asked) {
+  if (!linux && scene.asked && chat.followUp) {
     turn(
-      tr(story.frontend.followUp),
+      tr(chat.followUp),
       scene.acknowledgment,
       sharedSessionMessage([server]),
       scene.sent ? [note(server, 'sent', question)] : [],
@@ -236,9 +228,10 @@ export function conversation(
       '',
       [scene.check, ...lines].join('\n\n'),
       note(client, 'received', question),
-      paging ? (scene.reviewSent ? [note(docs, 'sent', pagination.review[0])] : []) : sent,
+      advisor && review ? (scene.reviewSent ? [note(advisor, 'sent', review.question)] : []) : sent,
     );
-    if (scene.reviewReceived) turn('', '', note(docs, 'received', pagination.review[1]), sent);
+    if (scene.reviewReceived && advisor && review)
+      turn('', '', note(advisor, 'received', review.reply), sent);
   }
   return {
     id,

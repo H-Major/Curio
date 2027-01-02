@@ -6,7 +6,7 @@ import { useProjectStore, useTreeStore } from '@/stores';
 import { setIsolatedTransport, getApiClient, getWsClient } from '@/api/transport';
 import { disableDevicePersistence } from '@/lib/devicePreferences';
 import { useDisplayText } from '@/lib/displayText';
-import { apiProject, uiProject } from '@/components/intro/conversation';
+import type { Story } from '@/components/intro/conversation';
 import type { DemoState } from './frame';
 import { directoryRows } from './fixtures';
 
@@ -27,23 +27,23 @@ function seed(pinia: Pinia, rows: ReturnType<typeof directoryRows>) {
 }
 
 // Supply snapshots of the two directories without registering background sync.
-export function provideDemoDirectory(snapshot: () => DemoState) {
+export function provideDemoDirectory(snapshot: () => DemoState, story: Story) {
   const tr = useDisplayText();
   const primary = getActivePinia()!;
   const host = computed(() => {
     const state = snapshot();
-    if (state.localOnly) return uiProject.host;
-    return state.mobile ? (state.scene.filtered ? apiProject.host : '') : state.host;
+    if (state.localOnly) return story.local.host;
+    return state.mobile ? (state.scene.filtered ? story.remote.host : '') : state.host;
   });
   const linux = computed(() => {
     const state = snapshot();
     if (state.localOnly) return false;
-    return state.host === undefined ? state.scene.linux : state.host === apiProject.host;
+    return state.host === undefined ? state.scene.linux : state.host === story.remote.host;
   });
   const current = computed(() => (linux.value ? 'linux' : ''));
   const machines = ref<Machine[]>([
-    { id: '', name: uiProject.host, light: '已连接' },
-    { id: 'linux', name: apiProject.host, light: '已连接' },
+    { id: '', name: story.local.host, light: '已连接' },
+    { id: 'linux', name: story.remote.host, light: '已连接' },
   ]);
   const directory = deviceDirectory(
     computed(() => !host.value),
@@ -57,8 +57,8 @@ export function provideDemoDirectory(snapshot: () => DemoState) {
     const { sent, replied, read, done } = snapshot().scene;
     return [sent, replied, read, done].join();
   });
-  const rows = ref(directoryRows(snapshot().scene, tr));
-  watch(activityKey, () => (rows.value = directoryRows(snapshot().scene, tr)));
+  const rows = ref(directoryRows(story, snapshot().scene, tr));
+  watch(activityKey, () => (rows.value = directoryRows(story, snapshot().scene, tr)));
   const owners = machines.value.map((machine, i) => {
     const pinia = createPinia();
     disableDevicePersistence(pinia);
@@ -102,7 +102,7 @@ export function provideDemoDirectory(snapshot: () => DemoState) {
   );
   provide(controlsKey, {
     directory,
-    name: () => (linux.value ? apiProject.host : uiProject.host),
+    name: () => (linux.value ? story.remote.host : story.local.host),
     picker: noop,
   });
   return { linux, current, all: directory.enabled };

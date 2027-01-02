@@ -66,12 +66,12 @@ watch(
   <div ref="stage" class="devices" :class="{ focus: phoneFocus }">
     <div class="computer-crop">
       <div class="computer">
-        <DemoWorkspace :scene="desktop" :host="host" @ready="ready++" />
+        <DemoWorkspace story="devices" :scene="desktop" :host="host" @ready="ready++" />
       </div>
     </div>
     <div class="handset">
       <PhoneStatus class="absolute inset-x-0 top-0 z-10" />
-      <DemoWorkspace :scene="scene" mobile @ready="ready++" />
+      <DemoWorkspace story="devices" :scene="scene" mobile @ready="ready++" />
     </div>
     <DemoPointer :pointer="pointer" />
   </div>

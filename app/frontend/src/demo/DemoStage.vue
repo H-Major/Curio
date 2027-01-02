@@ -18,13 +18,14 @@ import { useBranchStore, useProjectStore, useSettingsStore } from '@/stores';
 import { useDisplayText } from '@/lib/displayText';
 import { createEmptyQuestionDraftSlot } from '@/lib/attachmentHelpers';
 import { fileSlideMs } from '@/components/intro/previewTour';
-import { apiProject, uiProject } from '@/components/intro/conversation';
+import { stories } from '@/components/intro/conversation';
 import { catalog, conversation, reference } from './fixtures';
 import { provideDemoDirectory } from './directory';
 import type { DemoState } from './frame';
 
 const props = defineProps<{ snapshot: DemoState }>();
 const tr = useDisplayText();
+const story = stories[props.snapshot.story ?? 'preview'];
 const mobile = computed(() => !!props.snapshot.mobile);
 const bar = computed(() => !mobile.value && !props.snapshot.localOnly);
 const scene = computed(() => props.snapshot.scene);
@@ -52,27 +53,27 @@ settings.accountCapabilities = { harnesses: catalog(!!props.snapshot.model) };
 settings.isInitialized = true;
 const projects = useProjectStore();
 const branches = useBranchStore();
-const { linux, all, current } = provideDemoDirectory(() => props.snapshot);
+const { linux, all, current } = provideDemoDirectory(() => props.snapshot, story);
 const layout = provideSidebarLayout({ ...useWorkspaceViewport(), isMobile: mobile });
 const right = provideRightSidebar(mobile);
 const id = computed(() => (linux.value ? 'source' : 'client'));
 const machines = computed(() => [
-  { id: 'linux', name: 'Linux', status: tr('已连接'), light: '已连接' as const },
+  { id: 'linux', name: story.remote.host, status: tr('已连接'), light: '已连接' as const },
 ]);
 
 watch(
   () => props.snapshot,
   (snapshot) => {
     if (snapshot.model) return;
-    const branch = conversation(snapshot.scene, linux.value, !!snapshot.paging, tr);
-    projects.currentId = linux.value ? apiProject.name : uiProject.name;
+    const branch = conversation(snapshot.scene, linux.value, story, tr);
+    projects.currentId = linux.value ? story.remote.name : story.local.name;
     branches.currentBranchId = branch.id;
     branches.branchesById[branch.id] = branch;
     const draft = createEmptyQuestionDraftSlot(branch.id);
     draft.question = snapshot.scene.draft;
     if (snapshot.tools?.referenced) draft.focusAttachmentIds = ['0'];
     branches.questionDraftsByBranch[branch.id] = draft;
-    branches.referenceDrafts[branch.id] = snapshot.scene.reference ? [reference(tr)] : [];
+    branches.referenceDrafts[branch.id] = snapshot.scene.reference ? [reference(story, tr)] : [];
   },
   { immediate: true },
 );
@@ -89,7 +90,7 @@ watch(
     if (right.active.value === 'files') {
       const view = tabView(right.tabs.current.value);
       view.folders = ['src', 'tests'];
-      view.path = tab && !tools.value?.opened ? 'src/api.ts' : 'src/search.ts';
+      view.path = tab ? (tools.value?.opened ? 'src/oxygen.ts' : 'src/dive.ts') : 'src/search.ts';
     }
   },
   { immediate: true },
@@ -103,14 +104,14 @@ watch(
 watch(
   () => tools.value?.opened,
   (opened) => {
-    if (tools.value) right.openFile(opened ? 'src/search.ts' : 'src/api.ts');
+    if (tools.value) right.openFile(opened ? 'src/oxygen.ts' : 'src/dive.ts');
   },
 );
 watch(
   () => tools.value?.diff,
   async (diff) => {
     await nextTick();
-    if (diff) document.querySelector<HTMLButtonElement>('button[title="src/search.ts"]')?.click();
+    if (diff) document.querySelector<HTMLButtonElement>('button[title="src/oxygen.ts"]')?.click();
   },
 );
 </script>
@@ -121,7 +122,7 @@ watch(
     <div v-if="!mobile" class="demo-lights" aria-hidden="true" />
     <MachineStrip
       v-if="bar"
-      :local-name="uiProject.host"
+      :local-name="story.local.host"
       :tabs="machines"
       :all="all"
       :current="current"

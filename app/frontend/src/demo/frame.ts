@@ -1,5 +1,6 @@
 // Importing this tiny entry in the host resolves its fingerprinted URL. The
 // workspace itself runs only in the embedded document, with its own Vue runtime.
+import type { StoryId } from '@/components/intro/conversation';
 import type { Scene } from '@/components/intro/previewTour';
 
 export interface DemoState {
@@ -7,7 +8,7 @@ export interface DemoState {
   mobile?: boolean;
   host?: string;
   localOnly?: boolean;
-  paging?: boolean;
+  story?: StoryId;
   model?: { id: string; page: 'model' | 'harness' | null };
   tools?: {
     playing: boolean;

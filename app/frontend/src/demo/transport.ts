@@ -2,34 +2,27 @@ import { watch, type Ref } from 'vue';
 import type { CurioTransport } from '@/api/transport';
 import type { DemoState } from './frame';
 import type { BranchAttachmentsResponse } from '@/types/api';
+import { stories } from '@/components/intro/conversation';
 import { translateIntro } from '@/components/intro/language';
 
 const commits = [
-  { hash: 'a4231d8', title: '添加加载更多按钮', author: 'Mia' },
-  { hash: 'b7695a2', title: '提取搜索请求方法', author: 'Alex' },
-  { hash: '5e2c9f4', title: '调整移动端结果列表间距', author: 'Mia' },
-  { hash: '84bbdf3', title: '补充搜索框清空测试', author: 'Alex' },
+  { hash: 'a4231d8', title: '添加水下补给气泡', author: 'Mia' },
+  { hash: 'b7695a2', title: '绘制潜艇氧气条', author: 'Alex' },
+  { hash: '5e2c9f4', title: '调整潜艇下潜速度', author: 'Mia' },
+  { hash: '84bbdf3', title: '铺设珊瑚礁关卡', author: 'Alex' },
 ];
-const patch = `@@ -3,13 +3,14 @@
- export async function find(q: string) {
-   const first = await search(q)
-   const results = [...first.items]
--  let page = 2
-+  let cursor = first.next_cursor
+const patch = `@@ -1,7 +1,8 @@
+ const BUBBLE = 25
++const CAPACITY = 100
 
-   async function loadMore() {
--    const data = await search(q, page)
--    page += 1
-+    if (!cursor) return
-+    const data = await search(q, cursor)
-+    cursor = data.next_cursor
-     results.push(...data.items)
-   }
+ export function refill(oxygen: number) {
+-  return oxygen + BUBBLE
++  return Math.min(CAPACITY, oxygen + BUBBLE)
+ }
 
-   return { results, loadMore }
- }`;
+ export function breathe(oxygen: number) {`;
 const sources: Record<string, string> = {
-  'src/api.ts': `export async function search(
+  'src/search.ts': `export async function search(
   q: string,
   cursor?: string
 ) {
@@ -40,22 +33,38 @@ const sources: Record<string, string> = {
   const response = await fetch(url)
   return response.json()
 }`,
-  'src/search.ts': `import { search } from './api'
+  'src/dive.ts': `import { breathe, refill } from './oxygen'
 
-export async function find(q: string) {
-  const first = await search(q)
-  const results = [...first.items]
-  let cursor = first.next_cursor
-
-  async function loadMore() {
-    if (!cursor) return
-    const data = await search(q, cursor)
-    cursor = data.next_cursor
-    results.push(...data.items)
-  }
-
-  return { results, loadMore }
+export function dive(
+  oxygen: number,
+  hitBubble: boolean
+) {
+  return hitBubble
+    ? refill(oxygen)
+    : breathe(oxygen)
 }`,
+  'src/oxygen.ts': `const BUBBLE = 25
+const CAPACITY = 100
+
+export function refill(oxygen: number) {
+  return Math.min(CAPACITY, oxygen + BUBBLE)
+}
+
+export function breathe(oxygen: number) {
+  return Math.max(0, oxygen - 1)
+}`,
+  'tests/oxygen.test.ts': `import { expect, it } from 'vitest'
+import { breathe, refill } from '../src/oxygen'
+
+it('adds 25 per bubble', () => {
+  expect(refill(40)).toBe(65)
+})
+it('caps oxygen at 100', () => {
+  expect(refill(90)).toBe(100)
+})
+it('stops at zero', () => {
+  expect(breathe(0)).toBe(0)
+})`,
   'tests/search.test.ts': `it('uses q', async () => {
   await search('curio')
   expect(fetch).toHaveBeenCalledWith(
@@ -63,19 +72,29 @@ export async function find(q: string) {
   )
 })`,
 };
-const changes = ['src/search.ts', 'tests/search.test.ts'].map((path) => ({
-  path,
-  xy: '.M',
-  original_path: '',
-}));
-const files: Record<string, string[]> = {
+function modified(paths: string[]) {
+  return paths.map((path) => ({
+    path,
+    xy: '.M',
+    original_path: '',
+  }));
+}
+const previewChanges = modified(['src/search.ts', 'tests/search.test.ts']);
+const diveChanges = modified(['src/oxygen.ts', 'tests/oxygen.test.ts']);
+const previewFiles: Record<string, string[]> = {
   '': ['src', 'tests', 'index.html', 'package.json', 'README.md'],
   src: ['api.ts', 'search.ts', 'SearchPage.vue', 'styles.css'],
   tests: ['search.test.ts'],
 };
 
+const diveFiles: Record<string, string[]> = {
+  ...previewFiles,
+  src: ['dive.ts', 'oxygen.ts', 'Reef.vue', 'styles.css'],
+  tests: ['oxygen.test.ts'],
+};
+
 function materials(branch_id: string, english: boolean): BranchAttachmentsResponse {
-  const names = ['搜索接口说明.pdf', '分页交互稿.png', '搜索测试用例.xlsx'];
+  const names = ['潜艇关卡设计.pdf', '珊瑚礁像素图.png', '氧气补给数值表.xlsx'];
   return {
     branch_id,
     tip_version_id: null,
@@ -102,14 +121,14 @@ function materials(branch_id: string, english: boolean): BranchAttachmentsRespon
 
 function output(state?: DemoState) {
   const tools = state?.tools;
-  const prompt = '\x1b[36m~/search-ui\x1b[0m ❯ ';
+  const prompt = `\x1b[36m~/${stories.tools.local.name}\x1b[0m ❯ `;
   return (
     prompt +
-    'git status --short\r\n M src/search.ts\r\n M tests/search.test.ts\r\n\r\n' +
+    'git status --short\r\n M src/oxygen.ts\r\n M tests/oxygen.test.ts\r\n\r\n' +
     prompt +
     (tools?.command ?? '') +
     (tools?.passed
-      ? '\r\n\r\n \x1b[32m✓ tests/search.test.ts (3 tests) 18ms\x1b[0m\r\n   ✓ loads the first page\r\n   ✓ uses the next cursor\r\n   ✓ stops at the last page\r\n\r\n Test Files  1 passed (1)\r\n Tests       3 passed (3)\r\n\r\n' +
+      ? '\r\n\r\n \x1b[32m✓ tests/oxygen.test.ts (3 tests) 18ms\x1b[0m\r\n   ✓ adds 25 per bubble\r\n   ✓ caps oxygen at 100\r\n   ✓ stops at zero\r\n\r\n Test Files  1 passed (1)\r\n Tests       3 passed (3)\r\n\r\n' +
         prompt
       : '')
   );
@@ -124,6 +143,8 @@ export function demoTransport(state: Ref<DemoState | undefined>): CurioTransport
   ) {
     const { action, path = '', cursor = 0 } = body;
     if (operation === '/development/files') {
+      const files = state.value?.tools ? diveFiles : previewFiles;
+      const changes = state.value?.tools ? diveChanges : previewChanges;
       switch (action) {
         case 'worktrees':
           return { views: [] };
@@ -134,10 +155,7 @@ export function demoTransport(state: Ref<DemoState | undefined>): CurioTransport
           };
         case 'read':
           return {
-            text:
-              path === 'src/search.ts' && !state.value?.tools
-                ? sources['src/api.ts']
-                : sources[path],
+            text: sources[path],
             revision: '1',
           };
         case 'tree_status':
@@ -156,7 +174,14 @@ export function demoTransport(state: Ref<DemoState | undefined>): CurioTransport
             truncated: false,
           };
         case 'history':
-          return { commits: commits.map((c) => ({ ...c, date: '2026-12-01' })), next_offset: null };
+          return {
+            commits: commits.map((c) => ({
+              ...c,
+              title: translateIntro(c.title, !!state.value?.english),
+              date: '2026-12-01',
+            })),
+            next_offset: null,
+          };
         case 'diff':
           return { text: patch, truncated: false };
       }
@@ -166,7 +191,7 @@ export function demoTransport(state: Ref<DemoState | undefined>): CurioTransport
         {
           id: 'shell',
           command: 'zsh',
-          path: '/Users/mia/Projects/search-ui',
+          path: '/Users/mia/Projects/' + stories.tools.local.name,
           run_id: null,
           exit_code: null,
         },

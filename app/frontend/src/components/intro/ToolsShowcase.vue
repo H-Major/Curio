@@ -1,26 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { useDisplayText } from '@/lib/displayText';
 import { initialScene } from './previewTour';
-import { pagination } from './conversation';
 import DemoWorkspace from './DemoWorkspace.vue';
 import DemoPointer from './DemoPointer.vue';
 import { useIntroEnglish } from './language';
 import { playSteps, useTourPointer, useCameraWidth } from './tour';
 
 const props = defineProps<{ playing: boolean }>();
-const tr = useDisplayText();
 const ready = ref(false);
-const chat = computed(() => ({
-  ...initialScene(),
-  asked: true,
-  sent: true,
-  replied: true,
-  read: true,
-  done: true,
-  acknowledgment: tr('好的，我来确认一下。'),
-  result: tr(pagination.frontend.result),
-}));
+const chat = initialScene();
 const stage = ref<HTMLElement>();
 const width = useCameraWidth(stage);
 const scale = computed(() => Math.min(1, (width.value * 0.92) / 660));
@@ -41,7 +29,7 @@ function* play() {
   yield* click('terminal');
   tab.value = 'terminal';
   yield 500;
-  for (const letter of 'pnpm vitest run search --reporter=verbose') {
+  for (const letter of 'pnpm vitest run oxygen --reporter=verbose') {
     command.value += letter;
     yield 52;
   }
@@ -91,7 +79,7 @@ watch(
     <div class="computer" :style="{ scale, top: 18 * scale + 'px' }">
       <DemoWorkspace
         :scene="chat"
-        paging
+        story="tools"
         :tools="{ playing, tab, opened, command, passed, diff, referenced }"
         @ready="ready = true"
       />

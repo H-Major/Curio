@@ -15,7 +15,7 @@ const scale = computed(() =>
 const { scene, pointer } = usePreviewTour(
   stage,
   () => props.playing && ready.value,
-  () => 'paging',
+  () => 'agents',
 );
 </script>
 
@@ -31,10 +31,10 @@ const { scene, pointer } = usePreviewTour(
             (scene.dragging || scene.reference || scene.asked),
         }"
       >
-        <DemoWorkspace :scene="scene" paging @ready="ready = true" />
+        <DemoWorkspace :scene="scene" story="agents" @ready="ready = true" />
       </div>
     </div>
-    <DemoPointer :pointer="pointer" :dragging="scene.dragging" />
+    <DemoPointer story="agents" :pointer="pointer" :dragging="scene.dragging" />
   </div>
 </template>
 

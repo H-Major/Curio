@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { MousePointer2 } from 'lucide-vue-next';
 import SessionTag from '../workspace/SessionTag.vue';
 import { useDisplayText } from '@/lib/displayText';
-import { apiProject, backend } from './conversation';
+import { stories, type StoryId } from './conversation';
 import type { TourPointer } from './tour';
 
-defineProps<{ pointer: TourPointer; dragging?: boolean }>();
+const props = defineProps<{ pointer: TourPointer; dragging?: boolean; story?: StoryId }>();
+const remote = computed(() => stories[props.story ?? 'preview'].remote);
 const tr = useDisplayText();
 </script>
 
@@ -19,7 +21,11 @@ const tr = useDisplayText();
     <SessionTag
       v-if="dragging"
       class="drag-label"
-      :session="{ name: tr(backend.title), model: backend.model, icon_color: apiProject.icon_color }"
+      :session="{
+        name: tr(remote.sessions[0].title),
+        model: remote.sessions[0].model,
+        icon_color: remote.icon_color,
+      }"
       :expanded="false"
       drag-preview
     />
