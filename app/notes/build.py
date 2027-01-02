@@ -14,7 +14,10 @@ with tempfile.TemporaryDirectory(dir=out) as temp:
     remote = workspace / "remote"
     for name in ("src", "public"):
         shutil.copytree(root.parent / "frontend" / name, front / name)
-    for name in ("index.html", "package.json", "pageShell.mjs", "remoteBuild.mjs"):
+    for name in (
+        "index.html", "package.json", "pageShell.mjs", "remoteBuild.mjs",
+        "tsconfig.json", "tsconfig.app.json", "tsconfig.node.json",
+    ):
         shutil.copyfile(root.parent / "frontend" / name, front / name)
     (front / "node_modules").symlink_to(root.parent / "frontend/node_modules")
     remote.mkdir()
