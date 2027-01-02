@@ -972,6 +972,24 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
     const tabs = shell.findAll('[role=tab]');
     expect(tabs[0]!.text()).toBe('全部设备');
     expect(tabs[0]!.find('.device-light').exists()).toBe(false);
+    expect(tabs[1]!.text()).toBe('Host A');
+    expect(tabs[1]!.attributes('title')).toBe('Host A');
+    await shell.get('[aria-label="添加电脑"]').trigger('click');
+    const info = () =>
+      shell
+        .findAll('.machine-menu .pick')
+        .find((button) => button.text().includes('Host A'))!
+        .findAll('small')
+        .map((cell) => cell.text());
+    expect(info()).toEqual(['Linux', '中转', '42 ms']);
+    const connected = { machine_id: 'A', link_id: 'A', view_id: view, state: 'ready' };
+    receive('link.changed', { ...connected, mode: 'p2p' });
+    await flushPromises();
+    expect(info()).toEqual(['Linux', 'P2P', '—']);
+    receive('link.changed', { ...connected, mode: 'lan', rtt_ms: 0 });
+    await flushPromises();
+    expect(info()).toEqual(['Linux', '局域网', '0 ms']);
+    await shell.get('[aria-label="添加电脑"]').trigger('click');
     const indicators = () =>
       tabs.slice(1).map((tab) => {
         const light = tab.get('.device-light');

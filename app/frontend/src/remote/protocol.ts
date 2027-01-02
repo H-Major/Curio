@@ -64,6 +64,7 @@ export type NodeState = {
   enabled: boolean;
   name: string;
   machine_id?: string;
+  platform?: string;
   has_pin: boolean;
   account?: Account;
   allow_inbound: boolean;

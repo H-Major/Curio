@@ -232,6 +232,7 @@ async def test_disabled(tmp_path):
     async with accounts(tmp_path) as (owner,):
         state = await owner.get("/remote/state")
         assert not state["enabled"] and owner.app.state.remote.agent is None
+        assert state["platform"] == owner.app.state.remote.machine()["platform"]
         patch = {"if-match": f'"{state["revision"]}"'}
         await owner.request(
             "PATCH",

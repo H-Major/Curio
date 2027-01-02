@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import sys
 from contextlib import suppress
 from contextvars import Context
 from dataclasses import dataclass
@@ -12,6 +11,7 @@ from uuid import UUID
 
 from db import Fault, file_io, require, uid
 from identity.common import Principal, Revocation, revision, stamp
+from local_programs import host_platform
 from session_messaging.network import ChannelGrant, Peer
 
 from .agent import Agent, version
@@ -122,11 +122,10 @@ class Supervisor:
                     self.end_link(grant.link, grant.host, "ACCESS_REVOKED")
 
     def machine(self):
-        platform = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
         return {
             "machine_id": self.config.machine_id,
             "name": self.config.name,
-            "platform": platform,
+            "platform": host_platform(),
             "host_epoch": self.host_epoch,
             "version": version(),
             "policy": self.config.policy.model_dump(),
@@ -137,6 +136,7 @@ class Supervisor:
             exclude={"pin", "owner_id", "secret_ref", "version"}
         )
         state.update(
+            platform=host_platform(),
             has_pin=bool(self.config.pin),
             status=self.status,
             inbound=[

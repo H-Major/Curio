@@ -33,7 +33,7 @@ const tr = useDisplayText();
   <p v-if="username" class="break-all px-2 py-1 text-xs text-[var(--text-muted)]">
     {{ username }}
   </p>
-  <button v-if="!portal" class="pick" :class="{ 'min-h-11': mobile }" @click="emit('local')">
+  <button v-if="mobile && !portal" class="pick min-h-11" @click="emit('local')">
     <Monitor :size="16" /> {{ tr('本机')
     }}<Check v-if="!current && !all" class="ml-auto" :size="16" />
   </button>

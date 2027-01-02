@@ -195,7 +195,7 @@ function menu(event: Pick<MouseEvent, 'currentTarget'>, closeDrawer?: () => void
   const box = anchor.value.getBoundingClientRect();
   picker.value = {
     top: Math.max(8, Math.min(box.bottom + 5, window.innerHeight - 160)),
-    left: isMobile.value ? 8 : Math.max(8, Math.min(box.left - 18, window.innerWidth - 286)),
+    left: isMobile.value ? 8 : box.left - 18,
   };
   notice.value = '';
   node?.checkSignal?.(() => !!picker.value);
@@ -329,35 +329,66 @@ function light(tab: Tab): ConnectionLight {
   if (phase === 'ready' && !tab.endpoint?.available.value) return '连接中';
   return labels[phase];
 }
+function latencyLabel(link: Link) {
+  return link.rtt_ms == null ? '' : Math.round(link.rtt_ms) + ' ms';
+}
 function status(link?: Link) {
   if (!link) return '连接中';
   if (link.error === 'NO_COMMON_PATH') return '两端没有共同允许的连接方式。';
   if (link.error === 'DIRECT_UNAVAILABLE') return '当前网络未能直连，已禁止中转。';
   if (link.probe_state === 'recovering') return '正在恢复连接';
   if (link.state === 'ready' && link.mode) {
-    const latency = link.rtt_ms == null ? '' : Math.round(link.rtt_ms) + ' ms';
+    const latency = latencyLabel(link);
     return pathLabels[link.mode] + (latency ? ' · ' + latency : '');
   }
   return (labels[link.state] ?? '连接中') + (link.position ? ' · 第 ' + link.position + ' 位' : '');
 }
-function pickerStatus(machine: Machine) {
-  const tab = tabs.find((t) => t.id === machine.machine_id);
-  if (tab?.link) return status(tab.link);
-  return platformName(machine.platform);
-}
-function machineTab(t: Tab, picker = false) {
-  const message = picker && (t.error ||
-    (t.recovering && t.link?.state === 'offline' && labels.reconnecting) ||
-    (t === pending.value && t.link?.state === 'ready' && '正在打开工作区'));
+const routeLabels = { lan: '局域网', p2p: 'P2P', relay: '中转' };
+const pickerRows = computed(() => {
+  const rows = candidates.value.map((machine) => {
+    const link = tabs.find((t) => t.id === machine.machine_id)?.link;
+    const mode =
+      link?.state === 'ready' && link.probe_state !== 'recovering' ? link.mode : undefined;
+    const duplicate = machines.value.some(
+      (m) => m.name === machine.name && m.machine_id !== machine.machine_id,
+    );
+    return {
+      machine,
+      id: machine.machine_id,
+      name: machine.name,
+      suffix: duplicate ? machine.machine_id.slice(-5) : '',
+      platform: platformName(machine.platform ?? ''),
+      route: mode ? routeLabels[mode] : '',
+      latency: mode && link ? latencyLabel(link) : '',
+    };
+  });
+  if (props.portal || isMobile.value) return rows;
+  const local = {
+    machine: undefined,
+    id: '',
+    name: state.value?.name ? '本机 · ' + state.value.name : '本机',
+    suffix: '',
+    platform: platformName(state.value?.platform ?? ''),
+    route: '',
+    latency: '',
+  };
+  return [local, ...rows];
+});
+function machineTab(t: Tab) {
   return {
     id: t.id,
     name: t.name,
     alias: t.alias,
     light: light(t),
     activity: t.activity.value,
-    status: message || status(t.link),
-    route: t.link?.state === 'ready' && t.link.probe_state !== 'recovering' ? t.link.mode : undefined,
   };
+}
+function pickerTab(t: Tab) {
+  const message =
+    t.error ||
+    (t.recovering && t.link?.state === 'offline' && labels.reconnecting) ||
+    (t === pending.value && t.link?.state === 'ready' && '正在打开工作区');
+  return { ...machineTab(t), status: message || status(t.link) };
 }
 function drop(at: number) {
   if (dragging.value) {
@@ -549,7 +580,7 @@ onBeforeUnmount(end);
       :local-activity="localRuns?.machineActivity"
       :current="current"
       :all="all"
-      :tabs="tabs.map(t => machineTab(t))"
+      :tabs="tabs.map(machineTab)"
       @all="selectDeviceTab()"
       @single="selectDeviceTab"
       @drag="i => dragging = i === undefined ? undefined : tabs[i]"
@@ -585,7 +616,7 @@ onBeforeUnmount(end);
           {{ username }}
         </p>
         <button v-for="m in machines" :key="m.machine_id" class="pick" @click="choose(m)">
-          <Monitor :size="17" />{{ m.name }}<small>{{ pickerStatus(m) }}</small
+          <Monitor :size="17" />{{ m.name }}<small>{{ platformName(m.platform) }}</small
           ><ArrowRight class="ml-auto" :size="16" />
         </button>
         <p v-if="!machines.length" class="text-sm leading-6 text-[var(--text-secondary)]">
@@ -666,7 +697,8 @@ onBeforeUnmount(end);
         v-if="picker"
         class="panel machine-menu fixed"
         :style="{
-          left: picker.left + 'px',
+          '--menu-left': picker.left + 'px',
+          '--menu-width': creating ? '270px' : '440px',
           top: picker.top + 'px',
           '--menu-top': picker.top + 'px',
         }"
@@ -696,7 +728,7 @@ onBeforeUnmount(end);
             :username="username"
             :all="all"
             :current="current"
-            :tabs="tabs.map(t => machineTab(t, true))"
+            :tabs="isMobile ? tabs.map(pickerTab) : []"
             @all="selectAll"
             @local="choose()"
             @select="i => selectTab(tabs[i])"
@@ -709,17 +741,25 @@ onBeforeUnmount(end);
             </button>
           </template>
           <template v-if="!portal || !isMobile || adding">
-            <button v-for="m in candidates" :key="m.machine_id" class="pick" @click="choose(m)">
+            <button
+              v-for="row in pickerRows"
+              :key="row.id"
+              class="pick"
+              :class="{ 'device-row': !isMobile }"
+              @click="choose(row.machine)"
+            >
               <ConnectionDot v-if="isMobile" state="未连接" />
-              <Monitor class="shrink-0" :size="16" /><span class="truncate">{{ m.name }}</span
-              ><small
-                >{{ pickerStatus(m) }}
-                {{
-                  machines.filter((item) => item.name === m.name).length > 1
-                    ? m.machine_id.slice(-5)
-                    : ''
-                }}</small
-              ><Check v-if="!all && current === m.machine_id" class="ml-auto" :size="16" />
+              <Monitor class="shrink-0" :size="16" />
+              <span class="flex min-w-0 items-center gap-1" :title="row.name">
+                <span class="truncate">{{ row.name }}</span>
+                <small v-if="row.suffix" class="shrink-0">{{ row.suffix }}</small>
+              </span>
+              <small class="truncate" :title="row.platform">{{ row.platform || '—' }}</small>
+              <template v-if="!isMobile">
+                <small>{{ row.route || '—' }}</small>
+                <small class="text-right tabular-nums">{{ row.latency || '—' }}</small>
+              </template>
+              <Check v-if="!all && current === row.id" class="ml-auto" :size="16" />
             </button>
             <p v-if="gate && !candidates.length" class="p-3 text-xs text-[var(--text-muted)]">
               {{ warning || (isMobile && tabs.length ? '暂无其他在线电脑' : '暂无在线电脑') }}
@@ -852,7 +892,7 @@ onBeforeUnmount(end);
 }
 .mobile-menu {
   .panel.machine-menu {
-    width: min(360px, calc(100vw - 16px));
+    --menu-size: min(360px, calc(100vw - 16px));
   }
   .pick {
     min-height: 44px;
@@ -871,7 +911,9 @@ onBeforeUnmount(end);
   max-height: 75dvh;
 }
 .machine-menu {
-  width: min(270px, 95vw);
+  --menu-size: min(var(--menu-width), calc(100vw - 16px));
+  width: var(--menu-size);
+  left: clamp(8px, var(--menu-left), 100vw - var(--menu-size) - 8px);
   max-height: min(75dvh, calc(100dvh - var(--menu-top) - 8px));
 }
 .sheet {
@@ -890,6 +932,30 @@ onBeforeUnmount(end);
   padding: 9px;
   border-radius: 8px;
   text-align: left;
+}
+.device-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 88px 44px 64px 16px;
+}
+.device-row small {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+@media (max-width: 419px) {
+  .device-row {
+    grid-template-columns: 16px minmax(0, 1fr) 44px 64px 16px;
+    row-gap: 2px;
+  }
+  .device-row > span {
+    grid-column: 2 / 5;
+  }
+  .device-row > small:first-of-type {
+    grid-column: 2;
+  }
+  .device-row > svg:last-child {
+    grid-area: 1 / 5;
+  }
 }
 .field {
   min-width: 0;

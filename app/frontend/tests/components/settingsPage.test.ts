@@ -657,6 +657,7 @@ it.each([false, true])('切换电脑的添加连接打开本机远程连接设�
     enabled: signedIn,
     allow_inbound: false,
     name: '工作电脑',
+    platform: 'macos',
     origin: 'https://relay.example.org',
     account: signedIn
       ? { username: 'Test_User', site_id: 'site', relay_account_id: 'user', login_id: 'session' }
@@ -684,7 +685,9 @@ it.each([false, true])('切换电脑的添加连接打开本机远程连接设�
   if (signedIn) {
     const menu = shell.get('section[aria-label="切换电脑"]');
     expect(menu.get('p').text()).toBe('Test_User');
-    expect(menu.get('small').text()).toBe('Linux');
+    expect(choices()[0]!.text()).toContain('本机 · 工作电脑');
+    expect(choices()[0]!.get('small').text()).toBe('macOS');
+    expect(choices()[1]!.get('small').text()).toBe('Linux');
     await choices().find((b) => b.text().includes(machine.name))!.trigger('click');
     expect(shell.get('[role=tab][aria-selected=true]').text()).toBe('全部设备');
     expect(switcher.attributes('aria-expanded')).toBe('false');
