@@ -301,7 +301,7 @@ it('中转站页眉和十一个下载入口共用服务端确认的正式版，�
     expect(page.get('#download .subtitle').text()).toMatch(/v8\.1\.10\s*Stable/);
     const links = page.findAll('#download a');
     expect(links).toHaveLength(11);
-    const arm = links.filter((link) => link.text().includes('ARM64'));
+    const arm = page.findAll('#download tbody tr:nth-child(-n+2) td:last-child a');
     expect(arm.map((link) => link.attributes('href')?.split('Curio-8.1.10-')[1])).toEqual([
       'windows-arm64-setup.exe', 'windows-arm64-portable.zip',
       'linux-aarch64.AppImage', 'linux-arm64.deb', 'linux-arm64.tar.gz',
@@ -341,17 +341,17 @@ it('介绍页默认使用中文，在普通与体验模式下均独立渲染且�
     expect(normal.get('.hero').text()).toContain('桌面端');
     expect(normal.text()).not.toMatch(/普通用户|多用户模式|多用户系统|体验模式|体验链接|体验区/);
     const download = normal.get('#download');
-    const platforms = download.findAll('li');
-    expect(platforms.map((row) => row.get('h3').text())).toEqual(['Windows', 'macOS', 'Linux']);
+    const platforms = download.findAll('tbody tr');
+    expect(platforms.map((row) => row.get('th').text())).toEqual(['Windows', 'Linux', 'macOS']);
+    expect(download.findAll('thead th').slice(1).map((cell) => cell.text())).toEqual(['x86_64', 'ARM64']);
     const { version, prerelease } = downloadRelease;
     const hasArm = version.localeCompare('0.5.13', 'en', { numeric: true }) > 0;
-    expect(platforms.map((row) => row.findAll('a').map((link) => link.text()))).toEqual([
-      hasArm ? ['EXE x64', 'ZIP x64', 'EXE ARM64', 'ZIP ARM64'] : [expect.stringMatching(/\.exe.*推荐/), expect.stringContaining('ZIP')],
-      ['.dmg'],
-      hasArm
-        ? ['AppImage x86_64', '.deb x86_64', 'tar.gz x86_64', 'AppImage ARM64', '.deb ARM64', 'tar.gz ARM64']
-        : ['AppImage', '.deb', 'tar.gz'],
-    ]);
+    expect(platforms.map((row) => row.findAll('button:disabled').length)).toEqual(
+      hasArm ? [0, 0, 0] : [2, 3, 0],
+    );
+    expect(download.find('button[href]').exists()).toBe(false);
+    expect(platforms[0].get('a').text()).toMatch(/\.exe.*推荐/);
+    expect(platforms[2].get('td:last-child a').text()).toBe('.dmg');
     expect(download.text()).toContain(`v${version}`);
     expect(download.get('.subtitle span').text()).toBe(prerelease ? '预发布' : '正式版');
     const base = `https://github.com/H-Major/Curio/releases/download/v${version}/Curio-${version}`;
@@ -359,11 +359,11 @@ it('介绍页默认使用中文，在普通与体验模式下均独立渲染且�
       `${base}-windows-x64-setup.exe`,
       `${base}-windows-x64-portable.zip`,
       ...(hasArm ? [`${base}-windows-arm64-setup.exe`, `${base}-windows-arm64-portable.zip`] : []),
-      `${base}-macos-arm64.dmg`,
       `${base}-linux-x86_64.AppImage`,
       `${base}-linux-amd64.deb`,
       `${base}-linux-x86_64.tar.gz`,
       ...(hasArm ? [`${base}-linux-aarch64.AppImage`, `${base}-linux-arm64.deb`, `${base}-linux-arm64.tar.gz`] : []),
+      `${base}-macos-arm64.dmg`,
     ]);
     expect(download.text()).toMatch(/Windows.*更多信息.*仍要运行/);
     expect(download.text()).toMatch(/macOS.*DMG.*应用程序/);

@@ -5,7 +5,7 @@ import { inject, onMounted, reactive, ref, watch } from 'vue';
 import type { Component } from 'vue';
 import { useIntroMotion } from './useIntroMotion';
 import { highlights, introQuestions, introRelease, modelIcons } from './content';
-import { ArrowDown, ArrowRight, ArrowUp, Download, Github, Monitor, Plus, Sparkles } from 'lucide-vue-next';
+import { ArrowDown, ArrowRight, ArrowUp, Clock3, Download, Github, Monitor, Plus, Sparkles } from 'lucide-vue-next';
 import githubMark from '@/components/intro/github-invertocat-white.svg';
 import IntroCopy from './IntroCopy.vue';
 import IntroSky from '@/components/intro/IntroSky.vue';
@@ -25,7 +25,11 @@ const { tr, english, toggleLanguage } = provideIntroLanguage();
 
 const { connect } = portalLinks(window.location.hostname);
 const demo = inject(experienceKey, null);
-const { headerVersion, downloadRelease, downloads } = introRelease(props.portal);
+const { headerVersion, downloadRelease, downloads, armPackages } = introRelease(props.portal);
+const architectures = [
+  { key: 'x64', label: 'x86_64' },
+  { key: 'arm64', label: 'ARM64' },
+] as const;
 const questions = introQuestions(!!demo);
 const { header, topMarker, compact, playingScenes } = useIntroMotion(() => props.layout);
 const previewMobile = ref(props.initialMobile);
@@ -37,7 +41,7 @@ const expanded = reactive(new Set<string>());
 // Resolve direct links after that layout, unless the visitor has already navigated away.
 onMounted(() => {
   const id = location.hash.slice(1);
-  if (id !== 'first-use' && id !== 'harnesses' && id !== 'agents' && id !== 'tools') return;
+  if (!['first-use', 'harnesses', 'agents', 'tools', 'download'].includes(id)) return;
   const target = document.getElementById(id);
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
@@ -248,52 +252,71 @@ function rememberQuestion(title: string, event: Event) {
           <p class="mt-2 px-3 text-center text-sm text-balance text-zinc-400">
             {{ tr('安装包由 GitHub 分发，国内下载可能较慢。如有需要，可尝试使用代理。') }}
           </p>
-          <ul class="mt-12 grid grid-cols-3 gap-y-8 divide-x divide-white/12 text-center sm:mt-16">
-            <li
-              v-for="platform in downloads"
-              :key="platform.name"
-              class="row-span-2 grid grid-rows-subgrid justify-items-center px-1.5 sm:px-5"
-            >
-              <div>
-                <img
-                  :src="platform.icon"
-                  alt=""
-                  width="64"
-                  height="64"
-                  class="mx-auto mb-4 size-10 invert sm:mb-6 sm:size-16"
-                />
-                <h3 class="text-base font-medium sm:text-2xl">{{ platform.name }}</h3>
-                <p class="mt-1 text-xs text-balance text-zinc-400 sm:text-sm">
-                  {{ tr(platform.architecture) }}
-                </p>
-              </div>
-              <div class="flex w-full max-w-64 flex-wrap content-start gap-2 sm:gap-3">
-                <a
-                  v-for="pkg in platform.packages"
-                  :key="pkg.label"
-                  :href="pkg.href"
-                  class="download-option"
-                  rel="noreferrer"
-                >
-                  <Download :size="17" aria-hidden="true" class="hidden md:block" />
-                  {{ tr(pkg.label) }}
-                  <span v-if="pkg.recommended" class="download-recommendation">
-                    <template v-if="english">
-                      <span class="download-recommendation-short">Best</span>
-                      <span class="download-recommendation-full">{{ tr('推荐') }}</span>
+          <table class="download-table" aria-labelledby="download-title">
+            <thead>
+              <tr>
+                <th scope="col">{{ tr('操作系统') }}</th>
+                <th v-for="arch in architectures" :key="arch.key" scope="col">{{ arch.label }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="platform in downloads" :key="platform.name">
+                <th scope="row">
+                  <div class="download-system">
+                    <img :src="platform.icon" alt="" width="34" height="34" class="invert" />
+                    <span>{{ platform.name }}</span>
+                  </div>
+                </th>
+                <td v-for="arch in architectures" :key="arch.key">
+                  <div v-if="platform[arch.key].length" class="download-options">
+                    <template v-for="pkg in platform[arch.key]" :key="pkg.label">
+                      <a
+                        v-if="pkg.href"
+                        :href="pkg.href"
+                        class="download-option"
+                        rel="noreferrer"
+                        :aria-label="platform.name + ' ' + arch.label + ' ' + tr(pkg.label)"
+                      >
+                        <Download :size="16" aria-hidden="true" />
+                        {{ tr(pkg.label) }}
+                        <span v-if="pkg.recommended" class="download-recommendation">
+                          {{ tr('推荐') }}
+                        </span>
+                      </a>
+                      <button
+                        v-else
+                        type="button"
+                        disabled
+                        class="download-option"
+                        :title="tr('暂未发布')"
+                        :aria-label="[platform.name, arch.label, tr(pkg.label), tr('暂未发布')].join(' ')"
+                      >
+                        <Clock3 :size="16" aria-hidden="true" />
+                        {{ tr(pkg.label) }}
+                      </button>
                     </template>
-                    <template v-else>{{ tr('推荐') }}</template>
+                  </div>
+                  <span v-else class="text-zinc-500">
+                    <span aria-hidden="true">—</span>
+                    <span class="sr-only">{{ tr('不支持') }}</span>
                   </span>
-                </a>
-              </div>
-            </li>
-          </ul>
-          <div class="mt-5 grid gap-y-3 text-sm leading-relaxed text-zinc-400 md:grid-cols-3">
-            <p class="px-3 md:px-5">
-              <strong class="md:sr-only">Windows&#x3000;</strong>{{ tr('当前版本尚未进行数字签名，首次运行时可能出现安全提示。点击') }}<strong>{{ tr('「更多信息」→「仍要运行」') }}</strong>{{ tr('。') }}
+                  <p v-if="platform.name === 'macOS' && arch.key === 'arm64'" class="download-requirement">
+                    {{ tr('Apple 芯片 · macOS 14+') }}
+                  </p>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="download-notes">
+            <p v-if="!armPackages">
+              <Clock3 :size="14" aria-hidden="true" class="inline-block align-[-2px]" />
+              {{ tr('Windows 和 Linux 的 ARM64 版本暂未发布。') }}
             </p>
-            <p class="px-3 md:px-5">
-              <strong class="md:sr-only">macOS&#x3000;</strong>{{ tr('打开 DMG，将 Curio 拖入') }}<strong>{{ tr('「应用程序」') }}</strong>{{ tr('文件夹，然后从那里启动。') }}
+            <p>
+              <strong>Windows&#x3000;</strong>{{ tr('当前版本尚未进行数字签名，首次运行时可能出现安全提示。点击') }}<strong>{{ tr('「更多信息」→「仍要运行」') }}</strong>{{ tr('。') }}
+            </p>
+            <p>
+              <strong>macOS&#x3000;</strong>{{ tr('打开 DMG，将 Curio 拖入') }}<strong>{{ tr('「应用程序」') }}</strong>{{ tr('文件夹，然后从那里启动。') }}
             </p>
           </div>
         </section>
@@ -733,40 +756,125 @@ h1 {
   aspect-ratio: 1;
   object-fit: contain;
 }
-.download-option {
-  position: relative;
-  display: inline-flex;
-  flex: 1 0 auto;
-  max-width: 100%;
+.download-table {
+  width: 100%;
+  table-layout: fixed;
+  margin-top: clamp(1.75rem, 4vw, 3rem);
+  text-align: center;
+}
+.download-table th {
+  font-weight: 500;
+}
+.download-table thead th {
+  padding-bottom: 0.875rem;
+  color: var(--brand-note);
+  font-size: 0.9375rem;
+}
+.download-table th:first-child {
+  width: 20%;
+  padding-left: 2%;
+  text-align: left;
+}
+.download-table tr {
+  border-bottom: 1px solid var(--brand-panel-border);
+}
+.download-table td {
+  padding: 1.5rem clamp(0.5rem, 2vw, 1.75rem);
+}
+.download-system, .download-options, .download-option {
+  display: flex;
   align-items: center;
+}
+.download-system {
+  gap: 0.875rem;
+  font-size: clamp(1.125rem, 2vw, 1.375rem);
+}
+.download-options {
   justify-content: center;
-  gap: 0.5rem;
-  min-height: clamp(44px, 5vw, 52px);
-  padding: 0.5rem clamp(0.25rem, 1vw, 1rem);
+  gap: 0.625rem;
+  flex-wrap: wrap;
+}
+.download-option {
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 44px;
+  padding: 0.5rem clamp(0.75rem, 1.15vw, 1.125rem);
   border: 1px solid var(--brand-panel-border);
   border-radius: 999px;
   background: var(--brand-panel);
   color: white;
-  font-size: clamp(0.75rem, 2vw, 1rem);
+  white-space: nowrap;
+  font-size: 0.9375rem;
   transition: background-color 0.18s;
 }
-.download-option:is(:hover, :focus-visible) {
+.download-option:disabled {
+  color: #868791;
+  background: #ffffff03;
+  cursor: not-allowed;
+}
+a.download-option:is(:hover, :focus-visible) {
   background: var(--brand-device-selected);
 }
-.download-option:first-child {
-  flex-basis: 100%;
-}
 .download-recommendation {
-  padding: 0 0.5rem;
+  padding: 0 0.45rem;
   border-radius: 999px;
   background: var(--brand-device-selected);
   color: var(--brand-link);
   font-size: 0.75rem;
   line-height: 1.25rem;
-  white-space: nowrap;
 }
-.download-recommendation-short {
-  display: none;
+.download-requirement, .download-notes {
+  color: var(--brand-note);
+  font-size: 0.875rem;
+}
+.download-requirement {
+  margin-top: 0.5rem;
+  text-wrap: balance;
+}
+.download-notes {
+  margin: 1.25rem 2% 0;
+  display: grid;
+  gap: 0.375rem;
+}
+@media (width < 1120px) {
+  .download-option {
+    font-size: 0.875rem;
+    padding-inline: 0.75rem;
+  }
+  .download-option > svg, .download-recommendation {
+    display: none;
+  }
+  .download-system img {
+    width: 28px;
+  }
+}
+@media (width < 800px) {
+  .download-table th:first-child {
+    width: 25%;
+    padding-left: 0;
+    text-align: center;
+  }
+  .download-table thead th {
+    font-size: 0.8125rem;
+  }
+  .download-table td {
+    padding: 1rem 0.25rem;
+  }
+  .download-system, .download-options {
+    flex-direction: column;
+    gap: 0.375rem;
+  }
+  .download-system {
+    font-size: clamp(0.8125rem, 3.6vw, 1rem);
+  }
+  .download-option {
+    width: min(100%, 12rem);
+    padding-inline: 0.125rem;
+    font-size: clamp(0.75rem, 3.3vw, 0.875rem);
+  }
+  .download-requirement {
+    font-size: 0.75rem;
+  }
 }
 summary::-webkit-details-marker {
   display: none;

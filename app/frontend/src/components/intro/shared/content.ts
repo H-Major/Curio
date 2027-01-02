@@ -58,54 +58,46 @@ export function introRelease(portal: boolean) {
     ? { version: published, prerelease: false }
     : bundledRelease;
   const headerVersion = portal ? `v${downloadRelease.version}` : APP_VERSION;
-  const asset = (suffix: string) => releaseAsset(suffix, downloadRelease.version);
-
-  // Through 0.5.13 Linux releases only contained x86_64 packages.
+  // Windows and Linux ARM64 first ship after the six-package 0.5.13 release.
   const [major, minor, patch] = downloadRelease.version.split('.').map(Number);
   const armPackages = major > 0 || minor > 5 || (minor === 5 && patch > 13);
-  const downloads: {
-    name: string;
-    icon: string;
-    architecture: string;
-    packages: { label: string; href: string; recommended?: boolean }[];
-  }[] = [
+  const pkg = (label: string, suffix: string, available = true) => ({
+    label,
+    recommended: suffix.endsWith('-setup.exe'),
+    href: available ? releaseAsset(suffix, downloadRelease.version) : undefined,
+  });
+  const downloads = [
     {
       name: 'Windows',
       icon: windows,
-      architecture: armPackages ? 'x64 · ARM64' : 'x64',
-      packages: armPackages ? [
-        { label: 'EXE x64', href: asset('windows-x64-setup.exe') },
-        { label: 'ZIP x64', href: asset('windows-x64-portable.zip') },
-        { label: 'EXE ARM64', href: asset('windows-arm64-setup.exe') },
-        { label: 'ZIP ARM64', href: asset('windows-arm64-portable.zip') },
-      ] : [
-        { label: '.exe 安装版', href: asset('windows-x64-setup.exe'), recommended: true },
-        { label: 'ZIP 便携版', href: asset('windows-x64-portable.zip') },
+      x64: [pkg('.exe 安装版', 'windows-x64-setup.exe'), pkg('ZIP 便携版', 'windows-x64-portable.zip')],
+      arm64: [
+        pkg('.exe 安装版', 'windows-arm64-setup.exe', armPackages),
+        pkg('ZIP 便携版', 'windows-arm64-portable.zip', armPackages),
+      ],
+    },
+    {
+      name: 'Linux',
+      icon: linux,
+      x64: [
+        pkg('AppImage', 'linux-x86_64.AppImage'),
+        pkg('.deb', 'linux-amd64.deb'),
+        pkg('tar.gz', 'linux-x86_64.tar.gz'),
+      ],
+      arm64: [
+        pkg('AppImage', 'linux-aarch64.AppImage', armPackages),
+        pkg('.deb', 'linux-arm64.deb', armPackages),
+        pkg('tar.gz', 'linux-arm64.tar.gz', armPackages),
       ],
     },
     {
       name: 'macOS',
       icon: apple,
-      architecture: 'Apple 芯片 · macOS 14+',
-      packages: [{ label: '.dmg', href: asset('macos-arm64.dmg') }],
-    },
-    {
-      name: 'Linux',
-      icon: linux,
-      architecture: armPackages ? 'x86_64 · ARM64' : 'x86_64',
-      packages: [
-        { label: armPackages ? 'AppImage x86_64' : 'AppImage', href: asset('linux-x86_64.AppImage') },
-        { label: armPackages ? '.deb x86_64' : '.deb', href: asset('linux-amd64.deb') },
-        { label: armPackages ? 'tar.gz x86_64' : 'tar.gz', href: asset('linux-x86_64.tar.gz') },
-        ...(armPackages ? [
-          { label: 'AppImage ARM64', href: asset('linux-aarch64.AppImage') },
-          { label: '.deb ARM64', href: asset('linux-arm64.deb') },
-          { label: 'tar.gz ARM64', href: asset('linux-arm64.tar.gz') },
-        ] : []),
-      ],
+      x64: [],
+      arm64: [pkg('.dmg', 'macos-arm64.dmg')],
     },
   ];
-  return { headerVersion, downloadRelease, downloads };
+  return { headerVersion, downloadRelease, downloads, armPackages };
 }
 
 export const introQuestions = (demo: boolean) => demo

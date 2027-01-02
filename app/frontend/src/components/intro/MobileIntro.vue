@@ -99,19 +99,6 @@ main > :deep(#preview) {
   margin-top: var(--section-gap);
 }
 @media (width < 640px) {
-  main :deep(.download-recommendation-short) {
-    display: inline;
-  }
-  main :deep(.download-recommendation-full) {
-    display: none;
-  }
-  main :deep(.download-recommendation) {
-    position: absolute;
-    top: 0;
-    left: 50%;
-    translate: -50% -50%;
-    background: var(--brand-toolbar);
-  }
   main :deep(.hero) {
     padding-block: clamp(1rem, 3.4svh, 2rem) 1rem;
   }
