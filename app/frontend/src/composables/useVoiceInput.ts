@@ -9,6 +9,7 @@ import { measureSpeech, SpeechPipeline } from '@/lib/speech/pipeline';
 import { SpeechSegments } from '@/lib/speech/segments';
 import { settingsVisibleKey } from './useSettingsNavigation';
 
+const emptyLevels = () => Array<number>(24).fill(0);
 const owner = ref<symbol>();
 const voiceActive = computed(() => !!owner.value);
 type Phase = 'idle' | 'starting' | 'recording' | 'finishing';
@@ -73,7 +74,7 @@ export function useVoiceInput(input: Input) {
       (!active.value && (masked.value || input.composing.value || voiceActive.value)),
   );
   const transcript = ref('');
-  const levels = ref<number[]>([]);
+  const levels = ref(emptyLevels());
   const seconds = ref(0);
   const holding = ref(false);
   type Release = 'draft' | 'cancel' | 'send';
@@ -99,7 +100,7 @@ export function useVoiceInput(input: Input) {
     finish = undefined;
     phase.value = 'idle';
     seconds.value = 0;
-    levels.value = [];
+    levels.value = emptyLevels();
     transcript.value = '';
   }
 
@@ -233,7 +234,7 @@ export function useVoiceInput(input: Input) {
     const segments = new SpeechSegments((pcm) => pipeline.enqueue(pcm));
     const frame = (samples: Int16Array) => {
       const level = segments.add(samples);
-      levels.value = [...levels.value.slice(-23), Math.min(1, Math.sqrt(level * 5))];
+      levels.value = [...levels.value.slice(1), Math.min(1, Math.sqrt(level * 5))];
     };
 
     // A pending permission prompt must not delay feedback about a missing model.
