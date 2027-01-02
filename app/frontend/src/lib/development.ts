@@ -1,7 +1,7 @@
 import { getActivePinia } from 'pinia';
 import { interruptedRead } from '@/lib/readRecovery';
 import { getApiClient } from '@/api/transport';
-import type { Project, TraceFileSummary, WorkingDirectory } from '@/types/api';
+import type { Project, ProjectBinding, TraceFileSummary, WorkingDirectory } from '@/types/api';
 import { generateUuid } from '@/lib/utils';
 import { useProjectStore } from '@/stores/project';
 
@@ -27,6 +27,11 @@ export interface ImportCandidate {
   path: string;
   names: Record<string, string>;
   named_by?: string[];
+}
+interface SessionImportResult {
+  imported: string[];
+  skipped: string[];
+  failed: string[];
 }
 export interface DirectoryPage extends Listing {
   drives?: string[];
@@ -205,6 +210,15 @@ export function useDevelopment(pinia = getActivePinia()) {
   function importCandidates(signal: AbortSignal) {
     return request<ImportCandidate[]>('directories/imports', {}, signal);
   }
+  async function* importSessions(target: ProjectBinding, ids: string[], signal: AbortSignal) {
+    for (let i = 0; i < ids.length && !signal.aborted; i += 12) {
+      yield await request<SessionImportResult>(
+        'sessions/import',
+        { ...target, session_ids: ids.slice(i, i + 12) },
+        signal,
+      );
+    }
+  }
   function browse(path: string, offset: number, signal: AbortSignal) {
     return request<DirectoryPage>('directories/list', { path, offset }, signal);
   }
@@ -276,7 +290,17 @@ export function useDevelopment(pinia = getActivePinia()) {
     );
   }
 
-  return { request, importCandidates, browse, createFolder, bindDirectory, files, start, io };
+  return {
+    request,
+    importCandidates,
+    importSessions,
+    browse,
+    createFolder,
+    bindDirectory,
+    files,
+    start,
+    io,
+  };
 }
 export function bindDirectory(project: Project, path: string | null, pinia = getActivePinia()) {
   return useDevelopment(pinia).bindDirectory(project, path);

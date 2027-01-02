@@ -124,7 +124,7 @@ The legacy single-host option requires an explicitly configured [dedicated liste
 
 Local HTTP skips sign-in. On first use, Curio looks for existing tools and connections. If no models are available, choose **使用 API Key** on the welcome screen. Select a provider, enter or reuse a key, and install a compatible harness if needed. Click **配置并继续**, then select a model and reasoning effort. If an installed harness has project folders available, choose **导入项目** to import selected folders or **不导入** to skip. Otherwise, click **开始聊天**. You can set a local access password in **设置 → 本地访问密码**. HTTPS requires that password at `/app`. Set it on the host if needed. Upgrading clears the local login email and preserves your password and workspace. The relay has its own username and password.
 
-To bring over past conversations, right-click a project with a working directory and choose **导入会话**. You can preview and select text conversations from multiple harnesses that used that directory. The original records stay unchanged.
+On the **导入项目** page, choose **导入会话** next to a folder to preview and select conversations. Click **确定** to see the selected count. Curio imports those conversations when you import the project and leaves the original records unchanged. For an existing project with a working directory, right-click the project and choose **导入会话**.
 
 > **Use HTTPS on shared computers.** Switching back to HTTP restores passwordless access even if a password is set. Other users and programs that can reach the loopback port can obtain administrator access, including file and terminal access. Never forward this port.
 

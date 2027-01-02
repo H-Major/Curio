@@ -717,16 +717,14 @@ it('设置中按目录合并项目，跨筛选保留手选名称并批量导入'
   const panel = () => body().get(page + ' section[aria-label="导入项目"]');
   const rows = () => panel().findAll('article');
   await vi.waitFor(() => expect(rows()).toHaveLength(2));
-  const origins = () => rows()[1].findAll('[aria-label$="的 Harness"] button');
+  const origins = rows()[1].get('[aria-label$="的 Harness"]');
+  expect(origins.findAll('.harness-icon')).toHaveLength(2);
+  expect(origins.find('button').exists()).toBe(false);
+  expect(panel().text()).not.toContain('Harness（可选）');
   expect(rows()[1].find('[aria-expanded]').exists()).toBe(false);
-  await origins()[0].trigger('click');
-  expect(rows()[1].get<HTMLInputElement>('input').element.checked).toBe(true);
-  await origins()[1].trigger('click');
-  expect(rows()[1].text()).toContain('api');
-  expect(rows()[1].get<HTMLInputElement>('input').element.checked).toBe(false);
+  await rows()[1].get('input').setValue(false);
   expect(button('导入（1）').exists()).toBe(true);
   await button('全选').trigger('click');
-  expect(origins().every((item) => item.attributes('aria-pressed') === 'true')).toBe(true);
   expect(panel().text()).not.toContain('不导入');
   const source = (name: string) => panel().get('button[aria-label^="' + name + '，命名优先级"]');
   await source('OpenCode').trigger('click');
@@ -739,12 +737,9 @@ it('设置中按目录合并项目，跨筛选保留手选名称并批量导入'
   expect(rows()[0].find('[aria-label$="的项目名"]').exists()).toBe(false);
   await options()[0].trigger('click');
   expect(current().attributes('aria-expanded')).toBe('false');
-  const codex = rows()[0].get('button[aria-label="Codex"]');
-  await codex.trigger('click');
-  expect(current().text()).toBe('官网');
+  expect(current().text()).toBe('site');
   await current().trigger('click');
-  await vi.waitFor(() => expect(options()[0]?.attributes('disabled')).toBeDefined());
-  await codex.trigger('click');
+  await vi.waitFor(() => expect(options()).toHaveLength(2));
   await source('OpenCode').trigger('keydown', { altKey: true, key: 'ArrowLeft' });
   expect(options().map((b) => b.text())).toEqual(['官网', 'site']);
   await button('全部').trigger('click');
@@ -758,5 +753,106 @@ it('设置中按目录合并项目，跨筛选保留手选名称并批量导入'
     ['api', '/workspace/api'],
     ['site', '/workspace/site'],
   ]);
+  clearToasts();
+});
+
+it('导入项目可预览、修改或清空预选，仅提交时按目录绑定写入会话', async () => {
+  const store = useProjectStore();
+  await store.refresh();
+  mount(SettingsModal, { props: { open: true }, global: { plugins: [getActivePinia()!] } });
+  await button('导入项目').trigger('click');
+  const rows = () => body().findAll(page + ' section[aria-label="导入项目"] article');
+  await vi.waitFor(() => expect(rows()).toHaveLength(2));
+  const ids = ['1'.repeat(64), '2'.repeat(64)];
+  const catalog = vi.spyOn(mock.api, 'catalog');
+  const dev = vi
+    .spyOn(mock.api, 'development')
+    .mockImplementation(async <T,>(path: string, data: object) => {
+      if (path.endsWith('/list')) {
+        const id = (data as { import_id: string }).import_id;
+        return {
+          sessions: [
+            {
+              session_id: id,
+              title: '历史会话',
+              harness_id: 'codex',
+              model: null,
+              updated_at: '2026-12-31T09:00:00Z',
+              count: null,
+            },
+          ],
+          unavailable: [],
+        } as T;
+      }
+      if (path.endsWith('/preview')) return { turns: [{ question: '问题', answer: '回答' }] } as T;
+      return {
+        imported: (data as { session_ids: string[] }).session_ids,
+        skipped: [],
+        failed: [],
+      } as T;
+    });
+  const dialog = () => body().get('[role="dialog"][aria-label="导入会话"]');
+  const picker = (i: number) =>
+    rows()
+      [i].findAll('button')
+      .find((b) => b.text().startsWith('导入会话'))!;
+  const open = async (i: number) => {
+    await picker(i).trigger('click');
+    await vi.waitFor(() => expect(dialog().findAll('article')).toHaveLength(1));
+    expect(dev).toHaveBeenLastCalledWith(
+      '/development/sessions/list',
+      { import_id: ids[i] },
+      expect.any(AbortSignal),
+    );
+  };
+  const click = async (name: string) => {
+    await dialog()
+      .findAll('button')
+      .find((el) => el.text() === name)!
+      .trigger('click');
+    await flushPromises();
+  };
+  await open(0);
+  await click('历史会话');
+  expect(dev).toHaveBeenLastCalledWith(
+    '/development/sessions/preview',
+    { import_id: ids[0], session_id: ids[0] },
+    expect.any(AbortSignal),
+  );
+  await click('选中会话');
+  await click('确定');
+  expect(picker(0).text()).toBe('导入会话（1）');
+  expect(picker(1).text()).toBe('导入会话');
+  await open(0);
+  await click('取消全选');
+  await click('取消');
+  expect(picker(0).text()).toBe('导入会话（1）');
+  await open(1);
+  await click('全选');
+  await click('确定');
+  await open(1);
+  await click('取消全选');
+  await click('确定');
+  expect(picker(1).text()).toBe('导入会话');
+  await open(1);
+  await click('全选');
+  await click('确定');
+  const writes = () =>
+    dev.mock.calls.filter(([path]) => path.endsWith('/import')).map(([, data]) => data);
+  expect(writes()).toEqual([]);
+  expect(catalog).not.toHaveBeenCalled();
+  await button('导入（2）').trigger('click');
+  await flushPromises();
+  await store.refresh();
+  expect(writes()).toEqual(
+    ['/workspace/site', '/workspace/api'].map((path, i) => {
+      const project = store.projects.find((p) => p.development?.path === path)!;
+      return {
+        project_id: project.id,
+        development_id: project.development!.id,
+        session_ids: [ids[i]],
+      };
+    }),
+  );
   clearToasts();
 });

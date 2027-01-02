@@ -57,12 +57,12 @@ async def resolve_batch(items):
     return [bindings.Binding(id=uid(), **info[path]) for path in paths]
 
 
-async def discover(runtime):
+async def indexed(runtime):
     bindings.admin()
     entries = await runtime.gateway.programs.project_index.read()
     paths = list(dict.fromkeys(p for source in entries.values() for p in source))
     if not paths:
-        return []
+        return {}
     # Resolve as the development account in a single worker, including on Windows.
     info = await host.call("candidates", paths=paths)
     instance = runtime.gateway.auth.store.root.resolve()
@@ -78,13 +78,30 @@ async def discover(runtime):
                 or len(path) > 4096
             ):
                 continue
-            item = candidates.get(identity)
-            if not item:
-                item = candidates[identity] = Candidate(
-                    import_id=identifier(identity), path=path, names={}, named_by=[]
+            key = identifier(identity)
+            if key not in candidates:
+                candidates[key] = (
+                    Candidate(import_id=key, path=path, names={}, named_by=[]),
+                    info[raw],
                 )
+            item, _ = candidates[key]
             if name and harness not in item.named_by:
                 item.named_by.append(harness)
             if harness not in item.names or name:
                 item.names[harness] = name or Path(raw).name
-    return await runtime.handle.db.read(available, list(candidates.values()))
+    return candidates
+
+
+async def discover(runtime):
+    entries = await indexed(runtime)
+    return await runtime.handle.db.read(available, [item for item, _ in entries.values()])
+
+
+async def candidate_directory(runtime, import_id: str):
+    # Resolve only from the current account's index. No client-supplied path.
+    entries = await indexed(runtime)
+    require(import_id in entries, "DIRECTORY_CHANGED")
+    _, info = entries[import_id]
+    binding = bindings.Binding(id=import_id, **info)
+    await runtime.handle.db.read(check, [(import_id, binding)])
+    return binding

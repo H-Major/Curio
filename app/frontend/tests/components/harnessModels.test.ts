@@ -12,6 +12,8 @@ import { afterEach, beforeEach, expect, it, vi, onTestFinished as afterTest } fr
 import { mockAccount, mockHarness } from '@/api/mock/accountHarness';
 import BackgroundModelControls from '@/components/modals/BackgroundModelControls.vue';
 import FirstUsePage from '@/components/views/FirstUsePage.vue';
+import SessionImportDialog from '@/components/development/SessionImportDialog.vue';
+import { clearToasts, useToasts } from '@/lib/toast';
 import ModelCatalog from '@/components/settings/connections/ModelCatalog.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -891,8 +893,68 @@ async function firstUseImports(onlyMissing = false) {
   const page = mount(FirstUsePage, { global: { plugins: [getActivePinia()!] } });
   const button = (label: string) => page.findAll('button').find((b) => b.text() === label)!;
   await flushPromises();
-  return { page, button, confirm, catalog };
+  return { page, button, confirm, catalog, mock };
 }
+
+it('首次导入只处理勾选目录，等待会话批次完成，项目菜单可核对失败项', async () => {
+  const { page, button, confirm, mock } = await firstUseImports();
+  afterTest(clearToasts);
+  await button('导入项目').trigger('click');
+  const rows = page.findAll('article');
+  const sessions = Array.from({ length: 13 }, (_, i) => ({
+    session_id: String(i).padStart(64, '0'),
+    title: '记录' + i,
+    harness_id: 'codex',
+    updated_at: '2026-12-31T09:00:00Z',
+    model: null,
+    count: 1,
+  }));
+  const last = deferred<void>();
+  const batches: string[][] = [];
+  vi.mocked(mock.api.development).mockImplementation(async <T,>(path: string, data: object) => {
+    if (path.endsWith('/list')) return { sessions, unavailable: [] } as T;
+    const ids = (data as { session_ids: string[] }).session_ids;
+    batches.push(ids);
+    if (batches.length === 1) return { imported: ids, skipped: [], failed: [] } as T;
+    await last.promise;
+    return { imported: [], skipped: [], failed: ids } as T;
+  });
+  const dialog = () => new DOMWrapper(document.body).get('[role="dialog"][aria-label="导入会话"]');
+  for (const row of rows) {
+    await row
+      .findAll('button')
+      .find((el) => el.text() === '导入会话')!
+      .trigger('click');
+    await vi.waitFor(() => expect(dialog().findAll('article')).toHaveLength(13));
+    for (const name of ['全选', '确定'])
+      await dialog()
+        .findAll('button')
+        .find((el) => el.text() === name)!
+        .trigger('click');
+  }
+  await rows[0].get('input').setValue(false);
+  await button('导入（1）').trigger('click');
+  await flushPromises();
+  expect(batches.map((batch) => batch.length)).toEqual([12, 1]);
+  expect(confirm).not.toHaveBeenCalled();
+  last.resolve();
+  await flushPromises();
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(useToasts().items.at(-1)?.variant).toBe('warning');
+  const projects = useProjectStore();
+  await projects.refresh();
+  const project = projects.projects.find((p) => p.development?.path === '/b/site')!;
+  mount(SessionImportDialog, {
+    props: { project, open: true },
+    global: { plugins: [getActivePinia()!] },
+  });
+  await flushPromises();
+  expect(
+    dialog()
+      .findAll('input:checked')
+      .map((el) => el.attributes('aria-label')),
+  ).toEqual(['导入 记录12']);
+});
 
 it('首次导入按真实目录默认全选，拖动改变命名优先级，手选和勾选跨筛选保留', async () => {
   const { page, button, confirm, catalog } = await firstUseImports();

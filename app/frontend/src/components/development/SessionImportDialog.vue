@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
-import { ChevronLeft } from 'lucide-vue-next';
+import { ChevronLeft, FolderCode } from 'lucide-vue-next';
 import RecentSessionPicker from './RecentSessionPicker.vue';
 import ProjectFolder from '@/components/layout/ProjectFolder.vue';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
@@ -9,13 +9,18 @@ import Dialog from '@/components/ui/Dialog.vue';
 import ImportCheckbox from '@/components/ui/ImportCheckbox.vue';
 import ModelIcon from '@/components/ui/ModelIcon.vue';
 import PulseDots from '@/components/ui/PulseDots.vue';
-import { useSessionImport, type LocalSession } from '@/composables/useSessionImport';
+import {
+  useSessionImport,
+  type LocalSession,
+  type PendingProject,
+} from '@/composables/useSessionImport';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { useSettingsStore } from '@/stores/settings';
 import type { Project, ModelCapability } from '@/types/api';
 
-const props = defineProps<{ project: Project; open: boolean }>();
-const emit = defineEmits<{ close: []; minimize: [] }>();
+const props = defineProps<{ project: Project | PendingProject; open: boolean }>();
+const emit = defineEmits<{ close: []; minimize: []; confirm: [ids: string[]] }>();
+const pending = 'import_id' in props.project ? props.project : undefined;
 const settings = useSettingsStore();
 const {
   sessions,
@@ -45,15 +50,22 @@ const {
   props.project,
   () => props.open,
   () => emit('close'),
+  (ids) => emit('confirm', ids),
 );
 function dismiss() {
   if (progress.value) emit('minimize');
   else emit('close');
 }
+const canSubmit = computed(() => {
+  if (loading.value || reading.value || progress.value) return false;
+  if (!pending) return selected.value.size > 0;
+  // Confirming an empty selection clears an earlier choice.
+  return !error.value && (selected.value.size > 0 || pending.sessionIds.length > 0);
+});
 const fallback = computed(() => {
   const choices = new Map<string, ModelCapability | undefined>();
   for (const id of sources.value) {
-    const choice = settings.newSessionCombo(id, props.project.id);
+    const choice = settings.newSessionCombo(id, 'id' in props.project ? props.project.id : '');
     const entry = settings.harness(id);
     const available = settings.modelsFor(id, 'ask', false);
     choices.set(
@@ -118,9 +130,10 @@ function displayTime(stamp: string) {
         <h2 class="shrink-0 text-lg font-semibold">导入会话</h2>
         <div
           class="flex min-w-0 items-center gap-1.5 text-[13px] text-[var(--text-secondary)]"
-          :title="project.development?.path"
+          :title="'path' in project ? project.path : project.development?.path"
         >
-          <ProjectFolder :project="project" :size="16" />
+          <ProjectFolder v-if="'id' in project" :project="project" :size="16" />
+          <FolderCode v-else :size="16" class="shrink-0" />
           <span class="truncate">{{ project.title }}</span>
         </div>
       </div>
@@ -304,15 +317,20 @@ function displayTime(stamp: string) {
       >
     </section>
     <template #footer>
-      <span role="status" class="mr-auto text-xs text-[var(--text-secondary)]">{{ progress }}</span>
+      <span
+        role="status"
+        class="mr-auto text-xs text-[var(--text-secondary)]"
+        :class="{ 'max-[380px]:sr-only': pending }"
+        >{{ pending ? '随项目一起导入' : progress }}</span
+      >
       <Button variant="outline" class="min-w-20 rounded-xl" @click="dismiss">{{
         progress ? '收起' : '取消'
       }}</Button>
       <Button
         class="min-w-28 rounded-xl enabled:bg-[var(--text-primary)] enabled:text-[var(--bg-canvas)] enabled:hover:bg-[var(--text-secondary)]"
-        :disabled="!!progress || loading || reading || !selected.size"
+        :disabled="!canSubmit"
         @click="submit"
-        >导入（{{ selected.size }}）</Button
+        >{{ pending ? '确定' : '导入（' + selected.size + '）' }}</Button
       >
     </template>
   </Dialog>

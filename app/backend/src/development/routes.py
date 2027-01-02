@@ -7,7 +7,7 @@ from pydantic import Field
 
 import catalog
 from chat_groups import require_project
-from contracts import Contract, WorkingDirectory
+from contracts import Contract, ProjectBinding, WorkingDirectory
 from db import finish_io, require
 from workspaces.authorization import request_check
 
@@ -268,12 +268,14 @@ def register(router, runtime):
     search = Search()
 
     @router.post("/development/sessions/list", response_model=session_import.Index)
-    async def session_candidates(body: session_import.Target):
-        return await session_import.index(runtime.handle.db, body)
+    async def session_candidates(body: ProjectBinding | session_import.Pending):
+        return await session_import.index(runtime, body)
 
     @router.post("/development/sessions/preview", response_model=session_import.Preview)
-    async def session_preview(body: session_import.Selection):
-        return await session_import.preview(runtime.handle.db, body)
+    async def session_preview(
+        body: session_import.Selection | session_import.PendingSelection,
+    ):
+        return await session_import.preview(runtime, body)
 
     @router.post("/development/sessions/import", response_model=session_import.Result)
     async def import_sessions(body: session_import.Batch):

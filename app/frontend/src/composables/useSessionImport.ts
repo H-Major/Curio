@@ -1,6 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useSettingsStore } from '@/stores/settings';
 import { useProjectStore } from '@/stores/project';
+import { useProjectImportStore } from '@/stores/projectImport';
 import { problem, useDevelopment } from '@/lib/development';
 import { recoverRead } from '@/lib/readRecovery';
 import { pushToast } from '@/lib/toast';
@@ -18,10 +19,11 @@ interface SessionIndex {
   sessions: LocalSession[];
   unavailable: string[];
 }
-interface ImportResult {
-  imported: string[];
-  skipped: string[];
-  failed: string[];
+export interface PendingProject {
+  import_id: string;
+  path: string;
+  title: string;
+  sessionIds: string[];
 }
 interface Turn {
   question: string;
@@ -31,12 +33,20 @@ interface Turn {
   completed_at: string;
 }
 
-export function useSessionImport(project: Project, open: () => boolean, close: () => void) {
+export function useSessionImport(
+  project: Project | PendingProject,
+  open: () => boolean,
+  close: () => void,
+  confirm: (ids: string[]) => void,
+) {
   const projects = useProjectStore();
   const settings = useSettingsStore();
   const library = projects.libraryId;
-  const { request } = useDevelopment();
-  const target = { project_id: project.id, development_id: project.development!.id };
+  const { request, importSessions } = useDevelopment();
+  const target =
+    'import_id' in project
+      ? { import_id: project.import_id }
+      : { project_id: project.id, development_id: project.development!.id };
   const lifetime = new AbortController();
   const current = () => !lifetime.signal.aborted && library === projects.libraryId;
   const sessions = ref<LocalSession[]>([]);
@@ -45,7 +55,8 @@ export function useSessionImport(project: Project, open: () => boolean, close: (
   const error = ref('');
   const progress = ref('');
   const filter = ref('all');
-  const selected = ref(new Set<string>());
+  const imports = useProjectImportStore();
+  const selected = ref(new Set('import_id' in project ? project.sessionIds : []));
   const sources = computed(() => {
     const present = new Set(sessions.value.map((s) => s.harness_id));
     const order = new Set([...settings.registered.keys(), ...present]);
@@ -79,7 +90,7 @@ export function useSessionImport(project: Project, open: () => boolean, close: (
   }
   function reconcile(rows: LocalSession[]) {
     sessions.value = rows;
-    const present = new Set(rows.map((r) => r.session_id));
+    const present = new Set(rows.filter((r) => r.count !== 0).map((r) => r.session_id));
     for (const key of selected.value) if (!present.has(key)) selected.value.delete(key);
     if (!sources.value.includes(filter.value)) filter.value = 'all';
   }
@@ -93,6 +104,10 @@ export function useSessionImport(project: Project, open: () => boolean, close: (
       );
       if (!current()) return;
       unavailable.value = page.unavailable;
+      if (target.development_id) {
+        const remaining = imports.resume(target.development_id);
+        if (remaining) selected.value = remaining;
+      }
       reconcile(page.sessions);
     } catch (e) {
       if (current()) error.value = problem(e).message;
@@ -143,26 +158,29 @@ export function useSessionImport(project: Project, open: () => boolean, close: (
     }
   }
   async function submit() {
-    if (progress.value || !selected.value.size || loading.value || reading.value) return;
+    if (progress.value || loading.value || reading.value || !current()) return;
     const ids = sessions.value
       .filter((s) => selected.value.has(s.session_id))
       .map((s) => s.session_id);
+    if (target.import_id !== undefined) {
+      if (!error.value) confirm(ids);
+      return;
+    }
+    if (!ids.length) return;
     back();
     error.value = '';
     let added = 0,
       failed = 0;
     try {
-      for (let i = 0; i < ids.length && current(); i += 12) {
-        progress.value = '正在导入 ' + i + ' / ' + ids.length;
-        const result = await request<ImportResult>(
-          'sessions/import',
-          { ...target, session_ids: ids.slice(i, i + 12) },
-          lifetime.signal,
-        );
+      let processed = 0;
+      progress.value = '正在导入 0 / ' + ids.length;
+      for await (const result of importSessions(target, ids, lifetime.signal)) {
         if (!current()) return;
         added += result.imported.length;
         failed += result.failed.length;
         const done = new Set([...result.imported, ...result.skipped]);
+        processed += done.size + result.failed.length;
+        progress.value = '正在导入 ' + processed + ' / ' + ids.length;
         reconcile(sessions.value.filter((s) => !done.has(s.session_id)));
       }
       if (!current()) return;

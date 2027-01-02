@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue';
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
 import { useLayer } from '@/remote/controller';
 import ImportCheckbox from '@/components/ui/ImportCheckbox.vue';
@@ -7,14 +7,19 @@ import { ChevronRight } from 'lucide-vue-next';
 import { ApiError } from '@/api/errors';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
-import { pushToast } from '@/lib/toast';
+import type { PendingProject } from '@/composables/useSessionImport';
+import { useProjectImportStore } from '@/stores/projectImport';
 import Button from '@/components/ui/Button.vue';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { problem, useDevelopment, type ImportCandidate } from '@/lib/development';
 import { useProjectStore } from '@/stores/project';
 import ProjectSourceOrder from './ProjectSourceOrder.vue';
 
+const SessionImportDialog = defineAsyncComponent(
+  () => import('@/components/development/SessionImportDialog.vue'),
+);
 const layer = useLayer();
+const importer = useProjectImportStore();
 const props = defineProps<{ sources: string[]; disabled: boolean; firstUse?: boolean }>();
 const candidates = defineModel<ImportCandidate[]>({ required: true });
 const emit = defineEmits<{ finish: [] }>();
@@ -55,37 +60,31 @@ watch(
     if (!ids.includes(filter.value)) filter.value = 'all';
   },
 );
-const excludedSources = ref(new Map<string, Set<string>>());
+const selections = ref(new Map<string, string[]>());
+const pending = ref<PendingProject>();
 const excluded = ref(new Set<string>());
 const expanded = ref('');
 watch(filter, () => {
   expanded.value = '';
 });
 const picked = ref(new Map<string, string>());
-const progress = ref('');
 const error = ref('');
-const busy = computed(() => props.disabled || !!progress.value);
+const submitting = ref(false);
+const busy = computed(() => props.disabled || submitting.value || !!importer.progress);
 const rows = computed(() =>
   candidates.value.map((item) => {
     const sources = order.value.filter((id) => item.names[id]);
-    const active = sources.filter((id) => !excludedSources.value.get(item.import_id)?.has(id));
-    const preferred = active.find((id) => item.named_by?.includes(id)) ?? active[0];
-    // A name stays available while any selected source still supplies it.
+    const preferred = sources.find((id) => item.named_by?.includes(id)) ?? sources[0];
     const choices = [...new Set(sources.map((id) => item.names[id]))];
-    const enabledNames = new Set(active.map((id) => item.names[id]));
     const manual = picked.value.get(item.import_id);
     return {
       id: item.import_id,
       path: item.path,
-      title:
-        manual && enabledNames.has(manual)
-          ? manual
-          : (item.names[preferred] ?? manual ?? choices[0]),
+      title: manual && choices.includes(manual) ? manual : (item.names[preferred] ?? choices[0]),
       sources,
-      active,
       choices,
-      enabledNames,
-      checked: !!active.length && !excluded.value.has(item.import_id),
+      count: selections.value.get(item.import_id)?.length ?? 0,
+      checked: !excluded.value.has(item.import_id),
     };
   }),
 );
@@ -95,7 +94,7 @@ const visible = computed(() =>
 const checked = computed(() => rows.value.filter((r) => r.checked));
 const all = computed(() => checked.value.length === rows.value.length);
 watch(
-  [order, excluded, excludedSources, picked],
+  [order, excluded, picked, selections],
   () => {
     error.value = '';
   },
@@ -107,34 +106,44 @@ function pickName(id: string, name: string) {
   expanded.value = '';
 }
 
-function toggleSource(id: string, source: string) {
-  const off = new Set(excludedSources.value.get(id));
-  if (!off.delete(source)) off.add(source);
-  excludedSources.value.set(id, off);
+function selectSessions(row: (typeof rows.value)[number]) {
+  pending.value = {
+    import_id: row.id,
+    path: row.path,
+    title: row.title,
+    sessionIds: selections.value.get(row.id) ?? [],
+  };
+}
+
+function confirmSessions(ids: string[]) {
+  if (!pending.value) return;
+  const id = pending.value.import_id;
+  if (ids.length) {
+    selections.value.set(id, ids);
+    excluded.value.delete(id);
+  } else selections.value.delete(id);
+  pending.value = undefined;
 }
 
 function toggle(row: (typeof rows.value)[number]) {
-  if (!row.active.length) excludedSources.value.delete(row.id);
   if (row.checked) excluded.value.add(row.id);
   else excluded.value.delete(row.id);
 }
 
 function toggleAll() {
   if (all.value) excluded.value = new Set(rows.value.map((row) => row.id));
-  else {
-    excluded.value.clear();
-    for (const row of rows.value) {
-      if (!row.active.length) excludedSources.value.delete(row.id);
-    }
-  }
+  else excluded.value.clear();
 }
 
 function remove(ids: Set<string>) {
+  if (controller.signal.aborted) return;
+  for (const id of ids) selections.value.delete(id);
   candidates.value = candidates.value.filter((item) => !ids.has(item.import_id));
 }
 
 async function submit() {
-  if (busy.value || !checked.value.length) return;
+  if (busy.value || pending.value || !checked.value.length) return;
+  submitting.value = true;
   const plan = checked.value.map(({ id, path, title }) => ({
     import_id: id,
     working_directory: path,
@@ -142,18 +151,14 @@ async function submit() {
   }));
   error.value = '';
   const { signal } = controller;
-  const limit = 64;
   try {
-    for (let offset = 0; offset < plan.length; offset += limit) {
-      if (signal.aborted || props.disabled) return;
-      progress.value = plan.length > limit ? `正在导入 ${offset} / ${plan.length}` : '正在导入…';
-      const imports = plan.slice(offset, offset + limit);
-      await projects.command({ kind: 'import_projects', imports });
-      if (signal.aborted) return;
-      remove(new Set(imports.map((item) => item.import_id)));
-    }
-    if (props.firstUse) emit('finish');
-    else pushToast(`已导入 ${plan.length} 个项目`);
+    const completed = await importer.submit(
+      plan,
+      new Map(selections.value),
+      remove,
+      props.firstUse,
+    );
+    if (completed && !signal.aborted && props.firstUse) emit('finish');
   } catch (cause) {
     if (signal.aborted) return;
     const notice = problem(cause, '尚未确认导入结果，请核对剩余项目。');
@@ -171,7 +176,7 @@ async function submit() {
     }
     filter.value = 'all';
   } finally {
-    progress.value = '';
+    submitting.value = false;
   }
 }
 </script>
@@ -184,7 +189,7 @@ async function submit() {
   >
     <h1 v-if="firstUse" class="mb-2 text-xl font-semibold tracking-tight">导入项目</h1>
     <p class="mb-4 text-sm text-[var(--text-secondary)]">
-      点击 Harness 筛选项目，拖动调整命名优先级。
+      点击顶部 Harness 筛选项目，拖动调整命名优先级。
     </p>
     <ProjectSourceOrder v-model:order="order" v-model:filter="filter" :disabled="busy" />
     <div class="my-2 flex items-center justify-between gap-2">
@@ -205,7 +210,8 @@ async function submit() {
       >
         <span class="pl-7">项目名称（可选）</span>
         <span>项目目录</span>
-        <span>Harness（可选）</span>
+        <span>Harness</span>
+        <span>会话</span>
       </div>
       <article
         v-for="row in visible"
@@ -229,7 +235,7 @@ async function submit() {
                 <button
                   type="button"
                   class="name-trigger inline-flex min-w-0 cursor-pointer items-center gap-1 text-left text-sm font-medium"
-                  :disabled="busy || !row.active.length"
+                  :disabled="busy"
                 >
                   <span class="truncate">{{ row.title }}</span>
                   <ChevronRight
@@ -247,10 +253,10 @@ async function submit() {
                   :side-offset="6"
                   :collision-padding="10"
                   hide-when-detached
-                  @keydown.esc.stop.prevent="expanded = ''"
                   :aria-label="row.path + ' 的项目名'"
                   class="z-[82] flex max-w-[min(32rem,calc(100vw-20px))] flex-wrap items-center gap-1 overflow-y-auto rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]"
                   style="max-height: var(--reka-popover-content-available-height)"
+                  @keydown.esc.stop.prevent="expanded = ''"
                 >
                   <button
                     v-for="name in row.choices"
@@ -258,7 +264,7 @@ async function submit() {
                     type="button"
                     class="name-option min-w-0 cursor-pointer rounded-full px-2.5 text-[13px] leading-5 [overflow-wrap:anywhere] disabled:cursor-default"
                     :aria-pressed="row.title === name"
-                    :disabled="busy || !row.enabledNames.has(name)"
+                    :disabled="busy"
                     @click="pickName(row.id, name)"
                   >
                     {{ name }}
@@ -266,12 +272,7 @@ async function submit() {
                 </PopoverContent>
               </PopoverPortal>
             </PopoverRoot>
-            <span
-              v-else
-              class="truncate text-sm font-medium"
-              :class="{ unavailable: !row.active.length }"
-              >{{ row.title }}</span
-            >
+            <span v-else class="truncate text-sm font-medium">{{ row.title }}</span>
           </div>
           <Tooltip
             :text="row.path"
@@ -289,24 +290,27 @@ async function submit() {
             </button>
           </Tooltip>
           <div
-            class="project-sources flex flex-wrap items-center gap-1"
+            class="project-sources flex flex-wrap items-center gap-2"
             role="group"
             :aria-label="row.path + ' 的 Harness'"
           >
-            <button
-              v-for="id in row.sources"
-              :key="id"
-              type="button"
-              :title="harnessLabel(id)"
-              :aria-label="harnessLabel(id)"
-              class="source-option relative grid size-7 shrink-0 cursor-pointer place-items-center rounded-full transition-colors"
-              :disabled="busy"
-              :aria-pressed="row.active.includes(id)"
-              @click="toggleSource(row.id, id)"
-            >
-              <HarnessIcon :harness="id" :size="16" />
-            </button>
+            <span v-for="id in row.sources" :key="id" class="flex" :title="harnessLabel(id)">
+              <HarnessIcon :harness="id" :size="17" />
+              <span class="sr-only">{{ harnessLabel(id) }}</span>
+            </span>
           </div>
+          <Button
+            size="sm"
+            :variant="row.count ? 'subtle' : 'outline'"
+            class="session-button rounded-lg tabular-nums [@media(pointer:coarse)]:h-11"
+            :disabled="busy"
+            aria-haspopup="dialog"
+            :aria-description="row.path"
+            :title="row.path"
+            @click="selectSessions(row)"
+          >
+            {{ row.count ? '导入会话（' + row.count + '）' : '导入会话' }}
+          </Button>
         </div>
       </article>
       <p v-if="!visible.length" class="py-6 text-sm text-[var(--text-muted)]">暂无可导入的项目</p>
@@ -331,9 +335,16 @@ async function submit() {
         :disabled="busy || !checked.length"
         @click="submit"
       >
-        {{ progress || '导入（' + checked.length + '）' }}
+        {{ importer.progress || (submitting ? '正在核对…' : '导入（' + checked.length + '）') }}
       </Button>
     </div>
+    <SessionImportDialog
+      v-if="pending"
+      :project="pending"
+      open
+      @close="pending = undefined"
+      @confirm="confirmSessions"
+    />
   </section>
 </template>
 
@@ -359,23 +370,12 @@ async function submit() {
   padding-block: 3px;
   color: var(--text-secondary);
 }
-.name-trigger:disabled,
-.unavailable,
-.name-option:disabled:not([aria-pressed='true']) {
+.name-trigger:disabled {
   color: color-mix(in srgb, var(--text-muted) 45%, var(--bg-canvas));
 }
 .name-option:enabled:hover {
   color: var(--text-primary);
 }
-.source-option[aria-pressed='false'] {
-  opacity: 0.38;
-  filter: grayscale(1);
-}
-.source-option:hover {
-  opacity: 1;
-  filter: none;
-}
-.source-option[aria-pressed='true'],
 .name-option[aria-pressed='true'] {
   background: color-mix(in srgb, var(--control-selected) 70%, var(--bg-surface));
   box-shadow: 0 1px 2px rgb(0 0 0 / 9%);
@@ -383,7 +383,6 @@ async function submit() {
   font-weight: 500;
 }
 @media (pointer: coarse) {
-  .source-option::before,
   .name-option::before {
     content: '';
     position: absolute;
@@ -394,19 +393,30 @@ async function submit() {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.25rem 0.75rem;
 }
-.path-cell {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  margin-left: 1.75rem;
-}
 .project-sources {
-  max-width: 8rem;
+  max-width: 7rem;
+}
+.session-button {
+  justify-self: start;
+}
+@container (width < 42rem) {
+  .project-sources {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .path-cell {
+    margin-left: 1.75rem;
+  }
+  .session-button {
+    justify-self: end;
+  }
 }
 @container (min-width: 42rem) {
   .project-list {
     display: grid;
     align-content: start;
-    grid-template-columns: fit-content(30%) minmax(0, max-content) auto;
+    grid-template-columns: fit-content(30%) minmax(0, max-content) max-content auto;
     column-gap: 1.25rem;
   }
   .project-list > article,
@@ -420,11 +430,6 @@ async function submit() {
   .project-list > article > p,
   .project-list > p {
     grid-column: 1 / -1;
-  }
-  .path-cell {
-    grid-column: auto;
-    grid-row: auto;
-    margin-left: 0;
   }
 }
 </style>
