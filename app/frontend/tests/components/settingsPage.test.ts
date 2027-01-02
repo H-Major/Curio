@@ -686,8 +686,9 @@ it.each([false, true])('切换电脑的添加连接打开本机远程连接设�
     const menu = shell.get('section[aria-label="切换电脑"]');
     expect(menu.get('p').text()).toBe('Test_User');
     expect(choices()[0]!.text()).toContain('本机 · 工作电脑');
-    expect(choices()[0]!.get('small').text()).toBe('macOS');
-    expect(choices()[1]!.get('small').text()).toBe('Linux');
+    expect(choices()[0]!.text()).toContain('macOS');
+    expect(choices()[0]!.text()).not.toContain('—');
+    expect(choices()[1]!.findAll('small').map((cell) => cell.text())).toEqual(['Linux', '—', '—']);
     await choices().find((b) => b.text().includes(machine.name))!.trigger('click');
     expect(shell.get('[role=tab][aria-selected=true]').text()).toBe('全部设备');
     expect(switcher.attributes('aria-expanded')).toBe('false');

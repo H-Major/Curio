@@ -763,8 +763,8 @@ onBeforeUnmount(end);
               </span>
               <small class="truncate" :title="row.platform">{{ row.platform || '—' }}</small>
               <template v-if="!isMobile">
-                <small>{{ row.route || '—' }}</small>
-                <small class="text-right tabular-nums">{{ row.latency || '—' }}</small>
+                <small>{{ row.machine ? row.route || '—' : '' }}</small>
+                <small class="text-right tabular-nums">{{ row.machine ? row.latency || '—' : '' }}</small>
               </template>
               <Check v-if="!all && current === row.id" class="ml-auto" :size="16" />
             </button>
