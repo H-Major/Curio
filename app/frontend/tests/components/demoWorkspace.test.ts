@@ -301,6 +301,10 @@ it('中转站页眉和十一个下载入口共用服务端确认的正式版，�
     expect(page.get('#download .subtitle').text()).toMatch(/v8\.1\.10\s*Stable/);
     const links = page.findAll('#download a');
     expect(links).toHaveLength(11);
+    expect(
+      links.filter((link) => link.find('.download-recommendation').exists())
+        .map((link) => link.attributes('href')),
+    ).toEqual([expect.stringMatching(/windows-x64-setup\.exe$/)]);
     const arm = page.findAll('#download tbody tr:nth-child(-n+2) td:last-child a');
     expect(arm.map((link) => link.attributes('href')?.split('Curio-8.1.10-')[1])).toEqual([
       'windows-arm64-setup.exe', 'windows-arm64-portable.zip',

@@ -63,7 +63,7 @@ export function introRelease(portal: boolean) {
   const armPackages = major > 0 || minor > 5 || (minor === 5 && patch > 13);
   const pkg = (label: string, suffix: string, available = true) => ({
     label,
-    recommended: suffix.endsWith('-setup.exe'),
+    recommended: suffix === 'windows-x64-setup.exe',
     href: available ? releaseAsset(suffix, downloadRelease.version) : undefined,
   });
   const downloads = [
