@@ -237,7 +237,7 @@ function rememberQuestion(title: string, event: Event) {
       </template>
       <template #download>
         <section id="download" class="reading" aria-labelledby="download-title">
-          <h2 id="download-title" class="section-title">{{ tr('下载 Curio') }}</h2>
+          <h2 id="download-title" class="section-title">{{ tr('下载 Curio 桌面端') }}</h2>
           <p class="subtitle flex items-center justify-center gap-2">
             v{{ downloadRelease.version }}
             <span

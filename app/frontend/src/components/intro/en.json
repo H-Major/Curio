@@ -140,7 +140,7 @@
   "搜索页需求.md": "Search requirements.md",
   "更改": "Changes",
   "未暂存 · 修改": "Unstaged · Modified",
-  "下载 Curio": "Download Curio",
+  "下载 Curio 桌面端": "Download Curio Desktop",
   "模型与供应商": "Models and providers",
   "在 API Key 管理中配置供应商或聚合平台": "Add a provider or gateway in API Key Management",
   "首次使用时，如果没有可选模型，点欢迎页的「使用 API Key」。选择供应商，填写或复用 Key，按需安装兼容的 Harness，再点「配置并继续」。进入工作区后可在「设置 → API Key 管理」添加或调整连接。": "If no models are available on first use, choose Use API Key on the welcome screen. Select a provider, enter or reuse a key, install a compatible harness if needed, then click Configure and continue. In the workspace, open Settings → API Key Management to add or change connections.",
