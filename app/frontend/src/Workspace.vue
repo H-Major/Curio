@@ -306,26 +306,37 @@ const undoLabels: Record<ImpactKind, string> = {
 let settingsTrigger: HTMLElement | null = null;
 let settingsSession = 0;
 const settingsOpenedWhileLoading = ref(false);
-watch(settingsOpen, (open) => {
+watch(settingsOpen, (open, _, onCleanup) => {
   settingsSession++;
   if (open) {
+    if (controls?.onDeviceTabSelect) {
+      onCleanup(
+        controls.onDeviceTabSelect(() => {
+          // Keep focus on the selected tab when the settings history entry closes.
+          settingsTrigger = null;
+          settingsPage.close();
+        }),
+      );
+    }
     void clientUpdates.checkAutomatically();
     settingsOpenedWhileLoading.value = !SettingsModal.value;
     if (branches.activeSession?.action) branches.hideSession();
-    settingsTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    settingsTrigger =
+      document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
     mobileDrawerOpen.value = false;
     return;
   }
   if (impact.value?.action === 'delete_project') impact.value = null;
   const trigger = settingsTrigger;
   settingsTrigger = null;
+  if (!trigger) return;
   void nextTick(() => {
     if (settingsOpen.value) return;
     const fallback = document.querySelector<HTMLElement>(
       '[data-sidebar-trigger], [data-testid="sidebar-settings-section"] button',
     );
     const el =
-      trigger?.isConnected && trigger !== document.body && !trigger.closest('[inert]')
+      trigger.isConnected && trigger !== document.body && !trigger.closest('[inert]')
         ? trigger
         : fallback;
     el?.focus({ preventScroll: true });

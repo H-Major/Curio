@@ -704,6 +704,20 @@ it.each([false, true])('切换电脑的添加连接打开本机远程连接设�
   await flushPromises();
   expect(body().find(page).exists()).toBe(false);
   expect(router.currentRoute.value.fullPath).toBe(path);
+
+  if (signedIn) {
+    const [all, local, remote] = shell.findAll<HTMLButtonElement>('.machine-strip [role=tab]');
+    for (const tab of [local!, all!, remote!]) {
+      await shell.get(entry).trigger('click');
+      await vi.waitFor(() => expect(body().find(page).exists()).toBe(true));
+      tab.element.focus();
+      await tab.trigger('click');
+      await vi.waitFor(() => expect(body().find(page).exists()).toBe(false));
+      expect(tab.attributes('aria-selected')).toBe('true');
+      expect(document.activeElement).toBe(tab.element);
+      expect(router.currentRoute.value.fullPath).toBe(path);
+    }
+  }
 });
 
 it('设置中按目录合并项目，跨筛选保留手选名称并批量导入', async () => {

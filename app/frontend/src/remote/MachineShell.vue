@@ -103,6 +103,19 @@ const directory = deviceDirectory(
     creating.value = kind;
   },
 );
+const settingsClosers = new Map<string, () => void>();
+function onDeviceTabSelect(id: string, closeSettings: () => void) {
+  settingsClosers.set(id, closeSettings);
+  return () => settingsClosers.delete(id);
+}
+function selectDeviceTab(id?: string) {
+  const previous = current.value;
+  if (id === undefined) selectAll();
+  else single(id);
+  // Each workspace owns its settings history, even when two tabs share the same body.
+  settingsClosers.get(previous)?.();
+  if (current.value !== previous) settingsClosers.get(current.value)?.();
+}
 function selectAll() {
   dismiss();
   setAllDevices(true);
@@ -275,6 +288,7 @@ const controls: Controls = {
   picker: menu,
   name: () => state.value?.name || '本机',
   localActive: () => !current.value,
+  onDeviceTabSelect: (close) => onDeviceTabSelect('', close),
   settingsRequest,
 };
 function target(tab: Tab): Controls {
@@ -285,6 +299,7 @@ function target(tab: Tab): Controls {
     jump,
     connected,
     projectColor,
+    onDeviceTabSelect: (close) => onDeviceTabSelect(tab.id, close),
     watchConnection: (update) => watch(() => light(tab), update, { immediate: true }),
     close: () => close(tab),
     name: () => tab.alias || tab.name,
@@ -371,8 +386,7 @@ function key(e: KeyboardEvent) {
   }
   if (at < 0 || at >= items.length) return;
   e.preventDefault();
-  if (at === 0) selectAll();
-  else single(items[at]!);
+  selectDeviceTab(at === 0 ? undefined : items[at]);
   nextTick(() => strip.value?.element?.querySelector<HTMLElement>('[aria-selected=true]')?.focus());
 }
 watch([current, all], () =>
@@ -527,8 +541,8 @@ onBeforeUnmount(end);
       :current="current"
       :all="all"
       :tabs="tabs.map(t => machineTab(t))"
-      @all="selectAll"
-      @single="single"
+      @all="selectDeviceTab()"
+      @single="selectDeviceTab"
       @drag="i => dragging = i === undefined ? undefined : tabs[i]"
       @drop="drop"
       @manage="i => manage(tabs[i])"

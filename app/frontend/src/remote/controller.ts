@@ -17,6 +17,7 @@ export interface Controls {
   offline?: () => boolean;
   name: () => string;
   localActive?: () => boolean;
+  onDeviceTabSelect?: (closeSettings: () => void) => () => void;
   // Only the installed workspace receives requests from the shared machine picker.
   settingsRequest?: Readonly<Ref<{ page: 'public' } | undefined>>;
   manage?: () => void;
