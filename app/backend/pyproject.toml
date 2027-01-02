@@ -27,7 +27,6 @@ dependencies = [
   "python-pptx>=1.0.2",
   "pywin32>=308 ; sys_platform == 'win32'",
   "pyyaml>=6,<7",
-  "ruopus==0.2.0",
   "sherpa-onnx==2.0.4",
   "sqlalchemy[asyncio]>=2,<3",
   "uvicorn[standard]",

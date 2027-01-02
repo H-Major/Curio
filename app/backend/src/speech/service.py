@@ -16,7 +16,6 @@ from .models import FILES, ModelStore, verified
 
 class SpeechTiming(Contract):
     read_ms: int = 0
-    decode_ms: int = 0
     queue_ms: int = 0
     worker_ms: int = 0
 

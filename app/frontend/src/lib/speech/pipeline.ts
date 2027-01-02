@@ -1,9 +1,8 @@
 import type { Transcript } from '@/api/auth';
-import { encodeOpus } from './opus';
 
 interface Session {
   signal: AbortSignal;
-  transcribe: (audio: ArrayBuffer, opus: boolean) => Promise<Transcript>;
+  transcribe: (audio: ArrayBuffer) => Promise<Transcript>;
   preview: (text: string) => void;
   fail: (error: unknown) => void;
 }
@@ -37,22 +36,17 @@ export class SpeechPipeline {
   private async submit(pcm: ArrayBuffer, index: number, queued: number) {
     const { signal, transcribe } = this.session;
     const started = performance.now();
-    const opus = this.parallel ? await encodeOpus(pcm, signal) : null;
     signal.throwIfAborted();
-    const audio = opus ?? pcm;
-    const sent = performance.now();
     let response: Transcript | undefined;
     try {
-      response = await transcribe(audio, !!opus);
+      response = await transcribe(pcm);
       return response.text;
     } finally {
       measureSpeech('segment', queued, {
         index,
-        codec: opus ? 'opus' : 'pcm',
-        bytes: audio.byteLength,
+        bytes: pcm.byteLength,
         queueMs: Math.round(started - queued),
-        encodeMs: Math.round(sent - started),
-        requestMs: Math.round(performance.now() - sent),
+        requestMs: Math.round(performance.now() - started),
         outcome: response ? 'ok' : signal.aborted ? 'cancelled' : 'failed',
         ...response?.timing,
       });

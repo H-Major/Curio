@@ -65,7 +65,7 @@ FILES = (
 
 
 class ModelStatus(Contract):
-    transport: Literal["segments-v2"] = "segments-v2"
+    transport: Literal["pcm-segments"] = "pcm-segments"
     state: Literal["missing", "downloading", "failed", "ready"]
     received: int
     total: int

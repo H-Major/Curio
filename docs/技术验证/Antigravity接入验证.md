@@ -6,7 +6,7 @@
 
 2026-12-28，管理员原生复用开启后，通过 Curio 首次使用能力接口核对已有 Google 登录。Windows 的 agy 1.6.4 没有统一标记，续订请求省略了 `scope`。修正发现条件和刷新校验后，续订返回 HTTP 200，身份确认并取得 8 个模型。WSL2 Linux 的 agy 1.6.3 使用文件登录，也确认身份并取得 8 个模型。未重新登录、未发送问题。Linux 系统钥匙串和 macOS 未实机验证，macOS 原生执行仍待放行。
 
-参考 [Orca 的 ACP 启动处理](https://github.com/stablyai/orca/blob/main/src/main/antigravity/acp/antigravity-host-acp-auth-retry.ts)。区分两类探测。一次性状态命令若仅报告尚未登录，最多再查两次，共用 30 秒期限。支持会话列表的 ACP 在原连接遇到 `-32000 Authentication required` 时，等待 150、250、400 毫秒重查只读列表。不会重放建会话或提问。撤权、身份变化与传输超时分别处理。
+启动与认证检查分为两类。一次性状态命令若仅报告尚未登录，最多再查两次，共用 30 秒期限。支持会话列表的 ACP 在原连接遇到 `-32000 Authentication required` 时，等待 150、250、400 毫秒重查只读列表。不会重放建会话或提问。撤权、身份变化与传输超时分别处理。
 
 ## Windows 独立 CLI
 

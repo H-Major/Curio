@@ -248,7 +248,6 @@ dependencies = [
     { name = "python-pptx" },
     { name = "pywin32", marker = "sys_platform == 'win32'" },
     { name = "pyyaml" },
-    { name = "ruopus" },
     { name = "sherpa-onnx" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "uvicorn", extra = ["standard"] },
@@ -295,7 +294,6 @@ requires-dist = [
     { name = "python-pptx", specifier = ">=1.0.2" },
     { name = "pywin32", marker = "sys_platform == 'win32'", specifier = ">=308" },
     { name = "pyyaml", specifier = ">=6,<7" },
-    { name = "ruopus", specifier = "==0.2.0" },
     { name = "sherpa-onnx", specifier = "==2.0.4" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2,<3" },
     { name = "uvicorn", extras = ["standard"] },
@@ -569,27 +567,6 @@ wheels = [
     { url = "https://mirrors.aliyun.com/pypi/packages/c8/52/7632a53360671a9b750cdbabaf9cdd89f18b42248b8e4cb42c0b0296e459/markupsafe-3.0.4-cp312-cp312-win32.whl", hash = "sha256:f0ec3b750b59375eab5b0fb2b9254810c00a3375be6d789899f1055a1d556237" },
     { url = "https://mirrors.aliyun.com/pypi/packages/3f/bf/62495e180b7000aaf30000fff849e933f74264638057176cf46852500adc/markupsafe-3.0.4-cp312-cp312-win_amd64.whl", hash = "sha256:11935df9bf455ed0c04eb87bcd720f02b1fe5e02128a9430f23aed6f93336fc7" },
     { url = "https://mirrors.aliyun.com/pypi/packages/c5/8e/4c24208776a65878d656996945aacfbfe010d3720d1a98fc0eb8491fc03b/markupsafe-3.0.4-cp312-cp312-win_arm64.whl", hash = "sha256:a4bbd2d87dd233b9fc5812160c3d0ffbe42edc22a26ce0469f58479ede633fe9" },
-]
-
-[[package]]
-name = "maturin"
-version = "1.17.3"
-source = { registry = "https://mirrors.aliyun.com/pypi/simple/" }
-sdist = { url = "https://mirrors.aliyun.com/pypi/packages/98/53/4427f05786a3c7bc83b7bad8ee4ddad0895cd10eb048908673b61318cd24/maturin-1.17.3.tar.gz", hash = "sha256:0c3eb43b2bdabbb9b2038730b7c0a6ceb1f476c396a9321aa96efa5e41067669" }
-wheels = [
-    { url = "https://mirrors.aliyun.com/pypi/packages/52/90/e1ac15c1f6225ad5704bce0e5b11de197a5c193e7dc1ce4ec8ced60cd3bb/maturin-1.17.3-py3-none-linux_armv6l.whl", hash = "sha256:5da1b02868205c6617058cecd6def62aa78acae85ae36eb60f74f67efe783713" },
-    { url = "https://mirrors.aliyun.com/pypi/packages/8e/89/01b2d0e62a0b279f3afeaf8cff903d9dfdbf222b77003448762d56f91709/maturin-1.17.3-py3-none-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl", hash = "sha256:acda77fb73c018e01a65961abce7eb27e7efb79c289818d278733608bccd4d54" },
-    { url = "https://mirrors.aliyun.com/pypi/packages/5c/d5/23e9a6c6c2d56155c64f86ae00d0aab3444bf3b299060a33fc08918c886b/maturin-1.17.3-py3-none-macosx_10_12_x86_64.whl", hash = "sha256:1f851ee515e5693d437eabda3708b2e735ad483072eafbbeb6827511d6639721" },
-    { url = "https://mirrors.aliyun.com/pypi/packages/75/8d/57a3f85954fd0fb4fd567961716874a25d0881ddc5eef3390a2a02a1e9c6/maturin-1.17.3-py3-none-manylinux2010_i686.manylinux_2_12_i686.musllinux_1_1_i686.whl", hash = "sha256:95b603954972e299388bd90f0256dd6223e68f26f931cf5649402caab1c13124" },
-    { url = "https://mirrors.aliyun.com/pypi/packages/dd/7f/108d9e0315119c8fb771d96ed4c883007ef539c26cb8348c8e4771c20ee2/maturin-1.17.3-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.musllinux_1_1_x86_64.whl", hash = "sha256:9b00f3605010486727a61e13927c01ea67f2028a1af50c6f72624c4726a4104f" },
-    { url = "https://mirrors.aliyun.com/pypi/packages/55/92/a8105f00d37c9074e5b3c3fe436455e00bd6b68be421aa95d16fc8ae8d33/maturin-1.17.3-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.musllinux_1_1_aarch64.whl", hash = "sha256:77abe6afdccaa75f23c47c5927b85ab8fdbf9e29148c22110f56533e4e86e8df" },
-    { url = "https://mirrors.aliyun.com/pypi/packages/72/da/96bd45fba76bc2be32ee62eb066a045e8da4bfa163fc64cef815f497b020/maturin-1.17.3-py3-none-manylinux2014_armv7l.manylinux_2_17_armv7l.musllinux_1_1_armv7l.whl", hash = "sha256:26251f284aecdc9c5d414c07e3244798d9c8c7122b9c0d5edbeb96d203dc4cf6" },
-    { url = "https://mirrors.aliyun.com/pypi/packages/ff/eb/7d9c66a602f14b522f9580eca4fd5411da81872283154afe1f728714c78f/maturin-1.17.3-py3-none-manylinux2014_ppc64le.manylinux_2_17_ppc64le.musllinux_1_1_ppc64le.whl", hash = "sha256:5ea73a140145b96527ff5a8dfdb73ce7a063506e38e03f37a3cd86e6fa6c52b9" },
-    { url = "https://mirrors.aliyun.com/pypi/packages/1b/81/5e3c0b9e54511e978844b0b76cbcd8d276720b8b660b48306ecdf914f1ac/maturin-1.17.3-py3-none-manylinux2014_s390x.manylinux_2_17_s390x.whl", hash = "sha256:e9f32f504060acc3789c4b4b01934b5fe594bf633e72da748bf96ed053416fc7" },
-    { url = "https://mirrors.aliyun.com/pypi/packages/38/6d/718c38afea7ae120c55df2a23629751f203e632d45c97f079a9d2e7336bf/maturin-1.17.3-py3-none-manylinux_2_31_riscv64.musllinux_1_1_riscv64.whl", hash = "sha256:6e38ba8ca4409f79f3809df46d92a865197318a9fa6d6483ab0bf324f70e8a73" },
-    { url = "https://mirrors.aliyun.com/pypi/packages/e5/a4/ec9392154be0442a452ae0cbdadb5401f7af4d5b74d978a94e0248008dd5/maturin-1.17.3-py3-none-win32.whl", hash = "sha256:496a970a4a12053d2fab3256bc4cf2d9ae2744e9b7b4bde9c6507f6cbbfdce11" },
-    { url = "https://mirrors.aliyun.com/pypi/packages/1c/e7/57d3e2a9264a9c12754e22d061e9f62d4ea799fc1896afbfa4279db35846/maturin-1.17.3-py3-none-win_amd64.whl", hash = "sha256:d31beb731064c63581ed0ffe627b3a5209eb7010308dcadd178bff4f812bb954" },
-    { url = "https://mirrors.aliyun.com/pypi/packages/a2/7a/2f088974f6d79cd90faa86d65435ee5e5c901715e89d181f388225f1072c/maturin-1.17.3-py3-none-win_arm64.whl", hash = "sha256:6703a55d99d8c026890fc9658c0bee056eda3d94498b9ac07b46109ba8f16d5d" },
 ]
 
 [[package]]
@@ -922,25 +899,6 @@ wheels = [
     { url = "https://mirrors.aliyun.com/pypi/packages/4a/3c/dd60b73985aa3fbbb6f65f12eb733ed84b27107f8fd0a4af31e2e480084e/ruff-0.17.7-py3-none-win32.whl", hash = "sha256:d2527c1c60390bea5673730609244654bec120c9360071ea1b1669b95302f884" },
     { url = "https://mirrors.aliyun.com/pypi/packages/bf/cf/b7bba7a55c40b09c01cff8fe0da5ba57a60b6033274f5c667ad29214d009/ruff-0.17.7-py3-none-win_amd64.whl", hash = "sha256:ce9915aa189ff1155a9c63b3fd65127735e7b1c7029cea164fed28e26088df3a" },
     { url = "https://mirrors.aliyun.com/pypi/packages/9c/64/e14116aa82a3e2e5feb818f4f7d5cacc368b27b853726528218934ce5c51/ruff-0.17.7-py3-none-win_arm64.whl", hash = "sha256:cc801abca6532236c7786cb54197dad6b173157af6e4da5b48706e25e2693b9d" },
-]
-
-[[package]]
-name = "ruopus"
-version = "0.2.0"
-source = { registry = "https://mirrors.aliyun.com/pypi/simple/" }
-dependencies = [
-    { name = "maturin" },
-    { name = "numpy" },
-]
-sdist = { url = "https://mirrors.aliyun.com/pypi/packages/db/4c/38b9218332b39954ce994e76a4665467adb52f3dec6a67ee4e675ac1cb06/ruopus-0.2.0.tar.gz", hash = "sha256:81e45b43b091535d480c3d43fc1e1e95f36143e1af7abd09b5c92c758fcc86bb" }
-wheels = [
-    { url = "https://mirrors.aliyun.com/pypi/packages/25/91/45ff12be6881235a0aee425d1eda363cfb282d272668828cb47ae3311613/ruopus-0.2.0-cp312-cp312-macosx_10_12_x86_64.whl", hash = "sha256:22f804f692ee568fa644adf63c1ffbb6af5fa94d2db397f207185d528b4da8f1" },
-    { url = "https://mirrors.aliyun.com/pypi/packages/e3/67/9bd8afbcd6f9a28ffcd437367d5243970ebd369ab210d622f5b0983cc3d3/ruopus-0.2.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:010a5a24d43ac55090695720d4dc07db20ba1db2836cd25cc11eca3c88f544af" },
-    { url = "https://mirrors.aliyun.com/pypi/packages/59/c4/d6864d167a5bc5338fa709fdd4b8f6ccac02f94799670256501c9fc8d20f/ruopus-0.2.0-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:0293ba0262307c49c04ad533f7c429c8c090466cd3f46f8439cd9af24179e899" },
-    { url = "https://mirrors.aliyun.com/pypi/packages/98/08/ab8995f85a9239c83a04607e720c073bdc2523cc96590c79d6a6483e5d5b/ruopus-0.2.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:a8e46ca001fb2ddf5ce8bd453819626472447310922c014ee01ae7c3b2fcecc4" },
-    { url = "https://mirrors.aliyun.com/pypi/packages/00/ab/2d6230eca3102aed8c776a58288fe7aacd147c042a09082c4dc3d50d0b59/ruopus-0.2.0-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:ca9ee195461faa2f01f4c2d6705667590b2ce3d14c9ba765dac3f092e7ae1011" },
-    { url = "https://mirrors.aliyun.com/pypi/packages/ad/0c/be4e41af568880f3d5c82aae0a4c5d11c055da314354e1cff44daf6ad1a4/ruopus-0.2.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:6f9d219c12059cb85425c2506dd5753decb3c2603d9acb944fc7a549639c59dd" },
-    { url = "https://mirrors.aliyun.com/pypi/packages/c0/a5/690f6e693ac55a9d34c91296f476b3a40a1c25403c9ebcaa2ba14ba9aff5/ruopus-0.2.0-cp312-cp312-win_amd64.whl", hash = "sha256:e83d0b6792772c53ed6a989ad319e524cdf466fadf5c41e8b8b490665e4c0d52" },
 ]
 
 [[package]]
