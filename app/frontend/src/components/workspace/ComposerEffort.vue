@@ -39,17 +39,21 @@ const label = computed(() => {
   return !level && props.effort ? '请重选' : effortLabel(level);
 });
 
-// 每两档之间等分刻度，整体密度接近原来的 24 等分。
 const marks = computed(() => {
   if (last.value < 1 || useList.value) return [];
-  const divisions = Math.round(24 / last.value);
-  const total = last.value * divisions;
-  // 最后一格是圆点，最右侧竖线在倒数第二格。
-  const tickHeight = 5 + 12 * ((total - 1) / total);
-  return Array.from({ length: total + 1 }, (_, i) => {
-    const stop = i % divisions === 0;
-    return { position: i / total, stop, height: stop ? 10 : tickHeight };
-  });
+  // 四档时每段分 13 格，两端各留一格给粗刻度和滑块，中间放 11 根细线。
+  const divisions = Math.round(39 / last.value);
+  const marks = [];
+  for (let gap = 0; gap <= last.value; gap++) {
+    const position = gap / last.value;
+    marks.push({ position, stop: true, height: 9 + 14 * position });
+    if (gap === last.value) break;
+    for (let i = 1; i < divisions - 1; i++) {
+      const tick = (gap + (i + 0.5) / divisions) / last.value;
+      marks.push({ position: tick, stop: false, height: 6 + 14 * tick });
+    }
+  }
+  return marks;
 });
 const progress = computed(() => (last.value > 0 ? Math.max(index.value, 0) / last.value : 0));
 
@@ -164,32 +168,30 @@ function position(event: Event) {
   min-height: 1.625rem;
 }
 .slider {
-  --handle-width: 32px;
-  --track: color-mix(in srgb, var(--text-primary) 7%, var(--bg-surface));
+  --thumb-hit-size: 32px;
   position: relative;
   flex: 1;
   height: 36px;
   border-radius: 999px;
-  background: var(--track);
+  background: color-mix(in srgb, var(--text-primary) 7%, var(--bg-surface));
 }
 .scale {
   position: absolute;
-  /* 滑块、档位圆点和原生 range 共用同一段可移动距离。 */
-  inset: 0 calc(2px + var(--handle-width) / 2);
+  /* 让两端刻度中心与原生滑块的可移动范围对齐。 */
+  inset: 0 calc(2px + var(--thumb-hit-size) / 2);
 }
 .scale > * {
   position: absolute;
   top: 50%;
   transform: translate(-50%, -50%);
+  border-radius: 2px;
 }
 .tick {
   width: 2px;
-  border-radius: 2px;
   background: color-mix(in srgb, var(--text-primary) 23%, transparent);
 }
 .stop {
-  aspect-ratio: 1;
-  border-radius: 50%;
+  width: 5px;
   background: var(--text-muted);
 }
 .scale .filled {
@@ -197,14 +199,11 @@ function position(event: Event) {
 }
 .handle {
   left: var(--position);
-  width: var(--handle-width);
-  height: var(--handle-width);
-  border-radius: 50%;
+  width: 9px;
+  height: 26px;
+  border-radius: 3px;
   background: var(--effort-thumb);
-  border: 1px solid color-mix(in srgb, var(--text-muted) 70%, var(--effort-thumb));
-  box-shadow:
-    0 1px 4px rgb(0 0 0 / 16%),
-    0 0 0 2px var(--track);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 16%);
 }
 .slider:has(input:focus-visible) {
   outline: 2px solid var(--accent-primary);
@@ -214,9 +213,7 @@ function position(event: Event) {
   opacity: 0.55;
 }
 .slider:has(input:enabled:hover) .handle {
-  box-shadow:
-    0 2px 6px rgb(0 0 0 / 18%),
-    0 0 0 2px var(--track);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 18%);
 }
 @media (prefers-reduced-motion: no-preference) {
   .handle {
@@ -246,12 +243,12 @@ input:disabled {
 }
 input::-webkit-slider-thumb {
   appearance: none;
-  width: var(--handle-width);
-  height: 32px;
+  width: var(--thumb-hit-size);
+  height: var(--thumb-hit-size);
 }
 input::-moz-range-thumb {
-  width: var(--handle-width);
-  height: 32px;
+  width: var(--thumb-hit-size);
+  height: var(--thumb-hit-size);
   border: none;
 }
 @media (forced-colors: active) {
