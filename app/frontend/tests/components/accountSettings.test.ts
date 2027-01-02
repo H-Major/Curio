@@ -685,14 +685,18 @@ it('本机 Key 可直接扩展到其他 Harness，不显示确认框或回传密
     shareable: true,
     suffix: '8765',
   };
-  snapshot.harnesses.codex.entries = [local];
-  snapshot.harnesses.opencode.entries = [{ ...local, origin: null, id: 'saved', shareable: false }];
+  const saved = { ...local, origin: null, id: 'saved', shareable: false };
+  snapshot.harnesses.codex.entries = [local, saved];
+  snapshot.harnesses.opencode.entries = [{ ...saved, enabled: false }];
   vi.spyOn(auth.client, 'apiKeys').mockResolvedValue(snapshot);
   const save = vi.spyOn(auth.client, 'changeApiKey').mockResolvedValue(snapshot.harnesses.dsh);
   await show();
   await click('API Key 管理');
   await vi.waitFor(() => expect(page().findAll('[aria-label="管理 OpenAI"]')).toHaveLength(1));
-  expect(page().text()).toContain('自动同步本机');
+  const cells = page().get('table[aria-label="已配置的 API Key"] tbody tr').findAll('td');
+  expect(cells.map((cell) => cell.text())).toEqual(['OpenAI', '•••• 8765', '']);
+  expect(cells[2].findAll('button[title]').map((b) => b.attributes('title'))).toEqual(['Codex']);
+  expect(cells[0].find('[data-brand-icon]').exists()).toBe(true);
   const before = body().findAll('[role="dialog"]').length;
   await page().get('[aria-label="管理 OpenAI"]').trigger('click');
   await click('修改应用范围');

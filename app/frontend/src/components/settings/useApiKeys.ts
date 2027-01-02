@@ -16,6 +16,7 @@ type Group = {
   provider: string;
   suffix: string;
   entries: Record<string, KeyEntry>;
+  enabledHarnesses: Set<string>;
 };
 type Job = { h: string; revision: number; body: KeyChange };
 
@@ -133,9 +134,11 @@ export function useApiKeys() {
           provider: row.provider,
           suffix: row.suffix,
           entries: {},
+          enabledHarnesses: new Set<string>(),
           all: [],
         };
         g.all.push({ h, row });
+        if (row.enabled) g.enabledHarnesses.add(h);
         if (!g.entries[h] || (row.shareable && !g.entries[h].shareable)) g.entries[h] = row;
         result.set(row.group, g);
       }

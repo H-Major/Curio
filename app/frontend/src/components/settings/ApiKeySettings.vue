@@ -278,89 +278,113 @@ watch(
         >
       </div>
       <p v-if="!groups.length" class="meta">暂无已配置的 API Key</p>
-      <div
-        v-for="g in groups"
-        :key="Object.values(g.entries)[0].group"
-        class="flex items-center gap-3 border-t border-[var(--border-default)] py-3"
-      >
-        <ProviderIcon :provider="g.provider" :base-url="g.all[0].row.base_url" />
-        <div class="min-w-0 flex-1">
-          <div class="flex flex-wrap gap-x-2">
-            {{ g.provider === 'custom' ? g.all[0].row.alias : name(g.provider) }}
-            <span class="font-mono text-[var(--text-secondary)]">•••• {{ g.suffix }}</span>
-          </div>
-          <div class="meta flex flex-wrap gap-x-3">
-            <button
-              v-for="{ h, row } in g.all"
-              :key="h + row.id"
-              type="button"
-              class="inline-flex items-center gap-1 hover:underline"
-              :disabled="fixed"
-              @click="showDetails(h)"
-            >
-              <HarnessIcon :harness="h" :size="13" />{{ harnessLabel(h)
-              }}{{ row.origin ? ' · 自动同步本机' : '' }}{{ row.enabled ? '' : '（已停用）' }}
-            </button>
-          </div>
-        </div>
-        <DropdownMenu align="right" side="top" :disabled="fixed">
-          <template #trigger
-            ><Button
-              variant="ghost"
-              size="icon"
-              :aria-label="'管理 ' + name(g.provider)"
-              :disabled="fixed"
-              ><Ellipsis :size="18" /></Button
-          ></template>
-          <template #default="{ close }">
-            <button
-              v-for="(_, h) in g.entries"
-              :key="h"
-              type="button"
-              class="menu-row"
-              @click="
-                close();
-                showDetails(h);
-              "
-            >
-              {{ harnessLabel(h) }} 连接详情
-            </button>
-            <button
-              v-if="scoped(g)"
-              type="button"
-              class="menu-row"
-              @click="
-                close();
-                edit(g, 'scope');
-              "
-            >
-              修改应用范围
-            </button>
-            <button
-              v-if="standalone(g)"
-              type="button"
-              class="menu-row"
-              @click="
-                close();
-                edit(g, 'replace');
-              "
-            >
-              更换 API Key
-            </button>
-            <button
-              v-if="standalone(g)"
-              type="button"
-              class="menu-row text-[var(--status-danger)]"
-              @click="
-                close();
-                remove(g);
-              "
-            >
-              删除 API Key
-            </button>
-          </template>
-        </DropdownMenu>
-      </div>
+      <table v-else class="key-list w-full table-fixed text-left" aria-label="已配置的 API Key">
+        <thead class="text-xs text-[var(--text-secondary)]">
+          <tr>
+            <th scope="col" class="w-1/3">供应商</th>
+            <th scope="col" class="w-[clamp(5.5rem,25%,11rem)]">API Key</th>
+            <th scope="col">已启用的 Harness</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="g in groups"
+            :key="g.all[0].row.group"
+            class="border-t border-[var(--border-default)]"
+          >
+            <td class="py-2 pr-2">
+              <div class="flex items-center gap-2">
+                <ProviderIcon :provider="g.provider" :base-url="g.all[0].row.base_url" />
+                <span class="[overflow-wrap:anywhere]">{{
+                  g.provider === 'custom' ? g.all[0].row.alias : name(g.provider)
+                }}</span>
+              </div>
+            </td>
+            <td class="font-mono whitespace-nowrap text-[var(--text-secondary)]">
+              •••• {{ g.suffix }}
+            </td>
+            <td class="py-2">
+              <div class="flex items-center justify-between">
+                <div v-if="g.enabledHarnesses.size" class="flex min-w-0 flex-wrap">
+                  <Button
+                    v-for="h in g.enabledHarnesses"
+                    :key="h"
+                    variant="ghost"
+                    size="icon"
+                    :aria-label="harnessLabel(h)"
+                    :title="harnessLabel(h)"
+                    :disabled="fixed"
+                    @click="showDetails(h)"
+                  >
+                    <HarnessIcon :harness="h" :size="18" />
+                  </Button>
+                </div>
+                <span v-else class="px-2 text-[var(--text-secondary)]" title="未启用">
+                  <span aria-hidden="true">—</span>
+                  <span class="sr-only">未启用</span>
+                </span>
+                <DropdownMenu align="right" side="top" :disabled="fixed">
+                  <template #trigger
+                    ><Button
+                      variant="ghost"
+                      size="icon"
+                      :aria-label="'管理 ' + name(g.provider)"
+                      :disabled="fixed"
+                      ><Ellipsis :size="18" /></Button
+                  ></template>
+                  <template #default="{ close }">
+                    <button
+                      v-for="(_, h) in g.entries"
+                      :key="h"
+                      type="button"
+                      class="menu-row"
+                      @click="
+                        close();
+                        showDetails(h);
+                      "
+                    >
+                      {{ harnessLabel(h) }} 连接详情
+                    </button>
+                    <button
+                      v-if="scoped(g)"
+                      type="button"
+                      class="menu-row"
+                      @click="
+                        close();
+                        edit(g, 'scope');
+                      "
+                    >
+                      修改应用范围
+                    </button>
+                    <button
+                      v-if="standalone(g)"
+                      type="button"
+                      class="menu-row"
+                      @click="
+                        close();
+                        edit(g, 'replace');
+                      "
+                    >
+                      更换 API Key
+                    </button>
+                    <button
+                      v-if="standalone(g)"
+                      type="button"
+                      class="menu-row text-[var(--status-danger)]"
+                      @click="
+                        close();
+                        remove(g);
+                      "
+                    >
+                      删除 API Key
+                    </button>
+                  </template>
+                </DropdownMenu>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </section>
     <section ref="details" class="space-y-3 border-t border-[var(--border-default)] pt-4">
       <h3 class="font-semibold">连接详情与自定义服务</h3>
@@ -390,6 +414,10 @@ watch(
 <style scoped>
 .key-form {
   container-type: inline-size;
+}
+.key-list th {
+  font-weight: 500;
+  padding-bottom: 8px;
 }
 .fields {
   display: grid;
