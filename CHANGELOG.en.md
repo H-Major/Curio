@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.5.13] - 2027-01-02
+
+Stop Curio and back up your instance. **Upgrade the relay first, then update every computer. Older clients cannot relay traffic through the new server.** Before upgrading a self-hosted relay, stop it and back up its configuration and full data directory. The first start migrates the database to r0007, preserves monthly usage and starts daily accounting. To roll back, restore the previous binary and its matching backup together.
+
+### Added
+
+- Computers can connect directly over the internet and switch between P2P and relay paths as network conditions change. The computer picker and admin console show the active path. Browser access through the web portal still uses the relay.
+- Relay operators can set standard bandwidth, daily and monthly traffic limits and overage bandwidth per plan, and create a custom invitation code.
+
+### Fixed
+
+- Installation and restart can proceed during a background update check. Progress stays in sync across windows.
+- Aligned the desktop settings header with the chat panel and kept the thinking icon in place. Adjusted the website download order and demos.
+- Development reloads now rebuild the remote agent when needed to keep it up to date.
+
 ## [0.5.12] - 2027-01-02
 
 Stop Curio and back up your instance before upgrading. Update self-hosted relays to refresh the embedded workspace. No database migration is required.
