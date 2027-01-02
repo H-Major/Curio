@@ -1,4 +1,6 @@
 export const officialWebsite = 'https://chat.curio.net.cn/';
+const relayHost = 'link.curio.net.cn';
+export const defaultRelayOrigin = `https://${relayHost}`;
 export const author = { name: 'Glenn', login: 'H-Major' };
 export const authorProfile = `https://github.com/${author.login}`;
 export const repository = `${authorProfile}/Curio`;
@@ -9,13 +11,13 @@ export const deploymentGuide = `${repository}#快速开始`;
 // The official landing page and relay use separate hosts. Self-hosted sites use one.
 export function portalLinks(hostname: string) {
   return {
-    connect: hostname === 'chat.curio.net.cn' ? 'https://relay.curio.net.cn/connect' : '/connect',
-    home: hostname === 'relay.curio.net.cn' ? officialWebsite : '/',
+    connect: hostname === 'chat.curio.net.cn' ? `${defaultRelayOrigin}/connect` : '/connect',
+    home: hostname === relayHost ? officialWebsite : '/',
   };
 }
 
 // The published downloads can lag behind the running app version.
-export const downloadRelease = { version: '0.5.9', prerelease: false };
+export const downloadRelease = { version: '0.5.10', prerelease: false };
 
 export function releaseAsset(suffix: string, version: string): string {
   return `${repository}/releases/download/v${version}/Curio-${version}-${suffix}`;

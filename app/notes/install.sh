@@ -15,7 +15,7 @@ state=/var/lib/curio-relay
 config=$state/site.toml
 bin=/usr/local/bin/curio-relay
 marker=/etc/curio-relay/managed-deployment
-domains=(curio.net.cn www.curio.net.cn chat.curio.net.cn relay.curio.net.cn)
+domains=(curio.net.cn www.curio.net.cn chat.curio.net.cn link.curio.net.cn)
 for host in "${domains[@]}"; do
     getent ahostsv4 "$host" >/dev/null || die "$host 尚未解析，请检查 A 记录"
 done
@@ -62,7 +62,7 @@ as_relay=(sudo -u curio-relay -- "$bin.new")
 if [[ ! -f $config ]]; then
     [[ ! -e $state/data ]] || die '存在数据但配置缺失，请先恢复配置'
     "${as_relay[@]}" init --config "$config" --data-dir "$state/data" \
-        --origin https://relay.curio.net.cn --auth-mode invite_code \
+        --origin https://link.curio.net.cn --auth-mode invite_code \
         --tls-mode proxy --listen 127.0.0.1:9080 --trusted-proxy 127.0.0.1
 fi
 # Both check and serve take the same exclusive station lock.

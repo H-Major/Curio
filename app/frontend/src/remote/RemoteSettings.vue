@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
+import { defaultRelayOrigin } from '@/lib/projectLinks';
 import { platformName } from '@/lib/platformName';
 import { ArrowRight } from 'lucide-vue-next';
 import Switch from '@/components/ui/Switch.vue';
@@ -12,7 +13,7 @@ const emit = defineEmits<{ navigate: [] }>();
 const controls = useControls()!;
 const node = controls.node;
 const machine = node?.state;
-const defaultOrigin = 'https://relay.curio.net.cn';
+const serverOptions = ref<HTMLDetailsElement>();
 const origin = ref('');
 const pin = ref('');
 const label = ref('');
@@ -70,8 +71,8 @@ if (machine)
     (s, previous) => {
       if (!s) return;
       if (!s.account || !s.enabled) sessions.value = [];
-      if (!previous || (previous.origin || defaultOrigin) === origin.value) {
-        origin.value = s.origin || defaultOrigin;
+      if (!previous || (previous.origin || defaultRelayOrigin) === origin.value) {
+        origin.value = s.origin || defaultRelayOrigin;
       }
       if (!previous || previous.name === label.value) label.value = s.name;
     },
@@ -217,57 +218,58 @@ function toggle(key: keyof Policy, value: boolean) {
           @register="registering = $event"
           :disabled="!!busy"
         >
-          <div class="auth-field">
-            <div class="flex items-center gap-1">
-              <label for="relay-origin">中转服务器网址</label>
-              <InfoTooltip
-                label="中转服务器网址说明"
-                text="在要连接的电脑和当前设备上，使用同一台中转服务器和同一个中转账号。"
+          <details ref="serverOptions" class="hint">
+            <summary>服务器选项</summary>
+            <div class="auth-field mt-2">
+              <div class="flex items-center gap-1">
+                <label for="relay-origin">中转服务器网址</label>
+                <InfoTooltip
+                  label="中转服务器网址说明"
+                  text="在要连接的电脑和当前设备上，使用同一台中转服务器和同一个中转账号。"
+                />
+              </div>
+              <input
+                id="relay-origin"
+                v-model="origin"
+                @change="previewRegistration()"
+                @invalid="serverOptions && (serverOptions.open = true)"
+                class="auth-input"
+                type="url"
+                required
+                autocomplete="url"
+                spellcheck="false"
+                :placeholder="defaultRelayOrigin"
+                aria-label="中转服务器网址"
               />
             </div>
             <input
-              id="relay-origin"
-              v-model="origin"
+              v-model="pin"
               @change="previewRegistration()"
-              class="auth-input"
-              type="url"
-              required
-              autocomplete="url"
-              spellcheck="false"
-              :placeholder="defaultOrigin"
-              aria-label="中转服务器网址"
+              class="field my-2"
+              :placeholder="
+                machine.has_pin && machine.origin === origin
+                  ? '已配置证书指纹'
+                  : '裸 IP 证书 SHA-256 指纹（可选）'
+              "
+              aria-label="证书指纹"
             />
-            <details class="hint">
-              <summary>服务器选项</summary>
-              <input
-                v-model="pin"
-                @change="previewRegistration()"
-                class="field my-2"
-                :placeholder="
-                  machine.has_pin && machine.origin === origin
-                    ? '已配置证书指纹'
-                    : '裸 IP 证书 SHA-256 指纹（可选）'
+            <div class="flex flex-wrap gap-2">
+              <button type="button" class="outline-btn" :disabled="!origin.trim()" @click="probe">
+                测试连接
+              </button>
+              <button
+                type="button"
+                class="outline-btn"
+                @click="
+                  origin = defaultRelayOrigin;
+                  pin = '';
+                  previewRegistration();
                 "
-                aria-label="证书指纹"
-              />
-              <div class="flex flex-wrap gap-2">
-                <button type="button" class="outline-btn" :disabled="!origin.trim()" @click="probe">
-                  测试连接
-                </button>
-                <button
-                  type="button"
-                  class="outline-btn"
-                  @click="
-                    origin = defaultOrigin;
-                    pin = '';
-                    previewRegistration();
-                  "
-                >
-                  恢复默认网址
-                </button>
-              </div>
-            </details>
-          </div>
+              >
+                恢复默认网址
+              </button>
+            </div>
+          </details>
           <p v-if="previewStatus" role="status" class="auth-note">{{ previewStatus }}</p>
         </RelayAccountForm>
       </div>
@@ -277,7 +279,10 @@ function toggle(key: keyof Policy, value: boolean) {
         >
           <div class="min-w-0">
             <p class="truncate font-medium">{{ machine.account.username }}</p>
-            <p class="hint break-all">{{ machine.origin }}</p>
+            <details class="hint">
+              <summary>中转服务器网址</summary>
+              <p class="break-all">{{ machine.origin }}</p>
+            </details>
           </div>
           <button class="outline-btn" :disabled="!!busy" @click="logout">退出登录</button>
         </div>

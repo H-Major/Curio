@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const defaultRelayOrigin = "https://relay.curio.net.cn"
+const defaultRelayOrigin = "https://link.curio.net.cn"
 
 // The dedicated key never grants access to site management or user sessions.
 // Read it on demand so rotation and removal don't require restarting the relay.

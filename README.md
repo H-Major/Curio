@@ -4,7 +4,7 @@
   <p><strong>开源、自部署的个人 AI 工作台。</strong></p>
   <p>让你的 AI Agent 彼此连接。</p>
   <p>
-    <a href="#近期更新"><img alt="版本 0.5.9" src="docs/assets/badges/version.svg" height="28" /></a>
+    <a href="#近期更新"><img alt="版本 0.5.10" src="docs/assets/badges/version.svg" height="28" /></a>
     <a href="LICENSE.txt"><img alt="许可证 AGPL V3" src="docs/assets/badges/license.svg" height="28" /></a>
     <a href="#快速开始"><img alt="支持平台 Windows、Linux、WSL 和 macOS" src="docs/assets/badges/platforms.svg" height="28" /></a>
     <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="docs/assets/badges/acp.svg" height="28" /></a>
@@ -20,7 +20,7 @@
   <p>
     <a href="#download">下载 Curio</a> ·
     <a href="https://chat.curio.net.cn/#preview">实机预览</a> ·
-    <a href="https://relay.curio.net.cn/connect">远程连接</a>
+    <a href="https://link.curio.net.cn/connect">远程连接</a>
   </p>
   <p>
     <a href="#快速开始">快速开始</a> ·
@@ -42,7 +42,7 @@ Curio 运行在你自己的电脑上。你可以在同一个工作台调用多�
 
 在电脑上启动任务，出门后用手机浏览器看进度、审批操作或接着追问。手机侧栏可以查看「全部设备」的项目和聊天，也可以切换到指定电脑。
 
-保持电脑在线并运行 Curio，在「设置 → 远程连接」[登录中转账号](#连接自己的其他电脑)并允许其他设备连接。然后在手机上打开[远程连接](https://relay.curio.net.cn/connect)，登录同一账号并选中电脑。
+保持电脑在线并运行 Curio，在「设置 → 远程连接」[登录中转账号](#连接自己的其他电脑)并允许其他设备连接。然后在手机上打开[远程连接](https://link.curio.net.cn/connect)，登录同一账号并选中电脑。
 
 ### 多 Agent 跨设备协作
 
@@ -66,15 +66,15 @@ Curio 会自动识别本机已安装的 **Codex**、**OpenCode**、**Antigravity
 
 <a id="download"></a>
 
-## 下载 Curio v0.5.9
+## 下载 Curio v0.5.10
 
-[v0.5.9 正式版](https://github.com/H-Major/Curio/releases/tag/v0.5.9)提供以下下载。升级前请停服备份实例数据。桌面窗口可在「设置 → 检查更新」检查新版，或分别关闭默认开启的自动下载和自动安装。本机浏览器从「设置 → 本地访问密码」查看更新。
+[v0.5.10 正式版](https://github.com/H-Major/Curio/releases/tag/v0.5.10)提供以下下载。升级前请停服备份实例数据。桌面窗口可在「设置 → 检查更新」检查新版，或分别关闭默认开启的自动下载和自动安装。本机浏览器从「设置 → 本地访问密码」查看更新。
 
 | 系统 | 推荐下载 | 其他格式 |
 | --- | --- | --- |
-| Windows x64 | [![安装版 EXE](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E7%89%88%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.9/Curio-0.5.9-windows-x64-setup.exe) | [![便携版 ZIP](https://img.shields.io/badge/%E4%BE%BF%E6%90%BA%E7%89%88%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.9/Curio-0.5.9-windows-x64-portable.zip) |
-| macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.9/Curio-0.5.9-macos-arm64.dmg) | |
-| Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.9/Curio-0.5.9-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.9/Curio-0.5.9-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.9/Curio-0.5.9-linux-x86_64.tar.gz) |
+| Windows x64 | [![安装版 EXE](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E7%89%88%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.10/Curio-0.5.10-windows-x64-setup.exe) | [![便携版 ZIP](https://img.shields.io/badge/%E4%BE%BF%E6%90%BA%E7%89%88%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.10/Curio-0.5.10-windows-x64-portable.zip) |
+| macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.10/Curio-0.5.10-macos-arm64.dmg) | |
+| Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.10/Curio-0.5.10-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.10/Curio-0.5.10-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.10/Curio-0.5.10-linux-x86_64.tar.gz) |
 
 ## 快速开始
 
@@ -116,7 +116,7 @@ Linux / WSL2 源码版运行 setup 后可用 `curio` 打开浏览器。已有实
 
 **升级提示**　旧匿名中转账号需按站点要求重新注册。本地访问沿用原密码和工作区。详见[升级说明](CHANGELOG.md)。
 
-点击左上角的电脑图标，选「添加连接」进入「设置 → 远程连接」。确认预填的 `https://relay.curio.net.cn` 或填写可信的[自建站点](app/remote/deploy/README.md)。默认凭邀请码注册，站点免码开放时可选填，填码后使用对应套餐，之后各端用同一中转用户名和密码登录。电脑登录后默认允许同一账号的设备连入，可从电脑列表或站点网页选机。只想连接其他电脑时，关闭「允许其他设备连接本机」。中转站能读取转发内容。暂停保留登录，退出则清除。源码运行时先按[构建说明](app/remote/README.md)准备匹配的代理和站点版本。
+点击左上角的电脑图标，选「添加连接」进入「设置 → 远程连接」。默认使用 `https://link.curio.net.cn`，可直接登录或注册。展开「服务器选项」可改用可信的[自建站点](app/remote/deploy/README.md)。默认凭邀请码注册，站点免码开放时可选填，填码后使用对应套餐，之后各端用同一中转用户名和密码登录。电脑登录后默认允许同一账号的设备连入，可从电脑列表或站点网页选机。只想连接其他电脑时，关闭「允许其他设备连接本机」。中转站能读取转发内容。暂停保留登录，退出则清除。源码运行时先按[构建说明](app/remote/README.md)准备匹配的代理和站点版本。
 
 ### 选择 HTTP 或 HTTPS
 
@@ -244,11 +244,11 @@ Windows x64 各版本使用[同一套验收](docs/技术验证/Windows无WSL验�
 
 | 版本 | 日期 | 主要变化 |
 | --- | --- | --- |
+| **v0.5.10** | 2027-01-02 | 官方中转站迁至 link，服务器选项默认折叠。支持 GIF 动图预览，修复桌面窗口和手机官网演示显示问题。 |
 | **v0.5.9** | 2027-01-02 | 导入项目时可预选会话，首次使用可后台安装语音输入，附件支持任意格式。优化桌面设备标签和移动端菜单。 |
 | **v0.5.8** | 2027-01-02 | 输入 @ 搜索文件、目录和会话，项目可重名和拖动排序，侧聊支持语音输入。个人库升级至 0026。 |
 | **v0.5.7** | 2027-01-02 | 支持独立侧聊、批量导入项目与会话、集中管理 API Key 和切换 Codex 订阅账号。优化中转注册与后台未读排序。 |
 | **v0.5.6** | 2027-01-01 | 右侧工具支持多标签和会话恢复。统一执行详情与侧栏状态，支持 MP4、MOV 附件及各 Harness 设置页安装最新版。语音听写改为本机执行，修复手机键盘收放与对话贴底。 |
-| **v0.5.5** | 2027-01-01 | 侧栏新增会话待办红旗（个人库迁移至 0023）。语音输入改为压缩分段并重叠上传与识别。相邻工具步骤支持原位折叠。修复切回会话阅读位置恢复与多项移动端交互问题。 |
 
 [完整更新记录与升级说明](CHANGELOG.md)
 

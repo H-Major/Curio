@@ -62,7 +62,7 @@ jobs:
               fields = ("name", "size", "state", "browser_download_url")
               summary["assets"] = [{k: a[k] for k in fields} for a in release["assets"]]
               body = json.dumps({"sent_at": int(time.time()), "release": summary}).encode()
-              relay = http.client.HTTPSConnection("relay.curio.net.cn", timeout=12)
+              relay = http.client.HTTPSConnection("link.curio.net.cn", timeout=12)
               try:
                   relay.request("POST", "/api/release/update", body, {
                       "Content-Type": "application/json",

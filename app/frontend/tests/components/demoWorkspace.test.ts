@@ -132,8 +132,8 @@ it('隔离工作区用真实侧栏、消息和输入框呈现合成会话，未�
 });
 
 it.each([
-  ['https://chat.curio.net.cn/', 'https://relay.curio.net.cn/connect'],
-  ['http://chat.curio.net.cn:8080/', 'https://relay.curio.net.cn/connect'],
+  ['https://chat.curio.net.cn/', 'https://link.curio.net.cn/connect'],
+  ['http://chat.curio.net.cn:8080/', 'https://link.curio.net.cn/connect'],
   ['https://self-hosted.example:8443/', '/connect'],
   ['https://chat.curio.net.cn.example/', '/connect'],
 ])('介绍页按域名选择连接入口，切换语言不改变目标 %s', async (url, expected) => {

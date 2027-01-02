@@ -58,9 +58,9 @@ curl -fsS --max-time 20 https://curio.net.cn/ | grep -F "$filing" >/dev/null
 [[ $(curl -sS --max-time 20 -o /dev/null -w '%{redirect_url}' https://www.curio.net.cn/) == https://curio.net.cn/ ]]
 curl -fsS --max-time 20 https://chat.curio.net.cn/ -o /dev/null
 for path in connect admin; do
-    curl -fsSL --max-time 20 "https://relay.curio.net.cn/$path" -o /dev/null
+    curl -fsSL --max-time 20 "https://link.curio.net.cn/$path" -o /dev/null
 done
 trap - ERR
 echo '网站和中转入口可访问。首次建号请在自己的终端执行以下命令，密钥请勿转发。'
 echo "ssh -t $target 'sudo -u curio-relay /usr/local/bin/curio-relay admin claim --config /var/lib/curio-relay/site.toml'"
-echo '管理页面 https://relay.curio.net.cn/admin'
+echo '管理页面 https://link.curio.net.cn/admin'

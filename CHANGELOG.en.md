@@ -2,13 +2,26 @@
 
 ## [Unreleased]
 
+## [0.5.10] - 2027-01-02
+
+Stop Curio and back up your instance before upgrading. The official relay has moved to [link.curio.net.cn](https://link.curio.net.cn/connect). The previous endpoint is retired. Saved addresses stay unchanged. If you used the previous address, sign out of the relay, restore the default URL under Server options and sign back in. Update self-hosted relays for the embedded workspace.
+
+### Added
+
+- Preview animated GIFs in new uploads, files delivered in answers and execution details.
+
 ### Changed
+
+- Remote access hides the server URL by default. Sign in or register directly, or expand Server options to change the URL, enter a certificate fingerprint or test the connection.
+- Composer option lists fit their content. Improved narrow layouts, the mobile model button and the reasoning effort slider.
 
 - The website shows provider icons in four rows on wide screens and seven per row on phones. Model and provider descriptions appear on separate lines.
 - Reduced the macOS title bar height from 40 px to 36 px to match the Windows default.
 
 ### Fixed
 
+- Fixed scroll following when switching execution previews or starting a new turn. Branch previews and run details now show the same committed answer text.
+- Fixed excess whitespace in the mobile website demo and white flashes while demos load.
 - The macOS title bar matches the sidebar color again. You can drag an empty area of the title bar to move the window or double-click it to zoom or restore the window.
 - Fixed the gray top edge and button background on Windows and prevented the window from growing taller after restoring it.
 

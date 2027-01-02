@@ -391,8 +391,14 @@ it('远程连接预填默认站点，保留草稿并在登录时绑定所选站�
   };
   const page = mount(RemoteSettings, { global: { provide: { [controlsKey]: { node } } } });
   const field = page.get<HTMLInputElement>('input[type=url]');
-  const official = 'https://relay.curio.net.cn';
+  const official = 'https://link.curio.net.cn';
   expect(field.element.value).toBe(official);
+  const options = page.get<HTMLDetailsElement>('details');
+  expect(options.element.open).toBe(false);
+  expect(options.element.contains(field.element)).toBe(true);
+  expect(options.element.contains(page.get('#relay-username').element)).toBe(false);
+  await field.trigger('invalid');
+  expect(options.element.open).toBe(true);
   expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
   await page.get('button[aria-label="中转服务器网址说明"]').trigger('click');
   expect(document.body.querySelector('[role="tooltip"]')?.textContent).toContain('同一个中转账号');
@@ -423,6 +429,9 @@ it('远程连接预填默认站点，保留草稿并在登录时绑定所选站�
   ]);
   expect(page.text()).toContain('Alice');
   expect(page.find('#relay-password').exists()).toBe(false);
+  const address = page.get<HTMLDetailsElement>('details');
+  expect(address.element.open).toBe(false);
+  expect(address.text()).toContain(origin);
   expect(page.get('input[aria-label="本机名称"]').attributes('placeholder')).toBeUndefined();
   for (const label of ['启用远程连接', '允许其他设备连接本机']) {
     expect(page.get(`[aria-label="${label}"]`).attributes('aria-checked')).toBe('true');
@@ -435,7 +444,7 @@ it('远程连接预填默认站点，保留草稿并在登录时绑定所选站�
 });
 
 it.each([
-  ['https://relay.curio.net.cn/connect', 'https://chat.curio.net.cn/'],
+  ['https://link.curio.net.cn/connect', 'https://chat.curio.net.cn/'],
   ['https://relay.example:8443/connect', '/'],
 ])('中转门户仅提供登录，引导到客户端注册并保留官网链接 %s', async (url, home) => {
   const { mount, flushPromises } = await import('@vue/test-utils');
@@ -626,7 +635,7 @@ it('安装端注册按预填网址查询，换站后忽略旧响应并显示查�
     await toggle.trigger('click');
     await flushPromises();
     expect(request.mock.calls).toEqual([
-      ['/probe', 'POST', { origin: 'https://relay.curio.net.cn' }],
+      ['/probe', 'POST', { origin: 'https://link.curio.net.cn' }],
     ]);
     expect(page.get('#relay-invite').attributes('aria-required')).toBe('true');
     const field = page.get('#relay-origin');
