@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [0.5.12] - 2027-01-02
+
+Stop Curio and back up your instance before upgrading. Update self-hosted relays to refresh the embedded workspace. No database migration is required.
+
+### Changed
+
+- Settings → API Key now shows the provider, masked key and enabled harnesses in three columns. Hover over a harness icon to see its name or click for details.
+- The Curio wordmark, computer icon and arrow in the desktop sidebar now form one button. Click anywhere on it to open the computer picker.
+
+### Fixed
+
+- Added missing light and dark icons across all 56 provider presets in onboarding and settings. Provider and model icons now use the same display size.
+
 ## [0.5.11] - 2027-01-02
 
 Stop Curio and back up your instance before upgrading. Update self-hosted relays to refresh the embedded workspace. No database migration is required.
