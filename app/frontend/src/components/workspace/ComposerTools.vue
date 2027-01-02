@@ -18,7 +18,6 @@ withDefaults(
     attachHint: string;
     materialsCount?: number;
     sessions?: boolean;
-    sessionsInMenu?: boolean;
     manageSessions?: boolean;
     showQuota?: boolean;
     verbosity?: ResponseVerbosity;
@@ -61,18 +60,6 @@ function openMaterials() {
 </script>
 
 <template>
-  <button
-    v-if="sessions && !sessionsInMenu"
-    type="button"
-    :class="triggerClass"
-    :disabled="triggerDisabled"
-    aria-label="引用会话"
-    title="引用会话"
-    aria-haspopup="dialog"
-    @click="openSessions(false)"
-  >
-    <MessagesSquare :size="20" :stroke-width="1.75" aria-hidden="true" />
-  </button>
   <PopoverRoot v-model:open="open">
     <PopoverTrigger as-child>
       <button
@@ -152,7 +139,7 @@ function openMaterials() {
             <List class="composer-menu-icon" :size="18" :stroke-width="1.75" />已引用的会话
           </button>
           <button
-            v-if="sessions && sessionsInMenu"
+            v-if="sessions"
             type="button"
             :class="actionClass"
             :disabled="triggerDisabled"
