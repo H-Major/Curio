@@ -608,55 +608,30 @@ it('VO-05 自动恢复期间取消不会再次上传，明确拒绝不重试', a
   expect(input.element.value).toBe('');
 });
 
-it('VO-05 Opus 按原采样数和包长封装', async () => {
+it('VO-05 本机转写直接提交小端 PCM 分段', async () => {
   const { button, transcribe } = start();
   vi.mocked(useAuthStore().client.speechModel).mockResolvedValueOnce({
     ...ready,
-    transport: 'segments-v2',
+    transport: 'pcm-segments',
   });
-  vi.stubGlobal(
-    'AudioData',
-    class {
-      close() {}
-    },
-  );
-  vi.stubGlobal(
-    'AudioEncoder',
-    class {
-      constructor(private readonly callbacks: AudioEncoderInit) {}
-      configure() {}
-      encode() {}
-      async flush() {
-        this.callbacks.output({
-          byteLength: 3,
-          copyTo: (dest: Uint8Array) => dest.set([248, 255, 254]),
-        } as EncodedAudioChunk);
-      }
-      close() {}
-    },
-  );
-  try {
-    await button.trigger('click');
-    await flushPromises();
-    frame(new Int16Array(200));
-    await button.trigger('click');
-    await flushPromises();
-    const [body, , opus] = transcribe.mock.calls[0];
-    expect(opus).toBe(true);
-    expect([...new Uint8Array(body)]).toEqual([200, 0, 0, 0, 3, 0, 248, 255, 254]);
-  } finally {
-    vi.unstubAllGlobals();
-  }
+  await button.trigger('click');
+  await flushPromises();
+  frame(new Int16Array(200).fill(0x1234));
+  await button.trigger('click');
+  await flushPromises();
+  const [body] = transcribe.mock.calls[0];
+  expect(body.byteLength).toBe(400);
+  expect([...new Uint8Array(body, 0, 4)]).toEqual([0x34, 0x12, 0x34, 0x12]);
 });
 
-it.each([true, false])(
-  'VO-05 新服务并行上传，旧服务串行，始终按录音顺序收尾 %s',
-  async (parallel) => {
+it.each(['pcm-segments', 'segments-v2', undefined] as const)(
+  'VO-05 按服务能力安排并行度，始终按录音顺序收尾 %s',
+  async (transport) => {
     const { input, button, view, transcribe } = start();
-    if (parallel)
+    if (transport)
       vi.mocked(useAuthStore().client.speechModel).mockResolvedValueOnce({
         ...ready,
-        transport: 'segments-v2',
+        transport,
       });
     const first = deferred<{ text: string }>();
     transcribe.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ text: '二' });
@@ -666,8 +641,7 @@ it.each([true, false])(
     sentence();
     sentence();
     await flushPromises();
-    expect(transcribe).toHaveBeenCalledTimes(parallel ? 2 : 1);
-    expect(transcribe.mock.calls[0][2]).toBe(false);
+    expect(transcribe).toHaveBeenCalledTimes(transport ? 2 : 1);
     expect(view.get('[data-voice-active]').text()).not.toContain('二');
     await button.trigger('click');
     await flushPromises();
@@ -683,7 +657,7 @@ it('VO-05 后段先失败时保留在途前文，不再上传后续段', async (
   const { input, button, transcribe } = start();
   vi.mocked(useAuthStore().client.speechModel).mockResolvedValueOnce({
     ...ready,
-    transport: 'segments-v2',
+    transport: 'pcm-segments',
   });
   const first = deferred<{ text: string }>();
   transcribe.mockReturnValueOnce(first.promise).mockRejectedValueOnce(responseError(403));

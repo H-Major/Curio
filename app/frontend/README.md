@@ -49,7 +49,7 @@ Mock 模式内置丰富演示与验证场景：
 
 中转介绍页首屏左侧下载，右侧远程连接。登录页的「返回官网」与品牌链接共用 [portalLinks](src/lib/projectLinks.ts) 返回对应首页。改动后核对[官方和自建站往返路径](../../docs/系统设计/专题设计/中转服务器.md#介绍页独立发布)。
 
-介绍页、登录与本地设密页共用 [GitHub 项目与部署指南地址](src/lib/projectLinks.ts)。页眉、页尾和普通首屏的下载按钮跳至页内 `#download`。公开发行后在 `projectLinks.ts` 的 `downloadRelease` 同步可下载版本号与预发布状态，核对六个附件名。页尾的 GitHub 指南使用[部署链接](src/components/intro/DeploymentLink.vue)。仅体验链接的首屏主按钮「立即体验Curio」调用 `demo.enter`。
+介绍页、登录与本地设密页共用 [GitHub 项目与部署指南地址](src/lib/projectLinks.ts)。页眉、页尾和普通首屏的下载按钮跳至页内 `#download`。公开发行后在 `projectLinks.ts` 的 `downloadRelease` 同步可下载版本号与预发布状态，核对七个附件名（v0.5.13 及以前为六个）。页尾的 GitHub 指南使用[部署链接](src/components/intro/DeploymentLink.vue)。仅体验链接的首屏主按钮「立即体验Curio」调用 `demo.enter`。
 
 #### 前端演示模式
 

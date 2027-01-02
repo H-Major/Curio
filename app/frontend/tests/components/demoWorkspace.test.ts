@@ -280,7 +280,7 @@ it.each([
   }
 });
 
-it('中转站页眉和六个下载入口共用服务端确认的正式版，切换语言保留链接和展开状态', async () => {
+it('中转站页眉和七个下载入口共用服务端确认的正式版，切换语言保留链接和展开状态', async () => {
   const title = document.createElement('title');
   title.dataset.curioRelease = '8.1.10';
   document.head.append(title);
@@ -300,7 +300,9 @@ it('中转站页眉和六个下载入口共用服务端确认的正式版，切�
     expect(page.get('.masthead').text()).toContain('v8.1.10');
     expect(page.get('#download .subtitle').text()).toMatch(/v8\.1\.10\s*Stable/);
     const links = page.findAll('#download a');
-    expect(links).toHaveLength(6);
+    expect(links).toHaveLength(7);
+    const arm = links.find((link) => link.text().includes('ARM64'));
+    expect(arm?.attributes('href')).toMatch(/-linux-arm64\.tar\.gz$/);
     for (const link of links) {
       expect(link.attributes('href')).toContain('/releases/download/v8.1.10/Curio-8.1.10-');
     }
@@ -338,12 +340,15 @@ it('介绍页默认使用中文，在普通与体验模式下均独立渲染且�
     const download = normal.get('#download');
     const platforms = download.findAll('li');
     expect(platforms.map((row) => row.get('h3').text())).toEqual(['Windows', 'macOS', 'Linux']);
+    const { version, prerelease } = downloadRelease;
+    const hasArm = version.localeCompare('0.5.13', 'en', { numeric: true }) > 0;
     expect(platforms.map((row) => row.findAll('a').map((link) => link.text()))).toEqual([
       [expect.stringMatching(/\.exe.*推荐/), expect.stringContaining('ZIP')],
       ['.dmg'],
-      ['.deb', 'AppImage', 'tar.gz'],
+      hasArm
+        ? ['AppImage x86_64', '.deb x86_64', 'tar.gz x86_64', 'tar.gz ARM64']
+        : ['AppImage', '.deb', 'tar.gz'],
     ]);
-    const { version, prerelease } = downloadRelease;
     expect(download.text()).toContain(`v${version}`);
     expect(download.get('.subtitle span').text()).toBe(prerelease ? '预发布' : '正式版');
     const base = `https://github.com/H-Major/Curio/releases/download/v${version}/Curio-${version}`;
@@ -351,9 +356,10 @@ it('介绍页默认使用中文，在普通与体验模式下均独立渲染且�
       `${base}-windows-x64-setup.exe`,
       `${base}-windows-x64-portable.zip`,
       `${base}-macos-arm64.dmg`,
-      `${base}-linux-amd64.deb`,
       `${base}-linux-x86_64.AppImage`,
+      `${base}-linux-amd64.deb`,
       `${base}-linux-x86_64.tar.gz`,
+      ...(hasArm ? [`${base}-linux-arm64.tar.gz`] : []),
     ]);
     expect(download.text()).toMatch(/Windows.*更多信息.*仍要运行/);
     expect(download.text()).toMatch(/macOS.*DMG.*应用程序/);

@@ -146,7 +146,17 @@ jobs:
 
   build-linux:
     needs: build-frontend
-    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            runner: ubuntu-22.04
+            formats: appimage,deb,tar-gz
+          - target: linux-arm64
+            runner: ubuntu-22.04-arm
+            formats: tar-gz
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -165,22 +175,23 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: false
       - name: Prepare Linux packaging tools
+        if: matrix.target == 'linux-x64'
         run: >-
           uv run --python 3.12 python -B packaging/ci_tools.py
           --target linux-x64 --out "$RUNNER_TEMP/curio-tools" --github-path "$GITHUB_PATH"
       - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
           path: .local/packaging-cache
-          key: packaging-linux-x64-${{ hashFiles('packaging/runtimes.json', 'app/backend/src/node_runtime.py') }}
+          key: packaging-${{ matrix.target }}-${{ hashFiles('packaging/runtimes.json', 'app/backend/src/node_runtime.py') }}
       - name: Package and smoke test Linux
         run: |
           export APPIMAGETOOL_RUNTIME_FILE="$RUNNER_TEMP/curio-tools/appimage-runtime"
-          uv run --python 3.12 packaging/build.py --target linux-x64 --formats appimage,deb,tar-gz \
-            --frontend-dist app/frontend/dist --out dist/linux-x64
+          uv run --python 3.12 packaging/build.py --target ${{ matrix.target }} --formats ${{ matrix.formats }} \
+            --frontend-dist app/frontend/dist --out dist/${{ matrix.target }}
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: release-linux-x64
-          path: dist/linux-x64
+          name: release-${{ matrix.target }}
+          path: dist/${{ matrix.target }}
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -279,13 +290,13 @@ jobs:
           [[ "$MACOS_NOTARIZED" != true ]] || args+=(--macos-notarized)
           [[ "$MACOS_RELEASED" != true ]] || args+=(--macos-released)
           uv run --python 3.12 python -B packaging/release_tools.py assemble \
-            --version "$VERSION" --inputs dist/incoming/release-{windows-x64,linux-x64,macos-arm64} \
+            --version "$VERSION" --inputs dist/incoming/release-{windows-x64,linux-x64,macos-arm64,linux-arm64} \
             --out dist/release "${args[@]}"
           {
             printf '## Curio v%s\n\n' "$VERSION"
             printf -- '- Windows Authenticode: %s\n- macOS Developer ID: %s\n- macOS notarized: %s\n- macOS released: %s\n\n' \
               "$WINDOWS_SIGNED" "$MACOS_SIGNED" "$MACOS_NOTARIZED" "$MACOS_RELEASED"
-            printf '%s\n' 'Six packages' '' '```text'
+            printf '%s\n' 'Seven packages' '' '```text'
             for package in dist/release/Curio-*; do basename "$package"; done
             printf '%s\n' '```'
           } >> "$GITHUB_STEP_SUMMARY"
@@ -313,6 +324,10 @@ jobs:
         if: inputs.dry_run
         with:
           filename: Curio-${{ env.VERSION }}-linux-x86_64.tar.gz
+      - uses: ./packaging/preview-download
+        if: inputs.dry_run
+        with:
+          filename: Curio-${{ env.VERSION }}-linux-arm64.tar.gz
       # Upload the bundle before listing the newly created single-file artifacts.
       - name: Save packages and release notes
         id: bundle
@@ -347,7 +362,7 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           {
-            printf '\n[下载完整 ZIP（六个安装包和发布说明）](%s) · 提交 `%s`\n' "$BUNDLE_URL" "$(git rev-parse HEAD)"
+            printf '\n[下载完整 ZIP（七个安装包和发布说明）](%s) · 提交 `%s`\n' "$BUNDLE_URL" "$(git rev-parse HEAD)"
             if [[ "$DRY_RUN" == true ]]; then
               printf '\n### 单文件下载（登录 GitHub 后可用，保留 7 天）\n\n'
               cat dist/preview-links.md

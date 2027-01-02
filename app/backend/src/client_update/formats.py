@@ -198,12 +198,19 @@ def stage_files(op, entry, asset, stage, env):
         finally:
             subprocess.run(["/usr/bin/hdiutil", "detach", mount], check=False)
     else:
-        target = "windows-x64" if fmt == "portable-zip" else "linux-x86_64"
+        installed = metadata(entry, fmt).get("target")
+        if fmt == "portable-zip":
+            check(installed == "windows-x64")
+            target = installed
+        else:
+            check(installed in ("linux-x64", "linux-arm64"))
+            target = "linux-x86_64" if installed == "linux-x64" else "linux-arm64"
         folder = stage.with_suffix(".unpack")
         folder.mkdir(mode=0o700)
         try:
             root = unpack(asset, folder, f"Curio-{version}-{target}", fmt)
-            check(metadata(root, fmt).get("version") == version)
+            candidate = metadata(root, fmt)
+            check(candidate.get("version") == version and candidate.get("target") == installed)
             copy_extras(entry, root)
             root.rename(stage)
         finally:

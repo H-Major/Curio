@@ -31,9 +31,9 @@
 
 ## 同步介绍页与下载信息
 
-每次发包时，Agent 主动同步[介绍页下载配置](../../app/frontend/src/lib/projectLinks.ts)与[介绍页](../../app/frontend/src/components/views/IntroductionPage.vue)的发布信息，同时更新[中文 README](../../README.md)和[英文 README](../../README.en.md)的下载区。发布版本、预发行标记、平台支持说明与该次 Release 一致。介绍页共用 `releaseAsset` 生成六条链接，核对版本标签和实际附件文件名。本机介绍页使用构建中的配置。
+每次发包时，Agent 主动同步[介绍页下载配置](../../app/frontend/src/lib/projectLinks.ts)与[介绍页](../../app/frontend/src/components/views/IntroductionPage.vue)的发布信息，同时更新[中文 README](../../README.md)和[英文 README](../../README.en.md)的下载区。发布版本、预发行标记、平台支持说明与该次 Release 一致。介绍页共用 `releaseAsset` 生成七条链接（v0.5.13 及以前为六条），核对版本标签和实际附件文件名。本机介绍页使用构建中的配置。
 
-中转站[自动读取正式版](../系统设计/专题设计/中转服务器.md#介绍页自动读取正式版)。默认站由 [Notify default relay](../../.github/workflows/notify-intro.yml) 主动推送，并保留十分钟轮询。自建站仅轮询。常规发版无需运行脚本。正式版公开后，待站点刷新，核对网页标题、页眉和六条下载直链。发布预发行版时，中转站仍展示最新正式版。若变更安装包命名或平台，需一并调整站点附件检查和前端链接。
+中转站[自动读取正式版](../系统设计/专题设计/中转服务器.md#介绍页自动读取正式版)。默认站由 [Notify default relay](../../.github/workflows/notify-intro.yml) 主动推送，并保留十分钟轮询。自建站仅轮询。常规发版无需运行脚本。正式版公开后，待站点刷新，核对网页标题、页眉和该版全部下载直链。发布预发行版时，中转站仍展示最新正式版。首个 Linux ARM64 正式版需同步升级站点并更新独立介绍页。若变更安装包命名或平台，需一并调整站点附件检查和前端链接。
 
 默认站首次启用推送需将两个工作流合入默认分支并升级站点程序。生成独立的 32 字节随机密钥，将同一份 64 位十六进制文本写入官方仓库 Actions Secret `CURIO_INTRO_PUSH_KEY` 和默认站 `data_dir/intro-push.key`（站点用户所有，权限 0600）。勿写入仓库、命令参数或日志。站点按请求读取密钥，轮换时同步更新两端，移走文件即可关闭推送。自建站不用配置。
 
@@ -53,6 +53,6 @@ python3 scripts/update_intro.py SSH_ALIAS https://relay.example.org
 
 1. 执行[中转站升级检查](#中转站升级检查)，按上文核对前端三段版本号、CHANGELOG 版本节、README 摘要及[介绍页下载信息](#同步介绍页与下载信息)，将版本提交合入远端默认分支。以该版本的目标提交发布副本。
 2. 在 GitHub Actions 选择 **Release packages → Run workflow**，选择目标分支或标签，`draft` 保持默认勾选。只验包时勾选 `dry_run`，跳过正式签名、公证和 Release 写入，从 Actions 摘要下载原文件或汇总包。也可给目标提交打 `v<版本>` 标签并单独推送该标签，例如 `git push origin refs/tags/v0.4.3`。标签触发直接生成草稿。
-3. 等待三个原生构建与发布检查通过。从 Actions 摘要打开草稿，核对更新日志、签名状态和六个安装包。按[安装包分发要求](../../AGENTS.md#按改动验证)直接提供安装包。核对中英文 README 下载区和 Release 正文中的直链对应本次标签及附件名，公开后生效。核对通过后直接点击 **Publish release**。macOS ARM64 已开放原生问答和本地开发项目，需按实物确认公证标注。
+3. 等待四个原生构建与发布检查通过。从 Actions 摘要打开草稿，核对更新日志、签名状态和七个安装包。按[安装包分发要求](../../AGENTS.md#按改动验证)直接提供安装包。核对中英文 README 下载区和 Release 正文中的直链对应本次标签及附件名，公开后生效。核对通过后直接点击 **Publish release**。macOS ARM64 已开放原生问答和本地开发项目，需按实物确认公证标注。
 
 [三端真机安装检查](../系统设计/专题设计/三端打包发布方案.md#66-发版操作与可选真机检查)仅按需执行，常规发布无需等待。可在手动触发中取消 `draft`，工作流在远端附件全部通过校验后公开 Release。按需勾选 `prerelease`。上传中断可重跑续传，已公开版本的附件受到覆盖保护。签名配置与本地预演见 [组包说明](../../packaging/README.md#github-一键发布)。

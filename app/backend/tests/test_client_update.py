@@ -1,6 +1,8 @@
 """AC-53. Exercise the HTTP boundary and release selection without contacting GitHub."""
 
 import asyncio
+import json
+import tarfile
 import time
 from types import SimpleNamespace
 from uuid import uuid4
@@ -13,7 +15,7 @@ from test_identity_api import denied, ok
 
 import app_paths
 import client_update
-from client_update import GitHub, releases
+from client_update import GitHub, formats, releases
 from client_update.formats import copy_extras, swap
 from client_update.handoff import Busy, Handoff
 from identity.security import token
@@ -49,6 +51,35 @@ def test_all_installation_types_and_duplicate_assets():
         assert releases.asset(item, meta)["format"] == fmt
         item["assets"] *= 2
         assert releases.asset(item, meta) is None
+
+
+@pytest.mark.parametrize("target,arch", [("linux-arm64", "arm64"), ("linux-x64", "x86_64")])
+def test_linux_tar_update_matches_installed_architecture(tmp_path, monkeypatch, target, arch):
+    meta = {"format": "tar-gz", "target": target, "distribution": "github-release"}
+    version = "1.2.3"
+    base = f"Curio-{version}-linux-{arch}"
+    assert releases.download_url({"version": version}, meta).endswith(f"/{base}.tar.gz")
+    entry, stage = tmp_path / "installed", tmp_path / "staged"
+    entry.mkdir()
+    marker = "curio-package.json"
+    (entry / marker).write_text(json.dumps(meta | {"version": "1.2.2"}))
+    (entry / "curio-files.json").write_text(json.dumps([marker, "curio-files.json"]))
+    (entry / "notes").write_text("keep")
+    asset = tmp_path / "download"
+    op = {"format": "tar-gz", "to_version": version}
+
+    def prepare(candidate):
+        (tmp_path / marker).write_text(json.dumps(candidate | {"version": version}))
+        with tarfile.open(asset, "w:gz") as archive:
+            archive.add(tmp_path / marker, arcname=f"{base}/{marker}")
+        formats.stage_files(op, entry, asset, stage, {})
+
+    other = "linux-x64" if target == "linux-arm64" else "linux-arm64"
+    with pytest.raises(ValueError):
+        prepare(meta | {"target": other})
+    monkeypatch.setattr(formats.subprocess, "check_output", lambda *a, **kw: version.encode())
+    prepare(meta)
+    assert (stage / "notes").read_text() == "keep"
 
 
 @pytest.mark.asyncio

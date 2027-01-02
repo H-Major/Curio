@@ -183,13 +183,13 @@ export function useVoiceInput(input: Input) {
     }
     // Local transcription is stateless. Retry only the unfinished segment,
     // never a conversation send, and never under a replacement device session.
-    async function transcribe(audio: ArrayBuffer, opus: boolean) {
+    async function transcribe(audio: ArrayBuffer) {
       for (let attempt = 0; ; attempt++) {
         if (masked.value) await whenReady();
         signal.throwIfAborted();
         device.throwIfAborted();
         try {
-          return await auth.client.transcribe(audio, signal, opus);
+          return await auth.client.transcribe(audio, signal);
         } catch (error) {
           const temporary =
             error instanceof ApiError
@@ -247,7 +247,7 @@ export function useVoiceInput(input: Input) {
           settings.speechModel = model;
           return;
         }
-        pipeline.parallel = model.transport === 'segments-v2';
+        pipeline.parallel = model.transport === 'pcm-segments' || model.transport === 'segments-v2';
       })
       .catch(() => {});
 

@@ -737,6 +737,7 @@ h1 {
   position: relative;
   display: inline-flex;
   flex: 1 0 auto;
+  max-width: 100%;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;

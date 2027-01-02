@@ -16,6 +16,7 @@ from . import ROOT, targets
 # separately retains compatibility with previously released packages.
 RUNNERS = {
     "linux-x64": "ubuntu-24.04",
+    "linux-arm64": "ubuntu-24.04-arm",
     "linux-x64-musl": "ubuntu-24.04",  # metadata checks only
     "darwin-arm64": "macos-15",
     "windows-x64": "windows-2025",

@@ -60,6 +60,9 @@ export function introRelease(portal: boolean) {
   const headerVersion = portal ? `v${downloadRelease.version}` : APP_VERSION;
   const asset = (suffix: string) => releaseAsset(suffix, downloadRelease.version);
 
+  // Through 0.5.13 Linux releases only contained x86_64 packages.
+  const [major, minor, patch] = downloadRelease.version.split('.').map(Number);
+  const linuxArm = major > 0 || minor > 5 || (minor === 5 && patch > 13);
   const downloads: {
     name: string;
     icon: string;
@@ -84,11 +87,12 @@ export function introRelease(portal: boolean) {
     {
       name: 'Linux',
       icon: linux,
-      architecture: 'x86_64',
+      architecture: linuxArm ? 'x86_64 · ARM64' : 'x86_64',
       packages: [
-        { label: 'AppImage', href: asset('linux-x86_64.AppImage') },
-        { label: '.deb', href: asset('linux-amd64.deb') },
-        { label: 'tar.gz', href: asset('linux-x86_64.tar.gz') },
+        { label: linuxArm ? 'AppImage x86_64' : 'AppImage', href: asset('linux-x86_64.AppImage') },
+        { label: linuxArm ? '.deb x86_64' : '.deb', href: asset('linux-amd64.deb') },
+        { label: linuxArm ? 'tar.gz x86_64' : 'tar.gz', href: asset('linux-x86_64.tar.gz') },
+        ...(linuxArm ? [{ label: 'tar.gz ARM64', href: asset('linux-arm64.tar.gz') }] : []),
       ],
     },
   ];

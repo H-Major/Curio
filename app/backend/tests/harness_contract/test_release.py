@@ -28,9 +28,9 @@ from harness_versions import metadata as md
 def test_hp11_matrix_and_old_selectors(capsys):
     from isolation.platforms.catalog import BUILDS
 
-    # The ARM64 trials run separately until each platform ships.
+    # Windows ARM64 is a manual packaging trial.
     native = {b.package for b in BUILDS.values()}
-    assert native - set(reports.PLATFORMS) == {"linux-arm64", "windows-arm64"}
+    assert native - set(reports.PLATFORMS) == {"windows-arm64"}
     assert set(reports.PLATFORMS) - native == {"linux-x64-musl"}
     assert cli.main(["matrix"]) == 0
     tasks = json.loads(capsys.readouterr().out)["include"]
