@@ -168,6 +168,17 @@ def select(host: str, port: int) -> Proxy | None:
     return _parse(raw)
 
 
+def https_proxy_address(host: str, port: int) -> str | None:
+    """Resolve a host HTTPS proxy for callers with their own HTTP transport."""
+    env = getproxies_environment()
+    if _bypass(host, port, env.get("no", "")):
+        return None
+    address = env.get("https") or env.get("all") or _system_proxy(host, port)
+    if address and "://" not in address:
+        return "http://" + address
+    return address
+
+
 def _parse(raw: str) -> Proxy:
     if not re.fullmatch(r"[!-~]{1,4096}", raw) or any(c in raw for c in "?#\\"):
         raise ProxyError

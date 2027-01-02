@@ -2,9 +2,11 @@
 
 import asyncio
 import json
+import sys
 import tarfile
 import time
 import zipfile
+from contextlib import nullcontext
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -16,10 +18,12 @@ from test_identity_api import denied, ok
 
 import app_paths
 import client_update
-from client_update import GitHub, formats, releases
+from client_update import GitHub, formats, network, releases
 from client_update.formats import copy_extras, swap
 from client_update.handoff import Busy, Handoff
 from identity.security import token
+from isolation import proxy
+from isolation.proxy import _system_proxy
 
 ROOT = "/admin/client-update"
 META = {"version": "0.4.9", "target": "windows-x64", "format": "inno"}
@@ -141,6 +145,138 @@ async def test_anonymous_latest_rate_limit_and_resume():
         assert [c async for c in source.chunks(fallback, 2)] == [2, b"rio"]
 
 
+@pytest.mark.asyncio
+async def test_windows_update_uses_live_proxy_and_resumes_directly(tmp_path, monkeypatch):
+    cdn = "release-assets.githubusercontent.com"
+    address = "http://127.0.0.1:7890"
+    prefix = b"x" * (256 * 1024)
+    suffix = b"rio"
+    total = len(prefix) + len(suffix)
+    registry = {
+        "ProxyEnable": 0,
+        "ProxyServer": "http=127.0.0.1:7891;https=127.0.0.1:7890",
+        "ProxyOverride": "*.lan",
+    }
+    monkeypatch.setattr(network, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(proxy, "sys", SimpleNamespace(platform="win32"))
+    # Use the real registry reader with the synthetic key below.
+    monkeypatch.setattr(proxy, "_system_proxy", _system_proxy)
+    monkeypatch.setitem(
+        sys.modules,
+        "winreg",
+        SimpleNamespace(
+            HKEY_CURRENT_USER=object(),
+            OpenKey=lambda *_: nullcontext(registry),
+            QueryValueEx=lambda values, name: (values[name], None),
+        ),
+    )
+    monkeypatch.setattr(proxy, "getproxies_environment", lambda: {"no": "localhost"})
+
+    requests = []
+    closed = []
+    fail_head = False
+
+    class InterruptedBody(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield prefix
+            raise httpx.ReadError("proxy disconnected")
+
+    async def respond(request, route):
+        host = request.url.host
+        byte_range = request.headers.get("range")
+        requests.append((request.method, host, route, byte_range))
+        if host == "github.com":
+            return httpx.Response(
+                302,
+                headers={"location": f"https://{cdn}/asset"},
+                stream=httpx.ByteStream(b""),
+            )
+        assert host == cdn
+        if request.method == "HEAD":
+            if route and fail_head:
+                raise httpx.ProxyError("CONNECT failed")
+            return httpx.Response(
+                200,
+                headers={"content-length": str(total)},
+                stream=httpx.ByteStream(b""),
+            )
+        if route:
+            assert byte_range is None
+            return httpx.Response(200, stream=InterruptedBody())
+        assert byte_range == f"bytes={len(prefix)}-"
+        return httpx.Response(
+            206,
+            headers={"content-range": f"bytes {len(prefix)}-{total - 1}/{total}"},
+            stream=httpx.ByteStream(suffix),
+        )
+
+    async def direct(_transport, request):
+        return await respond(request, None)
+
+    def proxied(*, proxy):
+        async def close():
+            closed.append(proxy)
+
+        return SimpleNamespace(
+            handle_async_request=lambda request: respond(request, proxy),
+            aclose=close,
+        )
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", direct)
+    monkeypatch.setattr(network, "AsyncHTTPTransport", proxied)
+    source = GitHub(META)
+    try:
+        candidate_id, _ = await source.inspect_asset("0.4.10")
+        assert requests[-2:] == [
+            ("HEAD", "github.com", None, None),
+            ("HEAD", cdn, None, None),
+        ]
+
+        registry["ProxyEnable"] = 1
+        registry["ProxyOverride"] = "github.com"
+        assert await source.inspect_asset("0.4.10") == (candidate_id, total)
+        assert requests[-2:] == [
+            ("HEAD", "github.com", None, None),
+            ("HEAD", cdn, address, None),
+        ]
+
+        fail_head = True
+        assert await source.inspect_asset("0.4.10") == (candidate_id, total)
+        assert requests[-3:] == [
+            ("HEAD", cdn, address, None),
+            ("HEAD", "github.com", None, None),
+            ("HEAD", cdn, None, None),
+        ]
+
+        registry["ProxyOverride"] = ""
+        updates = client_update.Updates.__new__(client_update.Updates)
+        updates.folder = tmp_path
+        updates.meta = META
+        updates.source = source
+        updates.changed = lambda: None
+        updates.transfer = None
+        updates.s = {
+            "candidate": {
+                "candidate_id": candidate_id,
+                "size_bytes": total,
+                "version": "0.4.10",
+            },
+            "error": None,
+        }
+        updates.download("auto")
+        await asyncio.wait_for(updates.transfer, timeout=5)
+        assert updates.asset_path.read_bytes() == prefix + suffix
+        assert requests[-4:] == [
+            ("GET", "github.com", address, None),
+            ("GET", cdn, address, None),
+            ("GET", "github.com", None, f"bytes={len(prefix)}-"),
+            ("GET", cdn, None, f"bytes={len(prefix)}-"),
+        ]
+        assert closed == [address] * 4
+    finally:
+        await source.client.aclose()
+
+
 def test_self_hosted_has_no_updater(tmp_path):
     app = application(tmp_path)
     with browser(app) as local:
@@ -169,7 +305,7 @@ def test_local_download_consent_and_replay(tmp_path, monkeypatch):
             raise httpx.ConnectError("offline")
         return "available", target, None
 
-    async def chunks(self, candidate, start):
+    async def chunks(self, candidate, start, *, direct=False):
         yield start
         yield b"Curio"[start:]
 

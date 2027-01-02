@@ -17,6 +17,7 @@ import app_paths
 from db import Fault, require
 
 from .handoff import Handoff
+from .network import ProxyInterrupted
 from .releases import PACKAGES, GitHub, Limited, version_tuple
 from .state import ACTIVE, lock, operation_view, problem, read, write
 
@@ -603,8 +604,10 @@ class Updates(Handoff):
     async def fetch(self, target, part, progress):
         size = target["size_bytes"]
         destination = self.asset_path
+        retries = 0
+        direct = False
         try:
-            for attempt in range(5):
+            while True:
                 start = part.stat().st_size if part.exists() else 0
                 missing = size - start - shutil.disk_usage(self.folder).free
                 if missing > 0:
@@ -615,7 +618,7 @@ class Updates(Handoff):
                     )
                     break
                 try:
-                    stream = self.source.chunks(target, start)
+                    stream = self.source.chunks(target, start, direct=direct)
                     offset = await anext(stream)
                     progress.update(received_bytes=offset, wait_reason=None)
                     last = 0
@@ -637,13 +640,18 @@ class Updates(Handoff):
                         raise ValueError("length")
                     part.replace(destination)
                     return
+                except ProxyInterrupted:
+                    # The next attempt uses the prefix already flushed to disk.
+                    direct = True
                 except (httpx.HTTPError, Limited) as exc:
-                    if attempt == 4:
+                    if retries == 4:
                         raise
                     limited = isinstance(exc, Limited)
                     progress["wait_reason"] = "rate_limit" if limited else "network"
                     self.changed()
-                    await asyncio.sleep(exc.wait if limited else 3 * 2**attempt)
+                    await asyncio.sleep(exc.wait if limited else 3 * 2**retries)
+                    retries += 1
+                    direct = False
                 finally:
                     await stream.aclose()
         except RETRY_ERRORS:
