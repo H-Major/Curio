@@ -17,6 +17,7 @@ import { tabView } from '@/composables/useSidebarTabs';
 import { useAuthStore } from '@/stores/auth';
 import { useBranchStore, useProjectStore, useSettingsStore } from '@/stores';
 import { useDisplayText } from '@/lib/displayText';
+import { compactWidth } from '@/lib/workspaceLayout';
 import { createEmptyQuestionDraftSlot } from '@/lib/attachmentHelpers';
 import { fileSlideMs } from '@/components/intro/previewTour';
 import { stories } from '@/components/intro/conversation';
@@ -27,6 +28,7 @@ import type { DemoState } from './frame';
 const props = defineProps<{ snapshot: DemoState }>();
 const tr = useDisplayText();
 const story = stories[props.snapshot.story ?? 'preview'];
+const agents = props.snapshot.story === 'agents';
 const mobile = computed(() => !!props.snapshot.mobile);
 const bar = computed(() => !mobile.value && !props.snapshot.localOnly);
 const scene = computed(() => props.snapshot.scene);
@@ -56,7 +58,13 @@ const projects = useProjectStore();
 const branches = useBranchStore();
 const { linux, all, current } = provideDemoDirectory(() => props.snapshot, story);
 const { viewportWidth } = useWorkspaceViewport();
-const layout = provideSidebarLayout({ viewportWidth, isMobile: mobile });
+// Keep the sidebar mounted for drag and selection even in the smaller demo window.
+const layout = provideSidebarLayout({
+  viewportWidth: agents
+    ? computed(() => Math.max(compactWidth, viewportWidth.value))
+    : viewportWidth,
+  isMobile: mobile,
+});
 if (props.snapshot.firstUse) layout.resize(288);
 const right = provideRightSidebar(mobile);
 const id = computed(() => (linux.value ? 'source' : 'client'));
@@ -121,7 +129,7 @@ watch(
 
 <template>
   <ModelScene v-if="snapshot.model" v-bind="snapshot.model" :mobile="mobile" />
-  <div v-else class="machine-shell" :class="{ multi: bar, 'pb-5': mobile }">
+  <div v-else class="machine-shell" :class="{ multi: bar, agents, 'pb-5': mobile }">
     <div v-if="!mobile" class="demo-lights" aria-hidden="true" />
     <MachineStrip
       v-if="bar"
@@ -170,6 +178,28 @@ watch(
 </template>
 
 <style scoped>
+.agents {
+  --reading-font-size: 18px;
+  --reading-line-height: 1.5;
+  --composer-font-size: var(--reading-font-size);
+  --text-sm: 16px;
+  --text-xs: 14px;
+}
+/* Keep desktop hover actions out of the way on touch screens too. */
+.agents :deep(.sidebar-row > .sidebar-action) {
+  display: none;
+}
+/* Let the question and reply use the available line before wrapping. */
+.agents :deep(article > :has([data-session-note])) {
+  max-width: 100%;
+}
+.agents :deep(.session-note > span) {
+  word-break: normal;
+}
+.agents :deep([data-answer-card]) {
+  margin-top: 12px;
+}
+
 /* 放慢演示中的开合，沿用工作区的滑动和对话区让位。 */
 .machine-shell :deep(.right-sidebar-inline) {
   --duration: v-bind("fileSlideMs + 'ms'");

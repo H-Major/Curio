@@ -9,9 +9,9 @@ const props = defineProps<{ playing: boolean }>();
 const ready = ref(false);
 const stage = ref<HTMLElement>();
 const width = useCameraWidth(stage);
-const scale = computed(() =>
-  Math.min(1, Math.max(1, width.value) / (width.value < 690 ? 712 : 970)),
-);
+const narrow = computed(() => width.value < 690);
+// On phones, fit the conversation alone and pan to the sidebar for chat selection.
+const scale = computed(() => Math.min(1, Math.max(1, width.value) / (narrow.value ? 432 : 840)));
 const { scene, pointer } = usePreviewTour(
   stage,
   () => props.playing && ready.value,
@@ -21,14 +21,12 @@ const { scene, pointer } = usePreviewTour(
 
 <template>
   <div ref="stage" class="exchange">
-    <div class="screen-crop" :style="{ '--preview-scale': scale }">
+    <div class="screen-crop" :class="{ narrow }" :style="{ '--preview-scale': scale }">
       <div
         class="computer"
         :class="{
           follow:
-            width < 690 &&
-            !scene.selectingChat &&
-            (scene.dragging || scene.reference || scene.asked),
+            narrow && !scene.selectingChat && (scene.dragging || scene.reference || scene.asked),
         }"
       >
         <DemoWorkspace :scene="scene" story="agents" @ready="ready = true" />
@@ -46,16 +44,21 @@ const { scene, pointer } = usePreviewTour(
 }
 .screen-crop {
   /* Include the frame in the fade without moving the pointer's origin. */
+  --pan: 0px;
   box-sizing: content-box;
-  height: min(560px, calc(850px * var(--preview-scale)));
+  height: min(560px, calc(620px * var(--preview-scale)));
   overflow: hidden;
   margin-inline: calc(-1 * var(--gutter));
   padding: 10px var(--gutter);
-  mask-image: linear-gradient(transparent 39px, #0002 47px, black 74px);
+  mask-image: linear-gradient(transparent 39px, #0002 47px, black min(74px, 17cqi));
+}
+.narrow {
+  /* Move the whole 260px sidebar beyond the left gutter when reading messages. */
+  --pan: calc(260px + var(--gutter) / var(--preview-scale));
 }
 .computer {
-  /* Keep the iframe viewport at desktop size. WebKit also shrinks it under CSS zoom. */
-  width: max(970px, 100% / var(--preview-scale));
+  /* Leave room for the sidebar outside the shot. Scale only after iframe layout. */
+  width: calc(100% / var(--preview-scale) + var(--pan));
   height: calc(100% / var(--preview-scale));
   transform-origin: top left;
   scale: var(--preview-scale);
@@ -81,6 +84,6 @@ const { scene, pointer } = usePreviewTour(
   }
 }
 .follow {
-  transform: translateX(-260px);
+  transform: translateX(calc(-1 * var(--pan)));
 }
 </style>
