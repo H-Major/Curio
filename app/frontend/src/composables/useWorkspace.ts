@@ -22,6 +22,7 @@ import { clearToasts, pushToast } from '@/lib/toast';
 import { useSettingsNavigation } from './useSettingsNavigation';
 import type { ChildSession } from './useChildDrafts';
 import { getWsClient, type WorkspaceReads } from '@/api/transport';
+import { useQuietRunRecovery } from './useQuietRunRecovery';
 
 export function useWorkspace(closePanorama: () => void, takeReads?: () => WorkspaceReads | undefined) {
   const pinia=getActivePinia();
@@ -88,7 +89,9 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
     if (router.currentRoute.value.name === 'home') void sync(true, projects.isCurrent('active'));
     else void navigation.go({ name: 'home' });
   }
-  const canRead = () => activeMachine.value && (endpoint?.available.value??true) && !auth.masked && device.live();
+  const canRead = () =>
+    activeMachine.value && (endpoint?.available.value ?? true) && !auth.masked && device.live();
+  useQuietRunRecovery(canRead);
   watch(
     [() => canRead() && !!projects.libraryId, () => projects.voiceHint?.downloading],
     ([active, downloading]) => {
@@ -546,16 +549,18 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
     }, 35);
   }
 
+  function prepareForeground() {
+    projects.restartReads();
+    projects.expireLists();
+    if (settings.isInitialized) void settings.refreshCapabilities().catch(() => {});
+  }
+
   function recover(restore: boolean, force = false) {
     const recovery = ++recoveryId;
     foreground = false;
-    if (restore) {
-      projects.restartReads();
-      projects.expireLists();
-    }
+    if (restore) prepareForeground();
     const views =
       restore && runs.wsState === 'connected' ? runs.syncVisibleBranches(force) : undefined;
-    if (restore && settings.isInitialized) void settings.refreshCapabilities().catch(() => {});
     void Promise.all([sync(), views]).finally(() => {
       if (recovery === recoveryId) recovering.value = false;
     });
@@ -573,12 +578,12 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
     recover(true, true);
   }
 
-  // Only a socket suspended for backgrounding may resume after revalidation.
+  // Backgrounding and temporary machine outages share the same subscription owner.
   // An ordinary renewal or an authorization failure must not start a reconnect loop.
   let suspended = false;
   function suspend() {
-    if (revoked.value || suspended) return;
-    if (!ready || runs.wsState !== 'disconnected') {
+    if (revoked.value || (suspended && runs.wsState === 'disconnected')) return;
+    if (!ready || runs.wsState !== 'disconnected' || endpoint?.available.value === false) {
       suspended = true;
       runs.disposeWs();
     }
@@ -588,13 +593,37 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
     if (!ready || !canRead()) return;
     if (suspended) {
       suspended = false;
+      // The new subscription acknowledgement owns the branch snapshot, even
+      // when it arrives before the coalesced directory refresh.
+      foreground = false;
+      prepareForeground();
       runs.initWs();
-    } else if (recovering.value && !foreground) return;
-    foreground = recovering.value = true;
+    } else {
+      if (recovering.value && !foreground) return;
+      foreground = true;
+    }
+    recovering.value = true;
     branches.flushPendingReadMarks();
     branches.syncVisibleReadState();
     schedule();
   }
+  if (endpoint) {
+    // canRead resumes only the selected, authorised workspace once it is visible.
+    watch(
+      endpoint.available,
+      (available) => {
+        if (!available) suspend();
+      },
+      { flush: 'sync' },
+    );
+  }
+  function online() {
+    // A mobile network change can leave a dead socket reporting OPEN.
+    if (!canRead() || document.hidden || recovering.value || runs.wsState !== 'connected') return;
+    suspend();
+    visible();
+  }
+
   // A new connection needs a fresh snapshot even when the panes did not change.
   watch(
     () => (runs.wsState === 'connected' ? branches.visibleBranchIds() : null),
@@ -752,6 +781,7 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
   }
   onMounted(() => {
     document.addEventListener('visibilitychange', visible);
+    if (endpoint) window.addEventListener('online', online);
     window.addEventListener('pagehide', suspend);
     window.addEventListener('pageshow', resume);
     if(!endpoint) window.addEventListener(accessDenied, clearWorkspace);
@@ -764,6 +794,7 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
     disposed = true;
     clearTimeout(timer);
     document.removeEventListener('visibilitychange', visible);
+    window.removeEventListener('online', online);
     window.removeEventListener('pagehide', suspend);
     window.removeEventListener('pageshow', resume);
     window.removeEventListener(accessDenied, clearWorkspace);

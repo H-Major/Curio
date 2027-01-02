@@ -460,7 +460,17 @@ export const useRunStore = defineStore('run', () => {
         applyRunSnapshot(active);
       } else {
         const prior = activeRunIdByBranch.value[branchId];
-        if (prior && !(await resyncRunSnapshot(prior))) throw new Error('回答同步失败');
+        if (prior) {
+          // The branch already includes the final version. Only settle its local
+          // run here, without scheduling a second read of the same branch.
+          const last = await snapshotFor(prior);
+          if (last.run_id !== prior || last.branch_id !== branchId) throw new Error('回答同步失败');
+          if (current() && activeRunIdByBranch.value[branchId] === prior) {
+            applyRunSnapshot(last);
+            // Background subscriptions only read activity, never the final preview.
+            useBranchStore(pinia).invalidatePreview(branchId);
+          }
+        }
       }
       if (!current()) return;
       clearBranchSync(branchId);
@@ -470,6 +480,32 @@ export const useRunStore = defineStore('run', () => {
       // Keep this branch unsynchronised. Retry always starts with a fresh snapshot.
       bufferedEventsByBranch.delete(branchId);
       recoverBranchSync(branchId, err);
+    }
+  }
+
+  // Unlike a known sequence gap, silence alone must not block incoming events.
+  async function checkQuietRun(run: RunSnapshot) {
+    const { branch_id: id, run_id: runId } = run;
+    const epoch = connection;
+    const current = () =>
+      epoch === connection &&
+      device.live() &&
+      subscribedBranchSet.has(id) &&
+      !syncingBranches.value.has(id) &&
+      !resyncingRuns.has(runId) &&
+      useBranchStore(pinia).isVisiblyViewing(id) &&
+      getActiveRunForBranch(id) === run;
+    if (!current()) return;
+    const snapshot = await snapshotFor(runId);
+    if (!current() || snapshot.run_id !== runId || snapshot.branch_id !== id) return;
+    if (snapshot.seq <= run.seq && isUnfinishedStatus(snapshot.visible_status)) return;
+
+    applyRunSnapshot(snapshot);
+    if (!isUnfinishedStatus(snapshot.visible_status)) {
+      await syncBranchAfterSubscribed(id);
+    } else if (wsState.value === 'connected') {
+      // HTTP advanced while the same socket missed the entire quiet interval.
+      getWsClient(pinia).reconnect();
     }
   }
 
@@ -859,6 +895,7 @@ export const useRunStore = defineStore('run', () => {
     syncingBranches,
     syncFailures,
     syncVisibleBranches,
+    checkQuietRun,
     retrySync: (id: string) => syncBranchAfterSubscribed(id, true),
     runsById,
     activeRunIdByBranch,

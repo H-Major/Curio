@@ -3,8 +3,8 @@ import { mobileViewport } from './mobileViewport';
 import { readFileSync } from 'node:fs';
 import { createPinia, disposePinia, setActivePinia } from 'pinia';
 import { ref } from 'vue';
-import { it, expect, vi, afterEach } from 'vitest';
-import { useProjectStore, useRunStore, useTreeStore } from '@/stores';
+import { it, expect, vi, afterEach, onTestFinished } from 'vitest';
+import { useBranchStore, useProjectStore, useRunStore, useSettingsStore, useTreeStore } from '@/stores';
 import { useAuthStore } from '@/stores/auth';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest, getApiClient, getWsClient } from '@/api/transport';
@@ -109,6 +109,147 @@ it('isolates concurrent directory reads, command recovery and subscription teard
     a.dispose();
     b.dispose();
   }
+});
+
+async function remoteAnswer() {
+  const { createApp } = await import('vue');
+  const { createMemoryHistory, createRouter } = await import('vue-router');
+  const { flushPromises } = await import('@vue/test-utils');
+  const { useWorkspace } = await import('@/composables/useWorkspace');
+  const { endpoint, pinia, mock, dispose } = machine('a');
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ name: 'branch', path: '/trees/:treeId/branches/:branchId', component: {} }],
+  });
+  const id = 'b-root';
+  await router.push('/trees/tree-recursion/branches/' + id);
+  const settings = useSettingsStore(pinia);
+  await settings.init();
+  await settings.confirmChoice('codex', 'gpt-6-luna', 'low');
+  const branches = useBranchStore(pinia);
+  const runs = useRunStore(pinia);
+  let silent = false;
+  const listen = mock.ws.onEvent;
+  vi.spyOn(mock.ws, 'onEvent').mockImplementation((receive) =>
+    listen((event) => {
+      if (!silent) receive(event);
+    }),
+  );
+  const app = createApp({
+    setup() {
+      useWorkspace(() => {});
+      return () => null;
+    },
+  });
+  app.use(pinia).use(router).mount(document.createElement('div'));
+  onTestFinished(() => {
+    app.unmount();
+    dispose();
+    vi.useRealTimers();
+  });
+  await flushPromises();
+  await branches.loadBranch(id);
+  branches.setViewMounted(true);
+  await flushPromises();
+  vi.useFakeTimers();
+  const submit = vi.spyOn(mock.api, 'submitQuestion');
+  branches.setDraft(id, '检查断线恢复');
+  await branches.submitQuestion(id);
+  await flushPromises();
+  const run = runs.activeRunIdByBranch[id];
+  expect(run).toBeTruthy();
+  branches.setDraft(id, '下一问草稿');
+  return {
+    endpoint,
+    id,
+    run,
+    runs,
+    branches,
+    mock,
+    submit,
+    mute(value: boolean) {
+      silent = value;
+    },
+  };
+}
+
+it.each(['link', 'background', 'hidden', 'online', 'silent'])(
+  'restores remote answers without replaying the question · %s',
+  async (scenario) => {
+    const { endpoint, id, run, runs, branches, mock, submit, mute } = await remoteAnswer();
+    const connect = vi.spyOn(mock.ws, 'connect');
+    if (scenario !== 'online' && scenario !== 'silent') {
+      endpoint.available.value = false;
+      expect(mock.ws.getState()).toBe('disconnected');
+    } else mute(true);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(mock.state.runs[run].status).toBe('completed');
+    expect(runs.getActiveRunForBranch(id)?.run_id).toBe(run);
+    const read = vi.spyOn(mock.api, 'getRun');
+    const sync = vi.spyOn(mock.api, 'syncBranch');
+    if (scenario === 'silent') {
+      await vi.advanceTimersByTimeAsync(24_000);
+      expect(read).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1500);
+    } else {
+      mute(false);
+      if (scenario === 'background') {
+        window.dispatchEvent(new Event('pagehide'));
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+        expect(connect).not.toHaveBeenCalled();
+      }
+      if (scenario === 'hidden') {
+        const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+        document.dispatchEvent(new Event('visibilitychange'));
+        endpoint.available.value = true;
+        expect(connect).not.toHaveBeenCalled();
+        visibility.mockReturnValue('visible');
+        document.dispatchEvent(new Event('visibilitychange'));
+      } else {
+        endpoint.available.value = true;
+      }
+      if (scenario !== 'link') window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(60);
+      expect(connect).toHaveBeenCalledOnce();
+      expect(mock.ws.getState()).toBe('connected');
+    }
+    expect(runs.getActiveRunForBranch(id)).toBeNull();
+    expect(runs.runsById[run].text).toBe(mock.state.runs[run].text);
+    expect(branches.branchesById[id].turns.at(-1)?.answer_versions.at(-1)?.status).toBe(
+      'completed',
+    );
+    expect(branches.getDraft(id)).toBe('下一问草稿');
+    expect(submit).toHaveBeenCalledOnce();
+    expect(sync).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(read).toHaveBeenCalledOnce();
+  },
+);
+
+it('recovers a stalled stream only when the server has advanced, then receives live events', async () => {
+  const { id, run, runs, mock, endpoint } = await remoteAnswer();
+  mock.clearAllTimers();
+  const reconnect = vi.spyOn(mock.ws, 'reconnect');
+  const server = mock.state.runs[run];
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(reconnect).not.toHaveBeenCalled();
+  server.text += '漏掉的内容';
+  server.seq++;
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(reconnect).toHaveBeenCalledOnce();
+  expect(runs.runsById[run].text).toBe(server.text);
+  mock.emitRawWsEvent({
+    type: 'run.delta',
+    branch_id: id,
+    run_id: run,
+    seq: server.seq + 1,
+    delta: '新片段',
+  });
+  expect(runs.runsById[run].text).toBe(server.text + '新片段');
+  const read = vi.spyOn(mock.api, 'getRun');
+  endpoint.active.value = false;
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(read).not.toHaveBeenCalled();
 });
 
 it('issues same-origin remote requests with view and target library while preventing host operations', async () => {

@@ -6,7 +6,7 @@ import { attachMachine, voiceDeviceKey, type MachineEndpoint } from './scope';
 import { controlsKey, layerKey, type Controls } from './controller';
 import { useProjectStore } from '@/stores/project';
 import { useAuthStore } from '@/stores/auth';
-import { startWorkspaceReads, getWsClient } from '@/api/transport';
+import { startWorkspaceReads } from '@/api/transport';
 import { hasLocalWork } from '@/composables/useLauncherUpdates';
 import { installLayoutStyles } from '@/lib/workspaceLayout';
 import Workspace from '@/Workspace.vue';
@@ -89,10 +89,7 @@ export async function mount(
         endpoint.active.value = active;
       },
       available(ready) {
-        const previous = endpoint.available.value;
         endpoint.available.value = ready;
-        if (!ready) getWsClient(pinia).disconnect();
-        if (ready && !previous) getWsClient(pinia).reconnect();
       },
       dirty() {
         return vm.hasEdits?.() || hasLocalWork(pinia);
