@@ -10,9 +10,16 @@ DIST = HERE.parents[1] / "app/frontend/dist"
 
 def prepare_workspace(page):
     # Both demos are lazy srcdoc frames. Moving an iframe would unload its Vue app.
-    showcase = page.locator("#harnesses .computer iframe")
+    showcase = page.locator("#devices .computer iframe")
     showcase.scroll_into_view_if_needed()
+    page.wait_for_function("typeof document.querySelector('#devices .computer iframe').renderDemo === 'function'")
+    showcase.evaluate("""frame => frame.renderDemo({
+      scene: {}, model: {id: "codex", page: "harness"}
+    })""")
     showcase.content_frame.get_by_test_id("harness-option-dsh").wait_for()
+    showcase.evaluate("""frame => {
+      frame.menuChoices = [...frame.contentDocument.querySelectorAll('[data-testid^="harness-option-"]')];
+    }""")
 
     screen = page.locator("#preview .computer iframe")
     screen.scroll_into_view_if_needed()
@@ -63,9 +70,9 @@ def prepare_workspace(page):
       }
       // The conversation fixture has only two connected Harnesses. Take the
       // remaining choices from the full list in the product introduction.
-      const source = document.querySelector('#harnesses .computer iframe').contentDocument;
+      const choices = document.querySelector('#devices .computer iframe').menuChoices;
       const list = doc.querySelector('.subpanel-floating .choice-group');
-      for (const choice of source.querySelectorAll('[data-testid^="harness-option-"]')) {
+      for (const choice of choices) {
         if (!doc.querySelector('[data-testid="' + choice.dataset.testid + '"]'))
           list.append(choice.cloneNode(true));
       }

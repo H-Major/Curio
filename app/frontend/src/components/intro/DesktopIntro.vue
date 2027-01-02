@@ -3,7 +3,7 @@
     <slot name="hero" :actions-first="true" />
     <slot name="preview" :controls-above="true" />
     <slot name="highlights" />
-    <slot name="harnesses" :phone="false" />
+    <slot name="harnesses" />
     <slot name="download" />
     <slot name="models" />
     <slot name="faq" />
@@ -57,12 +57,6 @@ main :deep(.portal-actions + .intro-copy) {
   main:lang(en) :deep(.headline > .signature) {
     bottom: 0;
     transform: none;
-  }
-}
-@media (width >= 640px) {
-  main :deep(#harnesses figure) {
-    max-width: 640px;
-    padding-block: 1.5rem;
   }
 }
 </style>

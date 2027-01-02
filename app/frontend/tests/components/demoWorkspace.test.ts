@@ -238,12 +238,11 @@ it('介绍页默认使用中文，在普通与体验模式下均独立渲染且�
       expect(normal.get(area + ' a[href="#download"]').text()).toBe('下载体验Curio');
       expect(normal.get(area + ' address a').attributes('href')).toBe('https://github.com/H-Major');
     }
-    const menu = normal.get('#harnesses figure');
     const names = ['Codex', 'OpenCode', 'Antigravity', 'DeepSeek Harness'];
     const list = normal.get('#harnesses .harness-list');
     expect(list.findAll('li').map((item) => item.text())).toEqual(names);
     expect(list.findAll('.harness-icon')).toHaveLength(4);
-    expect(menu.get('iframe').attributes('inert')).toBeDefined();
+    expect(normal.find('#harnesses iframe').exists()).toBe(false);
     expect(normal.findAll('#faq details')).toHaveLength(7);
     expect(normal.findAll('main > section').map((section) => section.attributes('id'))).toEqual([
       undefined,
@@ -308,7 +307,7 @@ it('手机保留三问和下方切换按钮，跨过断点后桌面预览前置�
       expect(page.find('.intro-invitation').exists()).toBe(true);
       expect(page.find('#harnesses + #preview > h2').exists()).toBe(true);
       expect(page.find('#preview .stage + .device-switch').exists()).toBe(true);
-      expect(page.find('#harnesses .handset iframe').exists()).toBe(true);
+      expect(page.find('#harnesses .handset iframe').exists()).toBe(false);
     };
     checkPhone();
     expect(page.find('#preview .handset').exists()).toBe(true);
@@ -330,7 +329,7 @@ it('手机保留三问和下方切换按钮，跨过断点后桌面预览前置�
         expect(page.find('.intro-questions, #preview h2').exists()).toBe(false);
         expect(page.find('.hero + #preview + #devices').exists()).toBe(true);
         expect(page.find('#preview .device-switch + .stage').exists()).toBe(true);
-        expect(page.find('#harnesses .computer iframe').exists()).toBe(true);
+        expect(page.find('#harnesses .computer iframe').exists()).toBe(false);
       }
     }
   } finally {

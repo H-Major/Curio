@@ -59,11 +59,11 @@ Mock 模式内置丰富演示与验证场景：
 - 在[双端时间线](src/components/intro/previewTour.ts)编排操作，在[控件定位](src/demo/targets.ts)映射实际元素。设备边框、遮罩、镜头缩放和平移留在画框外。切换设备会重建视口，减少动态效果时展示静态结果。
 - 在本目录运行 `pnpm build:portal`，再运行 `python3 -m http.server 4397 --bind 127.0.0.1 --directory portal-dist`，访问 [本地介绍页](http://127.0.0.1:4397/)。只预览首页，远程连接需要真实中转站。独立发布仍走 [原流程](REMOTE.md)，不要直接上传本地预览产物。
 
-[星空背景](src/components/intro/IntroSky.vue)按视口播放。首屏文案、按钮和开发者卡片只在首次挂载时入场，不加 `data-scene`。工作区和提问选项图示由[卡片播放逻辑](src/components/intro/cardMotion.ts)在完整可见时触发，完全离开后才允许重播。减少动态效果时保留静态内容。
+[星空背景](src/components/intro/IntroSky.vue)按视口播放。首屏文案、按钮和开发者卡片只在首次挂载时入场，不加 `data-scene`。工作区图示由[卡片播放逻辑](src/components/intro/cardMotion.ts)在完整可见时触发，完全离开后才允许重播。减少动态效果时保留静态内容。
 
 首屏和页尾共用[作者署名](src/components/intro/IntroAuthor.vue)、[作者资料](src/lib/projectLinks.ts)与[本地头像](src/components/intro/author.jpg)，只在点击时前往 GitHub。
 
-[提问选项图示](src/components/intro/HarnessShowcase.vue)与标题下的四款 [Harness](src/components/intro/harnesses.ts) 共用名称、顺序和[图标](src/assets/icons/README.md)。标题下的列表在窄屏排为两行两列，宽屏保持四列。列表下的连接方式和适配进展按同一字号连续排列。[双端演示](src/demo/ModelScene.vue)共用正式发送框和提问选项面板，菜单通过无焦点切页入口播放。
+标题下的四款 [Harness](src/components/intro/harnesses.ts) 使用统一的[图标](src/assets/icons/README.md)。标题下的列表在窄屏排为两行两列，宽屏保持四列。列表下的连接方式和适配进展按同一字号连续排列。[提问选项面板](src/demo/ModelScene.vue)仅供 Windows 安装向导离线截图使用。
 
 首屏下方的三句短问与「来试试 Curio！」是静态双语文案。短问使用本地的 Resource Han Rounded CN Regular，邀请语使用 Noto Sans SC Medium。修改问句时，用 FontTools 的 `pyftsubset` 从 [Resource Han Rounded CN v0.990](https://github.com/CyanoHao/Resource-Han-Rounded/releases/tag/v0.990) 的 Regular 字体重新提取三句中英文的 WOFF2 子集。修改邀请语时可用 Google Fonts CSS2 的 `text` 参数更新子集。随后的[多端互联](src/components/intro/DeviceShowcase.vue)、[跨设备收发](src/components/intro/AgentShowcase.vue)、[右侧栏](src/components/intro/ToolsShowcase.vue)共用[指针定位与播放控制](src/components/intro/tour.ts)。跨设备收发特写通过 [paging 演示步骤](src/components/intro/previewTour.ts)展示后端与文档会话的往来，窄屏按侧栏滑动时长等待目标就位再点击。每段特写在标题下显示简短说明，通过独立的 `data-scene` 标识绑定播放状态，离开画面时清理定时器。示例项目配色用于文件夹、拖动预览、引用和收发对象。工作区演示和特写通过 [SessionNote](src/components/workspace/SessionNote.vue) 显示工作区的折叠气泡，引用标签与问题文字共用气泡，设备名和模型图标位于项目色标签内。右侧栏使用 [RightSidebar](src/components/workspace/RightSidebar.vue) 和 [Workbench](src/components/development/Workbench.vue) 展示合成项目。
 
