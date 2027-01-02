@@ -149,7 +149,7 @@
   --workspace-overlay-top: calc(var(--window-top) + var(--workspace-header-height) + 12px);
 }
 
-:root[data-curio-chrome] :is(.workspace-shell, .machine-shell.multi) {
+:root[data-curio-chrome] :is(.workspace-shell, .machine-shell.multi, .settings-detail) {
   background: var(--bg-sidebar);
 }
 
@@ -159,7 +159,13 @@
   --workspace-top-inset: 0px;
 }
 
-:root[data-curio-chrome] .workspace-shell > main {
+/* Keep the title row on .settings-detail for macOS drag hit testing. */
+:root[data-curio-chrome] .settings-detail > :is(header, main) {
+  background: var(--bg-canvas);
+}
+
+:root[data-curio-chrome] .workspace-shell > main,
+:root[data-curio-chrome] .settings-detail > :first-child {
   border-top-left-radius: var(--radius-lg);
 }
 
