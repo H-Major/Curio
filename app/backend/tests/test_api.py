@@ -1,5 +1,7 @@
+import asyncio
 import time
 from contextlib import contextmanager
+from threading import Event
 
 import catalog_client as catalog
 import pytest
@@ -13,6 +15,25 @@ COMBO = {"model": "gpt-6-luna", "effort": "low"}
 
 
 TEST_PASSWORD = "test-only-password-1"
+
+
+@contextmanager
+def pause_child_preparation(ui, monkeypatch):
+    jobs = ui.app.state.jobs
+    prepare = jobs.prepare
+    entered, release = Event(), Event()
+
+    async def wait_to_prepare(*args, **kwargs):
+        entered.set()
+        assert await asyncio.to_thread(release.wait, 5), "child preparation did not resume"
+        return await prepare(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs, "prepare", wait_to_prepare)
+        try:
+            yield entered
+        finally:
+            release.set()
 
 
 class Browser:
@@ -521,12 +542,10 @@ def test_approval(ui, decision):
 
 
 @pytest.mark.parametrize("kind", ["selection", "answer"])
-def test_stale_preparation_and_conflicting_regeneration(ui, kind):
+def test_stale_preparation_and_conflicting_regeneration(ui, kind, monkeypatch):
     a = ui.root()
     a1 = ui.ask(a, "one")
     a2 = ui.ask(a, "two")
-    ui.agent.summary_delay = 0.35
-    ui.app.state.jobs.cfg.budget = 400
     anchor = {
         "message_version_id": a2["answer_version_id"],
         "start_offset": 0,
@@ -540,9 +559,11 @@ def test_stale_preparation_and_conflicting_regeneration(ui, kind):
         anchor = {"kind": "answer", "message_version_id": a2["answer_version_id"]}
     body = dict(**COMBO, anchor=anchor, question="q", revision=1, title="b")
     key = uid()
-    req = ui.post(f"branches/{a}/children", body, key=key)
-    assert ui.post(f"branches/{a}/children", body, key=key) == req
-    ui.wait("runs/" + ui.regen(a1)["run_id"])
+    with pause_child_preparation(ui, monkeypatch) as entered:
+        req = ui.post(f"branches/{a}/children", body, key=key)
+        assert entered.wait(2)
+        assert ui.post(f"branches/{a}/children", body, key=key) == req
+        ui.wait("runs/" + ui.regen(a1)["run_id"])
     result = ui.wait("requests/" + req["request_id"])
     assert result["error"]["code"] == "HISTORICAL_VERSION_READ_ONLY"
     assert ui.post(f"branches/{a}/children", body, 409)["code"] == "HISTORICAL_VERSION_READ_ONLY"

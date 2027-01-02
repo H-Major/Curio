@@ -3,7 +3,7 @@
 import asyncio
 
 import pytest
-from account_client import LOCAL, application, browser, call, initialize
+from account_client import LOCAL, application, bootstrap, browser, call, initialize
 from starlette.websockets import WebSocketDisconnect
 
 from db import uid
@@ -18,7 +18,10 @@ def test_same_origin_cookie_and_first_frame_precede_data_and_revoke(tmp_path, ht
     origin = LOCAL if https else "http://localhost:8000"
     socket = WS if https else WS.replace("wss:", "ws:")
     with browser(app, base=origin) as client:
-        view = initialize(client, token())
+        if https:
+            view = initialize(client, token())
+        else:
+            view = call(client, bootstrap(client), "POST", "/auth/local").raise_for_status().json()
         directory = call(client, view, "GET", "/projects").raise_for_status().json()
         lib = directory["library_id"]
         proof = {

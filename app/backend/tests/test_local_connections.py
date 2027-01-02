@@ -1095,13 +1095,13 @@ async def test_another_harness_can_finish_while_one_is_retrying():
             await release.wait()
 
     service.native.refresh = AsyncMock(side_effect=inspect)
-    refresh._add("admin", "dsh", None, Mock(h="dsh"), 1, False)
+    refresh._add("admin", "dsh", None, Mock(h="dsh", force=False), 1, False)
     worker = refresh.draining["admin"]
     try:
         async with asyncio.timeout(2):
             await started.wait()
-            refresh._add("admin", "dsh", None, Mock(h="dsh"), 1, False)
-            refresh._add("admin", "codex", None, Mock(h="codex"), 1, False)
+            refresh._add("admin", "dsh", None, Mock(h="dsh", force=False), 1, False)
+            refresh._add("admin", "codex", None, Mock(h="codex", force=False), 1, False)
             assert await refresh.join("admin", "codex", None)
             assert ("admin", "dsh", None) in refresh.pending
     finally:

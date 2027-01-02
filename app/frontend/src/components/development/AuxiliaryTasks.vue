@@ -1,14 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useTimelineStore } from '@/stores/timeline';
-import { getApiClient } from '@/api/transport';
-import { generateUuid } from '@/lib/utils';
 import { blocks } from '@/engine/timeline';
 import TimelineBlock from './TimelineBlock.vue';
 const props = defineProps<{ branch: string }>();
 const names = { title: '自动命名', summary: '分支摘要', compression: '上下文压缩', answer: '回答' };
 const timelines = useTimelineStore();
-const api = getApiClient();
 const busy = ref<Record<string, boolean>>({});
 const tasks = computed(() =>
   Object.values(timelines.views).filter(
@@ -22,7 +19,7 @@ const tasks = computed(() =>
 async function stop(id: string) {
   busy.value[id] = true;
   try {
-    await api.execution!(id, 'cancel', { operation_id: generateUuid() });
+    await timelines.cancelExecution(id);
   } catch {
     await timelines.sync(id);
   }

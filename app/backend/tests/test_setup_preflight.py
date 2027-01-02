@@ -213,7 +213,9 @@ def test_reviewed_node_repair_without_global_install(tmp_path, monkeypatch):
     source.mkdir()
     node = source / "node"
     node.write_bytes(b"approved")
-    monkeypatch.setattr(runtime, "TOOLS", tools)
+    monkeypatch.setattr(runtime.app_paths, "writable_tools_dir", lambda: tools)
+    monkeypatch.setattr(runtime.app_paths, "packaged", lambda: False)
+    monkeypatch.setattr(runtime, "verified_bundled_node", lambda _: None)
     monkeypatch.setattr(runtime, "NODE", Path("bin/node"))
     monkeypatch.setattr(runtime, "LINUX_X64", runtime.digest(node))
     monkeypatch.setattr(runtime.sys, "platform", "linux")
@@ -239,11 +241,13 @@ def test_node_repair_removes_deep_archive_members(tmp_path, monkeypatch):
 
     tools = tmp_path / "中文 安装目录"
     tools.mkdir()
-    monkeypatch.setattr(runtime, "TOOLS", tools)
+    monkeypatch.setattr(runtime.app_paths, "writable_tools_dir", lambda: tools)
+    monkeypatch.setattr(runtime.app_paths, "packaged", lambda: False)
+    monkeypatch.setattr(runtime, "verified_bundled_node", lambda _: None)
     monkeypatch.setattr(runtime.platform, "machine", lambda: "AMD64")
     payload = tmp_path / "node.exe"
     payload.write_bytes(b"test node")
-    monkeypatch.setattr(runtime, "WINDOWS_X64", runtime.digest(payload))
+    monkeypatch.setitem(runtime.EXECUTABLES, "win-x64", runtime.digest(payload))
     archive = tmp_path / "node.zip"
     prefix = f"node-v{runtime.VERSION}-win-x64/"
     with zipfile.ZipFile(archive, "w") as stream:

@@ -264,7 +264,7 @@ async def test_failed_security_audit_blocks_activation_and_backup(tmp_path):
         page = await admin.get("/connection/fake")
         db = admin.app.state.identity.db
         db.execute("""CREATE TEMP TRIGGER stop_m3 BEFORE INSERT ON audit_events
-        WHEN NEW.event IN ('personal.disable','backup.create')
+        WHEN NEW.event IN ('harness.disable','backup.create')
         BEGIN SELECT RAISE(ABORT,'test-only'); END""")
         error = await admin.request(
             "PATCH",

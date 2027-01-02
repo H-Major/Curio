@@ -251,6 +251,8 @@ it('locates without fetching the gaps, merges toward the bottom and returns dire
   const store = useBranchStore();
   const sync = vi.spyOn(mock.api, 'syncBranch');
   const versions = vi.spyOn(mock.api, 'getVersion');
+  // jsdom has no layout. The mounted viewport has to be measurable for scroll controls.
+  Object.defineProperty(app.get(scroll).element, 'clientHeight', { value: 400 });
   await store.openVersionView('answer-5-5', undefined, { branchId: id });
   await flushPromises();
   expect(sync).toHaveBeenCalledTimes(1);

@@ -3,7 +3,8 @@ import { shallowReactive } from 'vue';
 import { getApiClient } from '@/api/transport';
 import { recoverRead } from '@/lib/readRecovery';
 import { applyBatch, snapshotPage } from '@/engine/timeline';
-import type { Batch, Invalidate, Snapshot, Delta, Page, Ref } from '@/types/timeline';
+import type { Batch, Invalidate, Snapshot, Delta, Page, Ref, InteractionDetail, ToolDetail } from '@/types/timeline';
+import { generateUuid } from '@/lib/utils';
 
 export const useTimelineStore = defineStore('timeline', () => {
   const pinia = getActivePinia();
@@ -134,6 +135,56 @@ export const useTimelineStore = defineStore('timeline', () => {
     }
   }
 
+  function cancelExecution(id: string) {
+    return getApiClient(pinia).execution!(id, 'cancel', { operation_id: generateUuid() });
+  }
+
+  function stopJob(id: string, job: string) {
+    return getApiClient(pinia).execution!(id, 'jobs/' + encodeURIComponent(job) + '/stop', {
+      operation_id: generateUuid(),
+    });
+  }
+
+  function readInteraction(id: string, interaction: string, signal: AbortSignal) {
+    const path = 'interactions/' + encodeURIComponent(interaction);
+    return getApiClient(pinia).execution!<InteractionDetail>(id, path, undefined, signal);
+  }
+
+  function replyToInteraction(
+    id: string,
+    interaction: string,
+    answers: Record<string, string | string[]>,
+  ) {
+    const path = 'interactions/' + encodeURIComponent(interaction) + '/reply';
+    return getApiClient(pinia).execution!(id, path, { operation_id: generateUuid(), answers });
+  }
+
+  function readToolDetail(
+    id: string,
+    item: string,
+    revision: number,
+    offset: number,
+    signal: AbortSignal,
+  ) {
+    const path = `items/${encodeURIComponent(item)}/detail?revision=${revision}&offset=${offset}`;
+    return getApiClient(pinia).execution!<ToolDetail>(id, path, undefined, signal);
+  }
+
+  function readImage(id: string, media: string, variant: 'thumb' | 'original', signal: AbortSignal) {
+    return getApiClient(pinia).executionMedia!(id, media, variant, signal);
+  }
+
+  async function previewImage(
+    id: string,
+    media: string,
+    variant: 'thumb' | 'original',
+    signal: AbortSignal,
+  ) {
+    const api = getApiClient(pinia);
+    if (!api.executionMedia) return;
+    return recoverRead(() => api.executionMedia!(id, media, variant, signal), () => !signal.aborted);
+  }
+
   function ingest(frame: Batch | Invalidate) {
     const id = frame.execution_id;
     const old = views[id];
@@ -185,5 +236,21 @@ export const useTimelineStore = defineStore('timeline', () => {
       if (!view || view.epoch !== r.epoch || view.cursor < r.cursor) void sync(r.execution_id);
     }
   }
-  return { views, workspaces, drop, reset, sync, ingest, hydrate, listen };
+  return {
+    views,
+    workspaces,
+    drop,
+    reset,
+    sync,
+    ingest,
+    hydrate,
+    listen,
+    cancelExecution,
+    stopJob,
+    readInteraction,
+    replyToInteraction,
+    readToolDetail,
+    readImage,
+    previewImage,
+  };
 });

@@ -190,7 +190,7 @@ def test_hp10_atomic_maintenance(harness_spec, site, tmp_path, monkeypatch):
         m.setattr(service, "probe", blocked)
         send("POST", path + "/versions/update", update)
         refused = finish(send, path)
-        assert refused["installation"]["error"] == "PROGRAM_UNQUALIFIED"
+        assert refused["installation"]["error"] == "PROGRAM_UNQUALIFIED", refused["installation"]
         assert service.get(h) == before and before.executable.is_file()
         blocked.assert_not_awaited()
     samples.cache(service.base / h, new)
@@ -208,7 +208,7 @@ def test_hp10_atomic_maintenance(harness_spec, site, tmp_path, monkeypatch):
             {"action_id": changed["rollback"]["action_id"]},
         )
         refused = finish(send, path)
-        assert refused["installation"]["error"] == "PROGRAM_UNQUALIFIED"
+        assert refused["installation"]["error"] == "PROGRAM_UNQUALIFIED", refused["installation"]
         assert service.get(h).version == new.program.version
         blocked.assert_not_awaited()
     send(

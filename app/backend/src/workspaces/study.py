@@ -2,6 +2,7 @@
 
 import asyncio
 from contextvars import Context
+from functools import partial
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import quote
@@ -183,7 +184,7 @@ def register(router, jobs):
 
     @router.get("/branches/{branch_id}/preview", response_model=c.BranchPreview)
     async def branch_preview(branch_id: str):
-        return await db.read(preview.read, branch_id, jobs.snapshot)
+        return await db.read(preview.read, branch_id, partial(jobs.snapshot, committed=True))
 
     @router.get("/versions/{id}", response_model=c.VersionLookupResponse)
     async def version(

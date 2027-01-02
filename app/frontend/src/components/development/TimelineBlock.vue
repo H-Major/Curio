@@ -5,8 +5,6 @@ import { toolSummary } from '@/engine/timeline';
 import type { ExecutionStatusHeader } from '@/engine/executionStatus';
 import { useRunDetailsMotion } from '@/composables/useRunDetailsMotion';
 import { Loader2, Check, SquareTerminal } from 'lucide-vue-next';
-import { getApiClient } from '@/api/transport';
-import { generateUuid } from '@/lib/utils';
 import { useTimelineStore } from '@/stores/timeline';
 import { useRightSidebar } from '@/composables/useRightSidebar';
 import type { Item } from '@/types/timeline';
@@ -21,7 +19,6 @@ const props = defineProps<{
   ended: boolean;
   header?: ExecutionStatusHeader | null;
 }>();
-const api = getApiClient();
 const timelines = useTimelineStore();
 const sidebar = useRightSidebar();
 const open = ref(false);
@@ -71,9 +68,7 @@ const labels = {
 async function stop(id: string) {
   stopping.value = true;
   try {
-    await api.execution!(props.run, 'jobs/' + encodeURIComponent(id) + '/stop', {
-      operation_id: generateUuid(),
-    });
+    await timelines.stopJob(props.run, id);
   } catch {
     issue.value = '停止结果待核实';
   }

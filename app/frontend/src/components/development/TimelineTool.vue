@@ -1,23 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { getApiClient } from '@/api/transport';
+import { useTimelineStore } from '@/stores/timeline';
 import { recoverRead } from '@/lib/readRecovery';
-import type { ToolBody } from '@/types/timeline';
-import type { TraceDiff, TraceStep } from '@/lib/development';
+import type { ToolBody, ToolDetail } from '@/types/timeline';
+import type { TraceStep } from '@/lib/development';
 import RunDetailsStep from './RunDetailsStep.vue';
 
 const props = defineProps<{ run: string; itemId: string; tool: ToolBody; ended: boolean }>();
-const api = getApiClient();
+const timelines = useTimelineStore();
 const expanded = ref(false);
-type Detail = {
-  revision: number;
-  text: string;
-  command?: string | null;
-  diffs: TraceDiff[];
-  next: number | null;
-  truncated: boolean;
-};
-const detail = ref<Detail>();
+const detail = ref<ToolDetail>();
 const notice = ref('');
 const step = computed<TraceStep>(() => {
   const diffs = detail.value?.diffs ?? [];
@@ -45,18 +37,12 @@ watch([expanded, () => props.tool.detail_revision], async ([open, revision], _, 
   const controller = new AbortController();
   const live = () => !controller.signal.aborted;
   cleanup(() => controller.abort());
-  const url = 'items/' + encodeURIComponent(props.itemId) + '/detail?revision=' + revision;
   if (!detail.value) notice.value = '正在读取…';
   try {
     const read = (offset: number) =>
       recoverRead(
         () =>
-          api.execution!<Detail>(
-            props.run,
-            url + '&offset=' + offset,
-            undefined,
-            controller.signal,
-          ),
+          timelines.readToolDetail(props.run, props.itemId, revision, offset, controller.signal),
         live,
       );
     const first = await read(0);

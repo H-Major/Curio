@@ -294,7 +294,6 @@ async def test_device_logout_keeps_accepted_jobs_forced_revocation_does_not(
     user.jobs.delta(live, "saved")
     await user.db.call(user.jobs.flush_one, user.jobs.tickets[first["run_id"]])
     user.jobs.delta(live, "discard")
-    count = len(user.events)
     if reason == "gate":
         await admin.client.demo(False)
         await admin.client.demo(True)
@@ -334,6 +333,7 @@ async def test_device_logout_keeps_accepted_jobs_forced_revocation_does_not(
         assert not row["answer_version_id"]
         assert (await user.row(second))["status"] == "cancelled"
         assert not user.jobs.pools["fake"].live and not user.provider.sessions
+        count = len(user.events)
         user.jobs.delta(live, "late")
         assert len(user.events) == count
         assert not user.provider.calls
@@ -393,14 +393,26 @@ async def test_revocation_preserves_every_delivered_fragment_but_no_late_write(
         # a snapshot nor a WS frame may get ahead of the private database.
         view = await user.client.read(path)
         assert (view["text"], view["seq"]) == (previous["text"], previous["seq"])
+        first = (await user.client.read(f"/branches/{branch}/preview"))["first_turn"]
+        assert first["answer"] is None and first["seq"] == view["seq"]
         assert pipe.out.empty()
         await jobs.flush_ticket(ticket)
-        assert (await pipe.json())["delta"] == "one"
+        frame = await pipe.json()
+        if reason == "logout-all":
+            assert frame["type"] == "timeline.batch" and frame["execution_id"] == ticket.run
+            assert [c["body"]["append"] for c in frame["changes"] if c["type"] == "text.delta"] == ["one"]
+        else:
+            assert frame["type"] == "run.delta" and frame["delta"] == "one"
         emit(jobs.replace_text, "corrected")
         assert (await user.client.read(path))["text"] == "one"
         assert pipe.out.empty()
         await jobs.flush_ticket(ticket)
-        assert (await pipe.json())["text"] == "corrected"
+        frame = await pipe.json()
+        if reason == "logout-all":
+            assert frame["type"] == "timeline.batch" and frame["execution_id"] == ticket.run
+            assert [c["body"]["text"] for c in frame["changes"] if c["type"] == "text.replace"] == ["corrected"]
+        else:
+            assert frame["type"] == "run.replace" and frame["text"] == "corrected"
         emit(jobs.delta, "not yet committed")
         assert (await user.client.read(path))["text"] == "corrected"
         assert pipe.out.empty()

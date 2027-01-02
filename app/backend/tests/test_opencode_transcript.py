@@ -151,7 +151,7 @@ def test_literal_commands_and_single_inference_without_tools():
 def test_only_registered_guidance_can_extend_a_live_transcript():
     from acp_proxy.steering import Window
 
-    ticket = SimpleNamespace(jobs=None, run="r", check=lambda: None)
+    ticket = SimpleNamespace(jobs=SimpleNamespace(runs={}), run="r", check=lambda: None)
     window = Window(ticket, None, None, None, 4096, 0, 0)
     scope = SimpleNamespace(prompt=QUESTION, token=None, search=False, steering=window)
     history = Transcript()

@@ -142,12 +142,12 @@ class Scheduler:
             for t in self.authority.active.values()
         )
 
-    def snapshot(self, row, d=None):
+    def snapshot(self, row, d=None, *, committed=False):
         i = row["id"]
         r = self.runs.get(i, row)
         # An HTTP read must not expose text still awaiting its first
         # checkpoint. Preserve the matching sequence for delta replay.
-        if d is not None and r["partial_text"] != row["partial_text"]:
+        if (d is not None or committed) and r["partial_text"] != row["partial_text"]:
             r = dict(
                 r,
                 partial_text=row["partial_text"],

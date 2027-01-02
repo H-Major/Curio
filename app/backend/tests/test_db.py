@@ -44,7 +44,10 @@ async def test_integrity(tmp_path):
                 "assistant" if i % 2 else "user",
                 prev,
             )
-            d.execute("insert into message_versions values(?,?,1,'x','x',1,'')", v, v)
+            d.insert(
+                "message_versions", id=v, message_id=v, ordinal=1,
+                body="x", normalized_text="x", created_at="",
+            )
             prev = v
         d.execute("insert into anchors values('b','x','3',0,1,'x','','',1,'','selection',0)")
         assert d.protected("0") and d.protected("2") and not d.protected("4")
