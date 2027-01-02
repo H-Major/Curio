@@ -433,7 +433,7 @@ defineExpose({ show, drop });
             @click="insert(item)"
           >
             <component :is="item.kind === 'directory' ? Folder : File" :size="16" />
-            <PathCandidate :item="item" :query="query" />
+            <PathCandidate :item="item" />
           </button>
         </div>
         <div
