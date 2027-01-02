@@ -17,7 +17,13 @@ import Button from '@/components/ui/Button.vue';
 import { demoHarness, harnesses } from '@/components/intro/harnesses';
 import { useProjectImportStore } from '@/stores/projectImport';
 import { useDisplayText } from '@/lib/displayText';
-import { importProjects, installJob, sources, type FirstUseFrame } from './firstUse';
+import {
+  compactConversationWidth,
+  importProjects,
+  installJob,
+  sources,
+  type FirstUseFrame,
+} from './firstUse';
 import { importedConversation } from './fixtures';
 
 const props = defineProps<{ frame: FirstUseFrame }>();
@@ -86,7 +92,11 @@ watch(
           <Sidebar :active-branch-id="branches.currentBranchId" @select-branch="openImportedChat" />
         </template>
         <template #main>
-          <WorkspaceSplit v-if="branches.currentBranch" class="imported-chat flex-1">
+          <WorkspaceSplit
+            v-if="branches.currentBranch"
+            class="imported-chat flex-1"
+            :style="{ maxWidth: frame.wide ? undefined : compactConversationWidth + 'px' }"
+          >
             <template #header>
               <WorkspaceHeader
                 :title="branches.currentBranch.title"
@@ -170,7 +180,6 @@ watch(
 </template>
 
 <style scoped>
-/* Keep a full desktop conversation column in the close-up beside the project list. */
 .result {
   --text-sm: 15px;
 }
@@ -178,7 +187,6 @@ watch(
   display: none;
 }
 .imported-chat {
-  max-width: 376px;
   --reading-font-size: 18px;
   --reading-line-height: 1.5;
 }

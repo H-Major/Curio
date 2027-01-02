@@ -6,7 +6,10 @@ export type FirstUseFrame = {
   page: 'scan' | 'connections' | 'projects' | 'importing' | 'sidebar';
   download: number | 'installed';
   closingDialog?: boolean;
+  wide?: boolean;
 };
+
+export const compactConversationWidth = 376;
 
 export const sources = ['codex', 'opencode', 'antigravity'];
 export const photoHistory = [

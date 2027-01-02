@@ -20,9 +20,11 @@ import { copyToClipboard } from '@/lib/utils';
 import { defaultRelayOrigin, portalLinks, repository } from '@/lib/projectLinks';
 import { experienceKey } from '@/lib/experience';
 import { modelIconAsset } from '@/lib/modelIcon';
+import { isMobileDevice } from '@/lib/workspaceLayout';
 
 const props = defineProps<{ portal: boolean; layout: Component; initialMobile: boolean }>();
 const { tr, english, toggleLanguage } = provideIntroLanguage();
+const desktopDevice = !isMobileDevice();
 
 const { connect } = portalLinks(window.location.hostname);
 const demo = inject(experienceKey, null);
@@ -208,7 +210,12 @@ function rememberQuestion(title: string, event: Event) {
         </section>
       </template>
       <template #harnesses>
-        <section id="harnesses" class="reading" aria-labelledby="harnesses-title">
+        <section
+          id="harnesses"
+          class="reading"
+          :class="{ 'desktop-harnesses': desktopDevice }"
+          aria-labelledby="harnesses-title"
+        >
           <h2 id="harnesses-title" class="section-title">
             <span>{{ tr('开箱即用') }}</span>
             <span>{{ tr('一键导入本机配置和已有项目') }}</span>
@@ -234,7 +241,11 @@ function rememberQuestion(title: string, event: Event) {
             role="img"
             :aria-label="tr('首次使用时自动识别 Harness 和连接，一键安装 OpenCode，导入项目和会话后在侧栏查看。')"
           >
-            <FirstUseShowcase :playing="playingScenes.has('first-use')" inert />
+            <FirstUseShowcase
+              :playing="playingScenes.has('first-use')"
+              :desktop-layout="desktopDevice"
+              inert
+            />
           </figure>
         </section>
       </template>
@@ -730,6 +741,20 @@ h1 {
   align-items: center;
   gap: 0.875rem;
   white-space: nowrap;
+}
+@container (width >= 46rem) {
+  .desktop-harnesses .section-title {
+    font-size: clamp(1.625rem, 2.7vw, 2rem);
+  }
+  .desktop-harnesses .harness-list {
+    max-width: 37rem;
+    gap: 1rem;
+    margin-top: 1.5rem;
+    font-size: 0.9375rem;
+  }
+  .desktop-harnesses .subtitle {
+    font-size: 0.9375rem;
+  }
 }
 @container (width < 46rem) {
   .harness-list {
