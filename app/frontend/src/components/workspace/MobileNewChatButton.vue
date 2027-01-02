@@ -22,8 +22,7 @@ const label = computed(() => (projectId?.value === CHATS ? '新聊天' : '在当
   <Button
     v-if="actions?.isMobile.value && projectId"
     variant="ghost"
-    size="iconSm"
-    class="size-9 rounded-full"
+    size="workspaceIcon"
     :aria-label="tr(label)"
     :title="tr(label)"
     @click="

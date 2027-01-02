@@ -9,7 +9,7 @@ const desktopPreviewSpeed = 1.5;
 export const drawerSlideMs = 480;
 const drawerStepMs = 520;
 const routeCheckMs = 2500;
-export const fileOpenMs = 580;
+export const fileSlideMs = 580;
 const filePointerMs = 790;
 
 export function initialScene() {
@@ -200,7 +200,7 @@ export function usePreviewTour(
     yield stepMs;
     yield* click('tools');
     frame.files = true;
-    yield fileOpenMs + 150;
+    yield fileSlideMs + 150;
     yield* click('test', false, filePointerMs);
     frame.testFile = true;
     yield 470;

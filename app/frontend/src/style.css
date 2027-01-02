@@ -67,6 +67,7 @@
   --radius-md: 10px;
   --radius-lg: 12px;
   --radius-xl: 16px;
+  --workspace-control-radius: var(--radius-sm);
   --composer-radius: 28px;
 
   --shadow-bubble: 0 1px 3px rgba(0, 0, 0, 0.04);
@@ -146,6 +147,7 @@
 /* A fixed sheet can be teleported out of the column and starts at viewport y=0. */
 :root[data-curio-chrome] {
   --caption-inset: var(--window-top);
+  --workspace-control-radius: var(--radius-lg);
 }
 
 :root[data-curio-chrome] :is(.workspace-shell, .machine-shell.multi) {

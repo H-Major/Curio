@@ -133,7 +133,6 @@ defineExpose({ element });
 }
 /* Keep the scroller itself clear of the native buttons, even at scroll end. */
 :root[data-curio-chrome] .machine-strip {
-  --machine-tab-radius: var(--radius-lg);
   padding-inline-start: 0;
   border-bottom: 0;
   user-select: none;
@@ -168,7 +167,7 @@ defineExpose({ element });
   height: 28px;
   gap: 6px;
   font-size: 13px;
-  border-radius: var(--machine-tab-radius, var(--radius-sm));
+  border-radius: var(--workspace-control-radius);
 }
 .machine-strip > [role='tab'] {
   padding-inline: 12px;

@@ -17,6 +17,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useBranchStore, useProjectStore, useSettingsStore } from '@/stores';
 import { useDisplayText } from '@/lib/displayText';
 import { createEmptyQuestionDraftSlot } from '@/lib/attachmentHelpers';
+import { fileSlideMs } from '@/components/intro/previewTour';
 import { apiProject, uiProject } from '@/components/intro/conversation';
 import { catalog, conversation, reference } from './fixtures';
 import { provideDemoDirectory } from './directory';
@@ -139,7 +140,7 @@ watch(
             </template>
             <BranchPane :key="id" :branch-id="id" role="single" />
             <template #sidebar>
-              <RightSidebar :key="String(scene.files)" :mobile="mobile">
+              <RightSidebar :mobile="mobile">
                 <MaterialsPanel
                   :is-mobile="mobile"
                   :is-dual-active="false"
@@ -164,6 +165,11 @@ watch(
 </template>
 
 <style scoped>
+/* 放慢演示中的开合，沿用工作区的滑动和对话区让位。 */
+.machine-shell :deep(.right-sidebar-inline) {
+  --duration: v-bind("fileSlideMs + 'ms'");
+}
+
 :root:not([data-curio-chrome='macos']) .demo-lights {
   display: none;
 }

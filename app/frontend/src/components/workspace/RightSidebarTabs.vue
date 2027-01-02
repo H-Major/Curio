@@ -94,7 +94,7 @@ defineExpose({ focusCurrent });
         v-for="item in items"
         :key="item.id"
         data-tab
-        class="flex shrink-0 items-center rounded-[var(--radius-sm)] transition-colors"
+        class="flex shrink-0 items-center rounded-[var(--workspace-control-radius)] transition-colors"
         :class="
           item.id === selected
             ? 'bg-[color-mix(in_srgb,var(--bg-sidebar-selected),var(--text-primary)_10%)] text-[var(--text-primary)]'
@@ -126,7 +126,7 @@ defineExpose({ focusCurrent });
         <button
           v-if="item.id === selected && (item.id !== 'new' || items.length > 1)"
           type="button"
-          class="mr-0.5 flex cursor-pointer items-center justify-center rounded-full hover:bg-[var(--bg-surface)] focus-visible:outline-current disabled:opacity-50"
+          class="mr-0.5 flex cursor-pointer items-center justify-center rounded-[var(--workspace-control-radius)] hover:bg-[var(--bg-surface)] focus-visible:outline-current disabled:opacity-50"
           :class="mobile ? 'size-8' : 'size-6'"
           :aria-label="item.side ? '关闭并删除此侧聊' : '关闭标签页「' + item.label + '」'"
           :title="item.side ? '关闭并删除此侧聊' : saving ? '正在保存' : '关闭标签页'"
@@ -144,7 +144,7 @@ defineExpose({ focusCurrent });
       type="button"
       aria-label="新建标签页"
       title="新建标签页"
-      class="flex shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+      class="flex shrink-0 cursor-pointer items-center justify-center rounded-[var(--workspace-control-radius)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
       :class="mobile ? 'size-9' : 'size-8'"
       @click="
         emit('add');

@@ -118,8 +118,7 @@ function toggleViewMode() {
       <Button
         v-if="parentAnchor"
         variant="ghost"
-        size="iconSm"
-        class="size-9 rounded-full"
+        size="workspaceIcon"
         data-testid="jump-parent-button"
         :title="tr('返回上级对话')"
         :aria-label="tr('返回上级对话')"
@@ -150,12 +149,12 @@ function toggleViewMode() {
       <Button
         v-if="showPanorama"
         variant="ghost"
-        size="iconSm"
+        size="workspaceIcon"
         data-testid="open-panorama-button"
         :disabled="!canOpenPanorama"
         :title="tr('打开全景图，查看整棵对话树')"
         :aria-label="tr('全景图')"
-        class="size-9 rounded-full disabled:pointer-events-auto disabled:cursor-not-allowed"
+        class="disabled:pointer-events-auto disabled:cursor-not-allowed"
         @click="emit('open-panorama')"
       >
         <PanoramaIcon />
@@ -167,9 +166,9 @@ function toggleViewMode() {
         <Button
           v-if="!isMobile && !overlayRight && sidebar?.open.value"
           variant="ghost"
-          size="iconSm"
+          size="workspaceIcon"
           data-testid="right-sidebar-expand-toggle"
-          class="size-9 rounded-full motion-safe:transition-opacity motion-safe:starting:opacity-0"
+          class="motion-safe:transition-opacity motion-safe:starting:opacity-0"
           :title="expandLabel"
           :aria-label="expandLabel"
           :aria-expanded="fullWidth"
@@ -204,6 +203,7 @@ header :deep(button:not(.view-mode-toggle):focus-visible) {
   }
   .workspace-navigation.desktop :deep(> button) {
     width: 1.875rem;
+    height: 1.875rem;
     flex-shrink: 0;
   }
 }

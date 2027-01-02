@@ -87,12 +87,12 @@ describe('single and dual-layer workspace view', () => {
     expect(toggleBtn.attributes('aria-pressed')).toBe('true');
     expect(toggleBtn.attributes('aria-label')).not.toBe(singleLabel);
     expect(wrapper.find('[data-testid="locate-source-in-parent"]').exists()).toBe(false);
-    for (const action of [back, panoramaBtn]) {
+    for (const action of [back, toggleBtn, panoramaBtn]) {
       expect(action.classes()).toEqual(
         expect.arrayContaining([
           'bg-transparent',
           'hover:bg-[var(--bg-subtle)]',
-          'rounded-full',
+          'rounded-[var(--workspace-control-radius)]',
           'text-[var(--text-secondary)]',
           'hover:text-[var(--text-primary)]',
         ]),

@@ -183,7 +183,7 @@ onBeforeUnmount(keepOpen);
         :aria-expanded="menu?.parentId === (node?.id ?? null)"
         aria-haspopup="menu"
         aria-keyshortcuts="ArrowDown"
-        class="cursor-pointer rounded-[var(--radius-md)] py-2 transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] aria-expanded:bg-[var(--bg-subtle)] aria-expanded:text-[var(--text-primary)]"
+        class="cursor-pointer rounded-[var(--workspace-control-radius)] py-2 transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] aria-expanded:bg-[var(--bg-subtle)] aria-expanded:text-[var(--text-primary)]"
         :class="[
           node ? 'min-w-0 truncate' : 'shrink-0',
           compact ? (!node && 'px-1') : 'sm:px-1.5',

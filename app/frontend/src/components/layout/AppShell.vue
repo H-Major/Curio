@@ -219,8 +219,8 @@ defineExpose({
             <Button
               v-if="visible"
               variant="ghost"
-              size="icon"
-              class="absolute left-4 size-9"
+              size="workspaceIcon"
+              class="absolute left-4"
               data-sidebar-pin
               :title="compactDesktop ? '保持侧栏展开' : '固定侧栏'"
               :aria-label="compactDesktop ? '保持侧栏展开' : '固定侧栏'"
@@ -236,7 +236,7 @@ defineExpose({
               aria-label="切换电脑"
               title="切换电脑"
               :aria-expanded="remote.pickerOpen?.(machineButton) ?? false"
-              class="inline-flex h-9 shrink-0 items-center gap-0.5 rounded-lg pr-1.5 pl-2.5 hover:bg-[var(--bg-subtle)]"
+              class="inline-flex h-9 shrink-0 items-center gap-0.5 rounded-[var(--workspace-control-radius)] pr-1.5 pl-2.5 hover:bg-[var(--bg-subtle)]"
               :class="{ 'translate-x-9': visible }"
               @click.stop="remote.picker($event)"
             >
@@ -246,7 +246,7 @@ defineExpose({
             <button
               v-if="!visible"
               type="button"
-              class="absolute right-2 inline-flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+              class="absolute right-2 inline-flex size-9 shrink-0 items-center justify-center rounded-[var(--workspace-control-radius)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
               title="收起侧栏"
               aria-label="收起侧栏"
               @click="toggleDesktopSidebar"
@@ -310,7 +310,7 @@ defineExpose({
               type="button"
               :aria-label="allDevices ? '切换电脑，当前为全部设备' : '切换电脑，当前为' + remote.name() + (connection ? '，' + connection : '')"
               :title="allDevices ? tr('全部设备') : remote.name()"
-              class="mr-auto flex h-11 min-w-0 items-center gap-2 rounded-lg pr-2 text-base font-medium hover:bg-[var(--bg-subtle)]"
+              class="mr-auto flex h-11 min-w-0 items-center gap-2 rounded-[var(--workspace-control-radius)] pr-2 text-base font-medium hover:bg-[var(--bg-subtle)]"
               @click.stop="remote.picker($event, closeMobileDrawer)"
             >
               <ConnectionDot v-if="connection && !allDevices" :state="connection" />
@@ -321,7 +321,7 @@ defineExpose({
             <BrandBadge v-else />
             <button
               type="button"
-              class="inline-flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+              class="inline-flex size-9 shrink-0 items-center justify-center rounded-[var(--workspace-control-radius)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
               aria-label="关闭侧栏"
               @click="closeMobileDrawer"
             >

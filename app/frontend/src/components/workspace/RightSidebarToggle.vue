@@ -13,10 +13,11 @@ defineEmits<{ toggle: [] }>();
 <template>
   <Button
     variant="ghost"
-    size="iconSm"
-    class="size-9 rounded-full aria-expanded:bg-[var(--bg-subtle)] aria-expanded:text-[var(--text-primary)]"
+    size="workspaceIcon"
+    class="aria-expanded:bg-[var(--bg-subtle)] aria-expanded:text-[var(--text-primary)]"
     :title="open ? tr('收起右侧栏') : tr('展开右侧栏')"
     :aria-label="open ? tr('收起右侧栏') : tr('展开右侧栏')"
+    data-right-sidebar-trigger
     :aria-expanded="open"
     @click="$emit('toggle')"
   >

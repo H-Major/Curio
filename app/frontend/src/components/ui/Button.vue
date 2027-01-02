@@ -30,6 +30,7 @@ const buttonVariants = cva(
         md: 'h-9 px-3.5 text-sm rounded-[var(--radius-md)]',
         lg: 'h-10 px-4 text-sm rounded-[var(--radius-md)]',
         icon: 'h-8 w-8 shrink-0 rounded-[var(--radius-md)]',
+        workspaceIcon: 'size-9 shrink-0 rounded-[var(--workspace-control-radius)]',
         iconSm: 'h-7 w-7 shrink-0 rounded-[var(--radius-sm)]',
       },
     },
