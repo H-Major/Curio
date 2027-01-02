@@ -13,6 +13,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import type { SettingsTarget } from '@/composables/useSettingsNavigation';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
+import nuaa from '@/assets/icons/providers/nuaa.svg';
 
 const pwd = crypto.randomUUID();
 const login = { password: pwd, remember: true };
@@ -714,13 +715,19 @@ it('自定义服务按协议匹配目标，读取失败可保留 Key 并只为�
   const key = () => page().get<HTMLInputElement>('#managed-key');
   const protocol = () => page().get<HTMLSelectElement>('#key-protocol');
   const submit = () => page().get<HTMLButtonElement>('form button[type="submit"]');
-  const base = 'https://example.org/v1';
+  const base = 'https://API.NUAA.edu.cn/v1';
+  const icon = () => page().find('[aria-label="选择供应商"] img');
   const sample = crypto.randomUUID();
   expect(targets().map((t) => t.attributes('aria-pressed'))).toEqual(['true', 'true']);
   await address().setValue('http://localhost');
   await key().setValue(sample);
   expect(submit().element.disabled).toBe(true);
+  await address().setValue('https://nuaa.example.org');
+  expect(icon().exists()).toBe(false);
+  await address().setValue('https://example.edu.cn');
+  expect(icon().exists()).toBe(false);
   await address().setValue(base + '/');
+  expect(icon().attributes('src')).toBe(nuaa);
   expect(key().element.value).toBe('');
   await key().setValue(sample);
   expect(save).not.toHaveBeenCalled();
@@ -742,6 +749,7 @@ it('自定义服务按协议匹配目标，读取失败可保留 Key 并只为�
   await page().get('#key-model-id').setValue('vendor/chat');
   await click('配置');
   await vi.waitFor(() => expect(page().find('#key-service-url').exists()).toBe(false));
+  expect(page().findAll('img').some((img) => img.attributes('src') === nuaa)).toBe(true);
   expect(save).toHaveBeenCalledTimes(3);
   expect(save.mock.calls[2]).toEqual([
     'opencode',

@@ -339,6 +339,7 @@ export class MockIdentityServer {
             revision: 1,
             enabled: true,
             alias: custom ? '自定义服务' : provider, origin: null, shareable: !custom,
+            base_url: custom?.base_url,
             suffix: prior?.suffix ?? (key.length >= 12 ? key.slice(-4) : ''),
           });
         }

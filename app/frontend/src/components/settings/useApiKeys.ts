@@ -95,7 +95,7 @@ export function useApiKeys() {
     {
       id: 'custom',
       name: '自定义服务',
-      url: '',
+      url: destination.value ? base.value : '',
       targets: protocol.value === 'openai_chat' ? ['opencode', 'dsh'] : ['dsh'],
     },
   ]);

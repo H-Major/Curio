@@ -43,7 +43,12 @@ function choose(id: string) {
         :disabled="disabled || readonly"
         class="curio-input flex h-10 w-full items-center gap-2 px-2 text-left"
       >
-        <ProviderIcon v-if="choice" :provider="choice.id" :name="choice.name" />
+        <ProviderIcon
+          v-if="choice"
+          :provider="choice.id"
+          :name="choice.name"
+          :base-url="choice.url"
+        />
         <span class="min-w-0 flex-1 truncate">{{ choice?.name ?? '请选择供应商' }}</span>
         <ChevronDown v-if="!readonly" :size="15" />
       </button>
@@ -70,7 +75,7 @@ function choose(id: string) {
             close();
           "
         >
-          <ProviderIcon :provider="p.id" :name="p.name" />{{ p.name
+          <ProviderIcon :provider="p.id" :name="p.name" :base-url="p.url" />{{ p.name
           }}<Check v-if="p.id === choice?.id" :size="14" />
         </button>
         <p v-if="!choices.length" class="meta p-2">没有匹配的供应商</p>

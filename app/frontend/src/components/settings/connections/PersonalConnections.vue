@@ -15,6 +15,7 @@ import type { AccountActions } from '../accountActions';
 import { canExecute, choices } from './choices';
 import ConnectionEditor from './ConnectionEditor.vue';
 import LocalConnectionPicker from './LocalConnectionPicker.vue';
+import CustomProviderIcon from '../CustomProviderIcon.vue';
 import ProviderIcon from '@/components/modals/opencode/ProviderIcon.vue';
 import SubscriptionLogin from './SubscriptionLogin.vue';
 import type { LoginWindow } from './loginWindow';
@@ -72,13 +73,20 @@ const labels: Record<string, string> = {
   host: '需重新登录',
   anonymous: '无需密钥',
 };
+function serviceUrl(c: PersonalConnection) {
+  return (
+    c.intranet_url ||
+    c.base_url ||
+    (c.endpoint_id && props.endpoints.find((e) => e.id === c.endpoint_id)?.base_url)
+  );
+}
 function destination(c: PersonalConnection) {
   if (flow === 'confirm' && c.method === 'oauth' && c.needs_reauth)
     return '请在运行 Curio 的电脑上重新登录 DeepSeek 账号，旧授权已无法直接使用。';
   if (c.intranet_url) return '内网地址：' + c.intranet_url;
-  if (c.base_url) return c.base_url;
-  if (c.endpoint_id)
-    return props.endpoints.find((e) => e.id === c.endpoint_id)?.base_url ?? '原服务地址已不可用，请替换连接。';
+  const url = serviceUrl(c);
+  if (url) return url;
+  if (c.endpoint_id) return '原服务地址已不可用，请替换连接。';
   if (c.pending_approval) return '请替换连接并填写服务地址。';
   if (c.kind === 'free') return FREE_WARNING;
   if (c.kind === 'provider') return props.page.providers[c.provider] ?? '原服务商不可用';
@@ -287,7 +295,9 @@ function check() {
     >
       <div class="flex flex-wrap items-center gap-3">
         <div class="flex min-w-0 flex-1 basis-52 items-start gap-2">
-          <ProviderIcon v-if="providerForm" :provider="c.kind" :name="c.alias" />
+          <CustomProviderIcon :provider="c.kind" :base-url="serviceUrl(c)">
+            <ProviderIcon v-if="providerForm" :provider="c.kind" :name="c.alias" />
+          </CustomProviderIcon>
           <div class="min-w-0 [overflow-wrap:anywhere]">
             <p class="flex flex-wrap items-baseline gap-x-2 font-medium">
               {{ c.alias }}
