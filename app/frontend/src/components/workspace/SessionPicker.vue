@@ -427,16 +427,13 @@ defineExpose({ show, drop });
             :aria-selected="cursor === i"
             :title="item.path"
             :class="{ focused: cursor === i }"
-            class="flex min-h-12 w-full items-center gap-2 rounded-lg px-2 text-left hover:bg-[var(--bg-subtle)]"
+            class="flex min-h-11 desktop:min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left hover:bg-[var(--bg-subtle)]"
             @pointermove="cursor = i"
             @mousedown.prevent
             @click="insert(item)"
           >
             <component :is="item.kind === 'directory' ? Folder : File" :size="16" />
-            <PathCandidate :path="item.path" :query="query" />
-            <small class="text-[var(--text-muted)]">{{
-              item.kind === 'directory' ? '目录' : '文件'
-            }}</small>
+            <PathCandidate :item="item" :query="query" />
           </button>
         </div>
         <div

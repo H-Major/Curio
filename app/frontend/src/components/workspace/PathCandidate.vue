@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import type { PathItem } from '@/lib/pathSpans';
 
-const props = defineProps<{ path: string; query: string }>();
+const props = defineProps<{ item: PathItem; query: string }>();
 const display = computed(() => {
-  const name = props.path.replace(/\/$/, '');
+  const name = props.item.path.replace(/\/$/, '');
   const split = name.lastIndexOf('/') + 1;
   const chars = Array.from(name);
   const start = Array.from(name.slice(0, split)).length;
@@ -37,13 +38,8 @@ const display = computed(() => {
 </script>
 
 <template>
-  <span class="min-w-0 flex-1">
-    <span class="block truncate"
-      ><span v-for="(part, i) of display.name" :key="i" :class="{ 'font-bold': part.bold }">{{
-        part.text
-      }}</span></span
-    >
-    <small class="flex text-[var(--text-secondary)]" dir="ltr">
+  <span class="flex min-w-0 flex-1 items-baseline" dir="ltr">
+    <span class="flex min-w-0 overflow-hidden text-[var(--text-secondary)]">
       <template v-if="!display.parent.length">./</template>
       <span class="truncate"
         ><span v-for="(part, i) of display.parent" :key="i" :class="{ 'font-bold': part.bold }">{{
@@ -57,6 +53,14 @@ const display = computed(() => {
           }}</span></bdi
         ></span
       >
-    </small>
+    </span>
+    <span class="flex min-w-0 max-w-full shrink-0 text-[var(--text-primary)]">
+      <span class="truncate"
+        ><span v-for="(part, i) of display.name" :key="i" :class="{ 'font-bold': part.bold }">{{
+          part.text
+        }}</span></span
+      >
+      <span v-if="item.kind === 'directory'" class="shrink-0">/</span>
+    </span>
   </span>
 </template>
