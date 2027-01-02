@@ -4,6 +4,7 @@ import threading
 
 
 def install(client):
+    import AppKit
     import WebKit
     from Foundation import NSUUID
     from webview.platforms import cocoa
@@ -86,10 +87,31 @@ def install(client):
     cocoa.WebKit = Kit()
     cocoa.BrowserView.BrowserDelegate = CurioBrowserDelegate
 
+    # before_show runs synchronously on the Cocoa thread, before WKWebView
+    # replaces the content view. Keep NSWindow's buttons and native drag area.
+    def configure_titlebar():
+        window = client.window.native
+        mask = window.styleMask()
+        try:
+            toolbar = AppKit.NSToolbar.alloc().initWithIdentifier_("CurioWindow")
+            toolbar.setShowsBaselineSeparator_(False)
+            window.setStyleMask_(mask | AppKit.NSWindowStyleMaskFullSizeContentView)
+            window.setTitleVisibility_(AppKit.NSWindowTitleHidden)
+            window.setTitlebarAppearsTransparent_(True)
+            window.setTitlebarSeparatorStyle_(AppKit.NSTitlebarSeparatorStyleNone)
+            window.setToolbarStyle_(AppKit.NSWindowToolbarStyleUnifiedCompact)
+            window.setToolbar_(toolbar)
+            client.chrome = "macos"
+        except Exception:  # noqa: BLE001 - leave a working standard window
+            window.setToolbar_(None)
+            window.setStyleMask_(mask)
+            window.setTitlebarAppearsTransparent_(False)
+            window.setTitleVisibility_(AppKit.NSWindowTitleVisible)
+
+    client.window.events.before_show += configure_titlebar
+
     # WebKitHost.keyDown_ otherwise stops the Cocoa loop directly for Cmd+Q,
     # bypassing the same unsaved-work check used by the window close button.
-    import AppKit
-
     def keyboard(event):
         if event.modifierFlags() & AppKit.NSEventModifierFlagCommand:
             key = event.charactersIgnoringModifiers()

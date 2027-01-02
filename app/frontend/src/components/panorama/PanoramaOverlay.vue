@@ -727,7 +727,7 @@ onBeforeUnmount(() => {
         data-testid="panorama-overlay"
         role="region"
         aria-label="对话全景图"
-        class="fixed inset-0 top-[var(--machine-bar-height,0px)] z-50 flex flex-col overflow-hidden curio-panorama-grid text-[var(--text-primary)] select-none"
+        class="fixed inset-0 top-[var(--machine-bar-height,var(--window-top,0px))] z-50 flex flex-col overflow-hidden curio-panorama-grid text-[var(--text-primary)] select-none"
       >
         <!-- 顶部悬浮栏：左对话标题与统计 / 中折叠式搜索框 / 右关闭返回按钮 -->
         <header

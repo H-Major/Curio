@@ -810,7 +810,7 @@ onBeforeUnmount(end);
   min-width: 0;
 }
 .machine-shell.multi {
-  --machine-bar-height: 36px;
+  --machine-bar-height: calc(36px + var(--window-top, 0px));
 }
 .pick:hover,
 .pick:focus-visible {
@@ -840,6 +840,7 @@ onBeforeUnmount(end);
   max-height: 75dvh;
 }
 .multi .frame {
+  --window-top: 0px;
   --workspace-top-inset: 0px;
 }
 .machine-menu {

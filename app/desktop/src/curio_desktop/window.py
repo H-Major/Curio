@@ -13,12 +13,24 @@ from . import fonts
 from .control import activate, owner, running, tray_running
 from .policy import Launch, external, geometry, private, profile
 
-READY = """(() => {
+READY = """(chrome => {
     const page = document.querySelector('[data-curio-page]');
     if (!page) return '';
-    document.documentElement.dataset.curioDesktop = '';
+    const root = document.documentElement;
+    root.dataset.curioDesktop = '';
+    if (chrome && !root.dataset.curioChrome) {
+        root.dataset.curioChrome = chrome;
+        if (chrome === 'windows') {
+            const sync = () => {
+                const color = getComputedStyle(root).getPropertyValue('--bg-sidebar').trim();
+                window.chrome?.webview?.postMessage('curio-caption:' + color);
+            };
+            new MutationObserver(sync).observe(root, {attributes:true, attributeFilter:['class']});
+            sync();
+        }
+    }
     return page.dataset.curioPage;
-})()"""
+})"""
 SAFE = "document.dispatchEvent(new Event('curio-check-close', {cancelable: true}))"
 FLUSH = "document.dispatchEvent(new CustomEvent('curio-check-close', {cancelable: true, detail: 'flush'}))"
 ACTIVE_LOGIN = "document.querySelector('a[data-curio-login]')?.href || ''"
@@ -35,6 +47,7 @@ def reply(state: str):
 class Client:
     def __init__(self, launch: Launch):
         self.launch = launch
+        self.chrome = ""
         self.ready = threading.Event()
         self.hidden = threading.Event()
         self.shown = threading.Event()
@@ -53,7 +66,9 @@ class Client:
             self.window.show()
             self.hidden.clear()
             with contextlib.suppress(Exception):
-                self.window.run_js("document.dispatchEvent(new Event('curio-activate'))")
+                self.window.run_js(
+                    "document.dispatchEvent(new Event('curio-activate'))"
+                )
 
     def external(self, url: str, clicked: bool):
         if not external(url) or not self.ready.is_set():
@@ -153,11 +168,12 @@ class Client:
 
     def loaded(self):
         # Reapply the UI-only hint after a full page reload. No Python API is exposed.
+        inspect_page = f"{READY}({json.dumps(self.chrome)})"
         if self.ready.is_set():
-            self.window.run_js("document.documentElement.dataset.curioDesktop = ''")
+            self.window.run_js(inspect_page)
             return
         while not self.closed.is_set() and not self.failed.is_set():
-            state = self.window.run_js(READY)
+            state = self.window.run_js(inspect_page)
             with self.publishing:
                 if state and self.ready.is_set():
                     return

@@ -261,6 +261,12 @@ aside > .back-button {
   container-type: inline-size;
   overflow-wrap: anywhere;
 }
+[role='dialog']:not(.mobile-settings) > aside {
+  padding-top: calc(8px + var(--window-top, 0px));
+}
+.settings-detail {
+  padding-top: var(--window-top, 0px);
+}
 .mobile-settings > aside {
   padding-top: calc(8px + env(safe-area-inset-top, 0px));
   padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));

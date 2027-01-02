@@ -110,6 +110,7 @@ defineExpose({ element });
 <style scoped>
 .machine-strip {
   height: var(--machine-bar-height);
+  padding-top: var(--window-top, 0px);
   flex: none;
   display: flex;
   align-items: center;

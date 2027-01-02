@@ -115,7 +115,7 @@ watch(
 <template>
   <ModelScene v-if="snapshot.model" v-bind="snapshot.model" :mobile="mobile" />
   <div v-else class="flex h-full min-h-0 flex-col" :class="{ 'pb-5': mobile }">
-    <div v-if="!mobile" class="demo-titlebar" aria-hidden="true" />
+    <div v-if="!mobile" class="demo-lights" aria-hidden="true" />
     <div class="relative min-h-0 flex-1">
       <AppShell :mobile-drawer-open="mobile && scene.drawer && !scene.closingDrawer">
         <template #sidebar><Sidebar :active-branch-id="id" /></template>
@@ -146,10 +146,8 @@ watch(
     </div>
     <div
       v-if="scene.menu"
-      class="device-menu fixed z-50 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2 text-sm shadow-lg"
-      :class="
-        mobile ? 'inset-x-3 top-[calc(var(--workspace-top-inset)+52px)]' : 'top-[88px] left-4 w-72'
-      "
+      class="device-menu fixed top-[calc(var(--workspace-top-inset)+var(--workspace-header-height))] z-50 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2 text-sm shadow-lg"
+      :class="mobile ? 'inset-x-3' : 'left-4 w-72'"
     >
       <MachineChoices :tabs="machines" :all="all" :current="current" />
     </div>
@@ -157,16 +155,12 @@ watch(
 </template>
 
 <style scoped>
-.demo-titlebar {
-  display: flex;
-  align-items: center;
-  flex: 0 0 36px;
-  padding-left: 16px;
-  background: var(--bg-sidebar);
-  border-bottom: 1px solid var(--border-default);
-}
-.demo-titlebar::before {
-  content: '';
+.demo-lights {
+  position: fixed;
+  z-index: 170;
+  top: calc(var(--window-top) / 2 - 6px);
+  left: 16px;
+  pointer-events: none;
   width: 12px;
   height: 12px;
   border-radius: 50%;

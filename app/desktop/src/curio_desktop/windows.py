@@ -1,6 +1,7 @@
 """WebView2 hooks for the pinned pywebview renderer, installed before it navigates."""
 
 import os
+import re
 from contextlib import suppress
 from pathlib import Path
 
@@ -9,7 +10,9 @@ def set_taskbar_identity(form, launcher):
     from pythoncom import VT_LPWSTR
     from win32com.propsys import propsys, pscon
 
-    store = propsys.SHGetPropertyStoreForWindow(form.Handle.ToInt64(), propsys.IID_IPropertyStore)
+    store = propsys.SHGetPropertyStoreForWindow(
+        form.Handle.ToInt64(), propsys.IID_IPropertyStore
+    )
     values = {
         pscon.PKEY_AppUserModel_RelaunchCommand: f'"{launcher}"',
         pscon.PKEY_AppUserModel_RelaunchDisplayNameResource: "Curio",
@@ -30,6 +33,8 @@ def set_taskbar_identity(form, launcher):
 def install(client):
     from webview.platforms import edgechromium
 
+    from . import windows_caption
+
     root = os.getenv("CURIO_APP_ROOT")
     launcher = Path(root) / "Curio.exe" if root else None
 
@@ -46,9 +51,28 @@ def install(client):
                 with suppress(Exception):
                     if launcher is not None and launcher.is_file():
                         set_taskbar_identity(self.form, launcher)
+                with suppress(Exception):
+                    client.caption = windows_caption.install(self.form)
+                    if client.caption is not None:
+                        client.chrome = "windows"
                 super().on_webview_ready(sender, args)
             except Exception:  # noqa: BLE001 - isolate optional native UI failures
                 client.failed.set()
+
+        def on_script_notify(self, sender, args):
+            # Accept only a CSS color from the existing local document.
+            message = args.get_WebMessageAsJson()
+            if message.startswith('"curio-caption:'):
+                match = re.fullmatch(r'"curio-caption:#([0-9a-fA-F]{6})"', message)
+                if (
+                    match
+                    and client.chrome == "windows"
+                    and client.launch.owns(str(args.Source))
+                ):
+                    with suppress(Exception):
+                        windows_caption.set_color(self.form, match[1])
+                return
+            super().on_script_notify(sender, args)
 
         def on_navigation_start(self, sender, args):
             args.Cancel = True

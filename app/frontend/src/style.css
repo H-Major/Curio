@@ -104,6 +104,26 @@
   }
 }
 
+/* AppKit overlays the content. Windows reserves its caption outside WebView2. */
+:root[data-curio-chrome='macos'] {
+  --window-top: 40px;
+  --workspace-top-inset: var(--window-top);
+}
+
+:root[data-curio-chrome] .workspace-shell {
+  background: var(--bg-sidebar);
+}
+
+:root[data-curio-chrome] .workspace-shell > main {
+  border-top-left-radius: 12px;
+  outline: 1px solid color-mix(in srgb, var(--border-default) 65%, transparent);
+  outline-offset: -1px;
+}
+
+:root[data-curio-chrome='macos'] :is(.access-screen, .welcome) {
+  padding-top: var(--workspace-top-inset);
+}
+
 /* Only the native shell registers these faces, after the workspace is ready. */
 :root[data-curio-desktop] {
   --font-sans: 'Geist', 'Noto Sans SC', system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei',
@@ -636,17 +656,6 @@
   html[data-curio-desktop] :where(pre, code, kbd, samp, .font-mono, .xterm-rows) {
     font-family: var(--font-mono);
     font-feature-settings: 'liga' 1, 'calt' 1;
-  }
-
-  /* 原生窗口标题栏下沿与 WebView 内容的分界。 */
-  html[data-curio-desktop]::after {
-    content: '';
-    position: fixed;
-    inset: 0 0 auto;
-    z-index: 100;
-    height: 1px;
-    background: color-mix(in srgb, var(--border-default) 65%, var(--bg-canvas));
-    pointer-events: none;
   }
 
   /* 统一可见键盘焦点环 */

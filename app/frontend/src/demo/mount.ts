@@ -52,10 +52,13 @@ export async function mountDemo(frame: DemoFrame) {
     delete frame.disposeDemo;
   };
   frame.renderDemo = (snapshot) => {
-    document.documentElement.toggleAttribute('data-mobile-layout', snapshot.mobile);
-    document.documentElement.lang = snapshot.english ? 'en' : 'zh-CN';
-    if (snapshot.mobile && !snapshot.model)
-      document.documentElement.style.setProperty('--workspace-top-inset', '56px');
+    const root = document.documentElement;
+    root.toggleAttribute('data-mobile-layout', !!snapshot.mobile);
+    root.lang = snapshot.english ? 'en' : 'zh-CN';
+    if (snapshot.mobile || snapshot.model) delete root.dataset.curioChrome;
+    else root.dataset.curioChrome = 'macos';
+    if (snapshot.mobile && !snapshot.model) root.style.setProperty('--workspace-top-inset', '56px');
+    else root.style.removeProperty('--workspace-top-inset');
     state.value = snapshot;
   };
   frame.dispatchEvent(new Event('demo-ready'));
