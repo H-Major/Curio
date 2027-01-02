@@ -94,6 +94,8 @@ Windows 命名管道仅授权当前用户并拒绝远程连接。macOS 在当前
 
 **一体化窗口顶部。** 保留系统窗口样式、按钮和关闭事件。macOS 使用[全尺寸内容视图](https://developer.apple.com/documentation/appkit/nswindow/stylemask-swift.struct/fullsizecontentview)和透明标题栏，隐藏窗口名。读取 AppKit 关闭按钮的左缘作为工作区侧栏内容起点，缩放按钮的右缘用于避让设备标签。保留原生按钮位置。测量不可用时，侧栏内容默认距左缘 16 px，标签区预留 84 px。Windows 让 WebView2 铺满客户区，[WinForms 窗框](../../../app/desktop/src/curio_desktop/windows_caption.py)按显示器 DPI 在右上角为 DWM 按钮及拖动空白留出缺口，并保留上缘缩放。顶部其余空白通过 [WebView2 拖动区](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2settings.isnonclientregionsupportenabled)交给系统，标签、侧栏和调整宽度的手柄仍接收网页操作。高对比度或无法安装时保留标准窗框。
 
+[macOS 适配](../../../app/desktop/src/curio_desktop/macos.py)在 `before_show` 清除 PyWebView 6.2.1 给标题栏容器设置的系统底色，由网页绘制顶行。透明标题栏会将空白处的点击传给 WKWebView。原生层排除系统按钮后，只在顶部 36 CSS 像素内查询鼠标按下位置的页面元素。空白背景由 AppKit 处理拖窗和双击，快速松开时只补一次位移。设备标签、控件和正文保留网页交互。调整[顶栏高度](../../../app/frontend/src/style.css)时同步核对原生命中边界。
+
 原生壳就绪后向主文档标记一体化模式，刷新后恢复。Windows 仅从同源 WebView2 接收 `curio-caption:#RRGGBB` 侧栏色，网页缩放时同步系统按钮所需的 CSS 尺寸，不提供窗口操作接口。桌面多机直接复用窗口顶部，单机和多机的可用正文高度相同。介绍页只复用布局，不设置桌面身份。见[窗口交互](../UI设计规范.md#curio-桌面窗口)。
 
 [AC-51 多机客户端](../前端架构设计.md#远程连接与中转服务)接入后，桌面仍只访问本机入口。机器快捷键只在桌面窗口启用，托盘隐藏保留所有标签，真正关闭合并检查未保存内容。大版本不符时仅通过明确点击的[一次性网页交接](../接口设计.md#门户与本机网关)唤起系统浏览器，校验当前所配站点 origin 与精确 `/connect` 路径，不将外站载入桌面窗口。
