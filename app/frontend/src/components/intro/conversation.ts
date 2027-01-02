@@ -115,7 +115,7 @@ function participant(agent: AgentId) {
 }
 
 export type Session = { title: string; model: string; agent?: AgentId };
-type Chat = Session & { effort: string; question: string; answer: string; followUp?: string };
+type Chat = Session & { effort: string | null; question: string; answer: string; followUp?: string };
 type DemoProject<T extends Session = Session> = ReturnType<typeof project> & {
   sessions: [T, ...Session[]];
 };
