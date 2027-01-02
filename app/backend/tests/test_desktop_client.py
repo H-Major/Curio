@@ -11,6 +11,7 @@ from unittest.mock import Mock
 import pytest
 from app.desktop.install import mac_shortcuts
 from app.desktop.src.curio_desktop import control, windows_caption
+from app.desktop.src.curio_desktop.macos import TitlebarDrag
 from app.desktop.src.curio_desktop.policy import Launch, external, geometry, private
 from app.desktop.src.curio_desktop.window import Client
 
@@ -237,6 +238,56 @@ def test_windows_caption_leaves_the_sidebar_and_tabs_interactive():
     assert hit(2050, 54) is None
     assert hit(1870, 54) is None
     assert hit(-1, 22) is None
+
+
+def test_macos_titlebar_only_moves_for_the_matching_blank_press():
+    kit = Mock(NSWindowStyleMaskFullScreen=1, NSEventModifierFlagControl=2)
+    kit.NSEvent.pressedMouseButtons.return_value = 1
+    drag = TitlebarDrag(kit, Mock)
+    window = Mock()
+    window.styleMask.return_value = 0
+    window.frame.return_value.origin = SimpleNamespace(x=100, y=300)
+    view = window.contentView()
+    view.window.return_value = window
+    view.pageZoom.return_value = view.magnification.return_value = 1
+    view.convertPoint_fromView_.return_value = SimpleNamespace(x=500, y=20)
+    view.superview.return_value.hitTest_.return_value = view
+
+    def press():
+        event = Mock()
+        event.window.return_value = window
+        event.locationInWindow.return_value = SimpleNamespace(x=500, y=540)
+        event.modifierFlags.return_value = 0
+        event.clickCount.return_value = 1
+        drag.mouse_down(event)
+        return event, view.evaluateJavaScript_completionHandler_.call_args.args[1]
+
+    _, stale = press()
+    _, tab = press()
+    stale(True, None)
+    tab(False, None)
+    window.performWindowDragWithEvent_.assert_not_called()
+
+    down, blank = press()
+    blank(True, None)
+    window.performWindowDragWithEvent_.assert_called_once_with(down)
+
+    # A quick gesture can finish before WebKit identifies the background.
+    _, delayed = press()
+    up = Mock()
+    up.locationInWindow.return_value = SimpleNamespace(x=555, y=507)
+    drag.mouse_up(up)
+    window.setFrameOrigin_.assert_not_called()
+    delayed(True, None)
+    window.setFrameOrigin_.assert_called_once_with((155, 267))
+    window.performWindowDragWithEvent_.assert_called_once_with(down)
+
+    # At 150% page zoom the first row of content starts at 54 points.
+    view.pageZoom.return_value = 1.5
+    view.convertPoint_fromView_.return_value = SimpleNamespace(x=500, y=54)
+    view.evaluateJavaScript_completionHandler_.reset_mock()
+    drag.mouse_down(down)
+    view.evaluateJavaScript_completionHandler_.assert_not_called()
 
 
 def test_old_macos_and_moved_application(launch, monkeypatch, tmp_path):

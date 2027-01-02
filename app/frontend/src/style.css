@@ -132,22 +132,20 @@
   --workspace-top-inset: 0px;
 }
 
+:root[data-curio-chrome] {
+  /* Both platforms use 36px. WebView2 may need more room for DWM at reduced zoom. */
+  --caption-inset: max(36px, var(--native-caption-height, 0px));
+  /* Only the local inset is reset inside the frame below the device strip. */
+  --window-top: var(--caption-inset);
+  --workspace-control-radius: var(--radius-lg);
+}
+
 :root[data-curio-chrome='macos'] {
-  --window-top: 40px;
   --workspace-top-inset: var(--window-top);
 }
 
 :root[data-curio-chrome='windows'] {
-  /* WebView2 zoom changes CSS pixels, while DWM works in monitor pixels. */
-  --windows-caption-height: max(36px, var(--native-caption-height, 36px));
-  --window-top: var(--windows-caption-height);
   --workspace-overlay-top: calc(var(--window-top) + var(--workspace-header-height) + 12px);
-}
-
-/* A fixed sheet can be teleported out of the column and starts at viewport y=0. */
-:root[data-curio-chrome] {
-  --caption-inset: var(--window-top);
-  --workspace-control-radius: var(--radius-lg);
 }
 
 :root[data-curio-chrome] :is(.workspace-shell, .machine-shell.multi) {
@@ -165,12 +163,12 @@
 }
 
 :root[data-curio-chrome='windows'] .workspace-shell > main {
-  margin-top: var(--windows-caption-height);
+  margin-top: var(--caption-inset);
 }
 
 /* Only a docked sidebar uses the title row. A preview slides under the tabs. */
 :root[data-curio-chrome='windows'] .desktop-sidebar[data-temporary] {
-  padding-top: var(--windows-caption-height);
+  padding-top: var(--caption-inset);
 }
 
 :root[data-curio-chrome] :is(.access-screen, .welcome) {
@@ -181,7 +179,7 @@
   content: '';
   position: fixed;
   inset: 0 0 auto;
-  height: var(--windows-caption-height);
+  height: var(--caption-inset);
   -webkit-app-region: drag;
   app-region: drag;
 }

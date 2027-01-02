@@ -4,7 +4,13 @@
 
 ### Changed
 
-- The website shows provider icons in four rows on wide screens and seven per row on phones.
+- The website shows provider icons in four rows on wide screens and seven per row on phones. Model and provider descriptions appear on separate lines.
+- Reduced the macOS title bar height from 40 px to 36 px to match the Windows default.
+
+### Fixed
+
+- The macOS title bar matches the sidebar color again. You can drag an empty area of the title bar to move the window or double-click it to zoom or restore the window.
+- Fixed the gray top edge and button background on Windows and prevented the window from growing taller after restoring it.
 
 ## [0.5.9] - 2027-01-02
 

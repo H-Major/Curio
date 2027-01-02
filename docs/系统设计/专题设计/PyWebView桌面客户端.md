@@ -94,6 +94,8 @@ Windows 命名管道仅授权当前用户并拒绝远程连接。macOS 在当前
 
 **一体化窗口顶部。** 保留系统窗口操作和关闭事件。macOS 使用[全尺寸内容视图](https://developer.apple.com/documentation/appkit/nswindow/stylemask-swift.struct/fullsizecontentview)和透明标题栏，隐藏窗口名。读取 AppKit 关闭按钮的左缘作为工作区侧栏内容起点，缩放按钮的右缘用于避让设备标签。保留原生按钮位置。测量不可用时，侧栏内容默认距左缘 16 px，标签区预留 84 px。
 
+[macOS 适配](../../../app/desktop/src/curio_desktop/macos.py)在 `before_show` 清除 PyWebView 6.2.1 给标题栏容器设置的系统底色，由网页绘制顶行。透明标题栏会将空白处的点击传给 WKWebView。原生层排除系统按钮后，只在顶部 36 CSS 像素内查询鼠标按下位置的页面元素。空白背景由 AppKit 处理拖窗和双击，快速松开时只补一次位移。设备标签、控件和正文保留网页交互。调整[顶栏高度](../../../app/frontend/src/style.css)时同步核对原生命中边界。
+
 Windows 的 [WinForms 窗框](../../../app/desktop/src/curio_desktop/windows_caption.py)清除 PyWebView 的 DWM 扩展边距，在支持的系统上隐藏外框描边。WebView2 让出右上角 200 × 36 逻辑像素及普通窗口顶部 4 逻辑像素的缩放区，由窗体以侧栏色填充。按钮绘制和命中共用按显示器 DPI 换算的边界。最大化按钮返回 `HTMAXBUTTON` 供系统贴靠识别。按下和松开命中同一按钮时发送对应的 `WM_SYSCOMMAND`，关闭仍走原有托盘和退出保护。还原时仅纠正 WinForms 在系统恢复尺寸后嵌套发起、恰好多算一份原生标题栏高度的调整。
 
 顶部其余空白通过 [WebView2 拖动区](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2settings.isnonclientregionsupportenabled)交给系统，标签、侧栏和调整宽度的手柄仍接收网页操作。高对比度或无法安装时保留标准窗框。
