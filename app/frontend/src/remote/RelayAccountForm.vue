@@ -20,6 +20,7 @@ type Meta = {
   auth_mode: 'invite_code' | 'none' | 'static_token';
 };
 const meta = ref<Meta>();
+const remember = ref(true);
 const registering = ref(false);
 const username = ref('');
 const password = ref('');
@@ -150,7 +151,11 @@ async function submit() {
     } else {
       emit(
         'login',
-        await exchange<Login>(R, '/sessions', undefined, 'POST', { ...account, client: 'web' }),
+        await exchange<Login>(R, '/sessions', undefined, 'POST', {
+          ...account,
+          client: 'web',
+          ...(!remember.value && { cookie_lifetime: 'session' }),
+        }),
       );
     }
   } catch (error) {
@@ -277,6 +282,16 @@ async function submit() {
       <p v-if="node" class="auth-note">
         请确认服务器地址。本机会保持登录，并默认允许同一账号的其他设备连接。
       </p>
+      <label
+        v-else
+        class="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium"
+      >
+        <input
+          v-model="remember"
+          type="checkbox"
+          class="size-[18px] accent-[var(--control-outline)]"
+        />保持登录状态
+      </label>
       <p v-if="notice" role="status" class="auth-notice">{{ notice }}</p>
       <p v-if="problem" role="alert" class="auth-error">{{ problem }}</p>
       <button

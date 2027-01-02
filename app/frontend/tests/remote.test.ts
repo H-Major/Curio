@@ -613,6 +613,8 @@ it.each([
     expect(page.text()).toContain('设置 → 远程连接');
     expect(page.find('fieldset > button[type=button]').exists()).toBe(false);
     expect(page.find('#relay-confirm').exists()).toBe(false);
+    const remember = page.get<HTMLInputElement>('input[type=checkbox]');
+    expect(remember.element.checked).toBe(true);
     await page.get('#relay-username').setValue('User');
     await page.get('#relay-password').setValue('test password');
     await page.get('form').trigger('submit');
@@ -624,6 +626,11 @@ it.each([
         body: JSON.stringify({ username: 'User', password: 'test password', client: 'web' }),
       }),
     );
+    await remember.setValue(false);
+    await page.get('form').trigger('submit');
+    await flushPromises();
+    expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1].body)).cookie_lifetime).toBe('session');
+    expect(remember.element.checked).toBe(false);
   } finally {
     page.unmount();
     vi.unstubAllGlobals();

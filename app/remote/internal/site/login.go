@@ -43,6 +43,11 @@ func cookieName(ctx string) string {
 	}
 	return sessionCookie
 }
+
+// Include the marker in the stored digest so renewal preserves the original
+// cookie lifetime without a schema change. Legacy tokens stay persistent.
+const sessionOnlyPrefix = "session."
+
 func saveCookie(w http.ResponseWriter, ctx string, token string, expires time.Time) {
 	path := "/"
 	if ctx != "" {
@@ -51,6 +56,8 @@ func saveCookie(w http.ResponseWriter, ctx string, token string, expires time.Ti
 	c := &http.Cookie{Name: cookieName(ctx), Value: token, Secure: true, HttpOnly: true, Path: path, SameSite: http.SameSiteLaxMode, Expires: expires}
 	if token == "" {
 		c.MaxAge = -1
+	} else if strings.HasPrefix(token, sessionOnlyPrefix) {
+		c.Expires = time.Time{}
 	}
 	http.SetCookie(w, c)
 }
@@ -85,7 +92,11 @@ func (s *Site) authenticate(r *http.Request) (Session, error) {
 			return Session{}, errDenied
 		}
 	}
-	if !validSecret(token) {
+	raw := token
+	if client == "web" {
+		raw = strings.TrimPrefix(token, sessionOnlyPrefix)
+	}
+	if !validSecret(raw) {
 		return Session{}, errLogin
 	}
 	u, err := s.lookup("l.token_digest", digest("token", ctx, token))
@@ -110,15 +121,19 @@ func (s *Site) authenticate(r *http.Request) (Session, error) {
 }
 
 type loginRequest struct {
-	Username   string `json:"username"`
-	Password   string `json:"password"`
-	Kind       string `json:"kind"`
-	Credential string `json:"credential"`
-	Client     string `json:"client"`
-	SiteToken  string `json:"site_token"`
+	CookieLifetime string `json:"cookie_lifetime,omitempty"`
+	Username       string `json:"username"`
+	Password       string `json:"password"`
+	Kind           string `json:"kind"`
+	Credential     string `json:"credential"`
+	Client         string `json:"client"`
+	SiteToken      string `json:"site_token"`
 }
 
 func (s *Site) signIn(req loginRequest, existing Session, peer string) (Session, string, string, error) {
+	if req.CookieLifetime != "" && (req.CookieLifetime != "session" || req.Client != "web" || req.Kind != "") {
+		return Session{}, "", "", errInvalid
+	}
 	var passwordAccount string
 	switch req.Kind {
 	case "":
@@ -143,6 +158,9 @@ func (s *Site) signIn(req loginRequest, existing Session, peer string) (Session,
 	now := s.now().UTC().Truncate(time.Second)
 	next := Session{LoginID: uuid.NewString(), Client: req.Client, ExpiresAt: now.Add(lifetime)}
 	token := secret(32)
+	if req.CookieLifetime == "session" {
+		token = sessionOnlyPrefix + token
+	}
 	var target sql.NullString
 	err := transaction(s.db, func(tx *sql.Tx) error {
 		switch req.Kind {

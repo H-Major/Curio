@@ -210,6 +210,12 @@ type client struct {
 
 func (c client) call(path, method string, payload any, want int) map[string]any {
 	c.Helper()
+	out, _ := c.callWithCookies(path, method, payload, want)
+	return out
+}
+
+func (c client) callWithCookies(path, method string, payload any, want int) (map[string]any, []*http.Cookie) {
+	c.Helper()
 	b, err := json.Marshal(payload)
 	require(c.T, err)
 	req, err := http.NewRequest(method, c.base+prefix+path, bytes.NewReader(b))
@@ -232,11 +238,11 @@ func (c client) call(path, method string, payload any, want int) map[string]any 
 		c.Fatalf("%s expected %d got %d", path, want, res.StatusCode)
 	}
 	if want == 204 {
-		return nil
+		return nil, res.Cookies()
 	}
 	var out map[string]any
 	require(c.T, json.NewDecoder(res.Body).Decode(&out))
-	return out
+	return out, res.Cookies()
 }
 
 func TestHTTPSLifecycle(t *testing.T) {
@@ -324,7 +330,10 @@ func TestHTTPSLifecycle(t *testing.T) {
 	}
 	node.call("/browser-codes", "POST", struct{}{}, 422)
 	code := node.call("/browser-codes", "POST", map[string]string{"target_machine_id": machine}, 201)
-	b := web.call("/sessions", "POST", loginRequest{Username: strings.ToLower(eb.Username), Password: eb.Password, Client: "web"}, 201)
+	b, cookies := web.callWithCookies("/sessions", "POST", loginRequest{Username: strings.ToLower(eb.Username), Password: eb.Password, Client: "web"}, 201)
+	if len(cookies) != 1 || cookies[0].Expires.IsZero() {
+		t.Fatal("default login should persist")
+	}
 	if b["token"] != nil {
 		t.Fatal("token exposed")
 	}
@@ -357,6 +366,20 @@ func TestHTTPSLifecycle(t *testing.T) {
 	require(t, run([]string{"account", "ban", "--id", uid.(string), "--config", path}, nil, io.Discard))
 	node.call("/session", "GET", nil, 401)
 	web.call("/session", "GET", nil, 200)
+	web.call("/session", "DELETE", nil, 204)
+	web.id, web.csrf = "", ""
+	login, issued := web.callWithCookies("/sessions", "POST", loginRequest{
+		Username: eb.Username, Password: eb.Password, Client: "web", CookieLifetime: "session",
+	}, 201)
+	web.id, web.csrf = login["login_id"].(string), login["csrf_token"].(string)
+	_, renewed := web.callWithCookies("/session/renew", "POST", struct{}{}, 200)
+	for _, set := range [][]*http.Cookie{issued, renewed} {
+		if len(set) != 1 || !set[0].Expires.IsZero() || set[0].MaxAge != 0 {
+			t.Fatal("session-only login should stay temporary through renewal")
+		}
+	}
+	web.call("/session", "DELETE", nil, 204)
+	web.call("/session", "GET", nil, 401)
 }
 
 func TestSeparateStations(t *testing.T) {
