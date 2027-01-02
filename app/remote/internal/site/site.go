@@ -20,6 +20,8 @@ type Session struct {
 
 type Plan struct {
 	Slots                 int   `toml:"relay_slots"`
+	NormalBytesPerSecond  int64 `toml:"normal_bytes_per_second"`
+	DailyBytes            int64 `toml:"daily_bytes"`
 	MonthlyBytes          int64 `toml:"monthly_bytes"`
 	OverageBytesPerSecond int64 `toml:"overage_bytes_per_second"`
 	Paused                bool  `toml:"-"`
@@ -132,9 +134,9 @@ func (s *Site) Plan(accountID string) (Plan, error) {
 		return p, nil
 	}
 	var p Plan
-	err := s.db.QueryRow(`SELECT relay_slots, monthly_bytes, overage_bytes_per_second,
+	err := s.db.QueryRow(`SELECT relay_slots, normal_bytes_per_second, daily_bytes, monthly_bytes, overage_bytes_per_second,
         status='relay_paused' FROM accounts a JOIN plans p ON p.id=a.plan_id
-        WHERE a.id=? AND status<>'banned'`, accountID).Scan(&p.Slots, &p.MonthlyBytes, &p.OverageBytesPerSecond, &p.Paused)
+        WHERE a.id=? AND status<>'banned'`, accountID).Scan(&p.Slots, &p.NormalBytesPerSecond, &p.DailyBytes, &p.MonthlyBytes, &p.OverageBytesPerSecond, &p.Paused)
 	if err == nil {
 		if s.plans.byAccount == nil || len(s.plans.byAccount) >= 8192 {
 			s.plans.byAccount = map[string]Plan{}
@@ -144,23 +146,16 @@ func (s *Site) Plan(accountID string) (Plan, error) {
 	return p, err
 }
 
-// Usage includes in-flight settlement and pending increments, once each.
-func (s *Site) Usage(accountID string) (month string, up, down int64, err error) {
-	month = s.now().UTC().Format("2006-01")
-	v, err := s.ledger.total(usageKey{accountID, month})
-	return month, v.up, v.down, err
-}
-
-// Charge records successfully forwarded payloads only. The month is pinned at dispatch.
-func (s *Site) Charge(accountID, month string, up, down int64) error {
+// Charge records successfully forwarded payloads only. The UTC day is pinned at dispatch.
+func (s *Site) Charge(accountID, day string, up, down int64) error {
 	if up < 0 || down < 0 || !validID(accountID) {
 		return errors.New("invalid charge")
 	}
-	if _, err := time.Parse("2006-01", month); err != nil {
+	if _, err := time.Parse(time.DateOnly, day); err != nil {
 		return err
 	}
 	s.stats.bytes.Add(up + down)
-	return s.ledger.add(usageKey{accountID, month}, amount{up, down})
+	return s.ledger.add(usageKey{accountID, day}, amount{up, down})
 }
 
 // SettlementReady is false after a failed batch. Keep admitted streams active

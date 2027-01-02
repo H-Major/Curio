@@ -5,6 +5,16 @@ import (
 	"testing"
 )
 
+func removeQuotaSchema(t *testing.T, s *Site) {
+	t.Helper()
+	_, err := s.db.Exec(`DROP TABLE usage_day;
+        ALTER TABLE plans DROP COLUMN normal_bytes_per_second;
+        ALTER TABLE plans DROP COLUMN daily_bytes;
+        DELETE FROM schema_migrations WHERE version=7;
+        UPDATE site SET schema_version=6`)
+	require(t, err)
+}
+
 func TestEnrollmentRetryMigration(t *testing.T) {
 	for _, version := range []int{4, 5} {
 		t.Run(string(rune('0'+version)), func(t *testing.T) {
@@ -19,6 +29,7 @@ func TestEnrollmentRetryMigration(t *testing.T) {
 			if !created {
 				t.Fatal("fixture account was not created")
 			}
+			removeQuotaSchema(t, s)
 			if version == 4 {
 				_, err = s.db.Exec(`ALTER TABLE site DROP COLUMN registration_plan;
                     ALTER TABLE enrollments DROP COLUMN legacy_ignore_invite;

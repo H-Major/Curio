@@ -90,7 +90,7 @@ func validConfig(c Config) error {
 	if c.AuthMode != "invite_code" && c.AuthMode != "static_token" && c.AuthMode != "none" {
 		return errInvalid
 	}
-	if c.Plan.Slots <= 0 || c.Plan.MonthlyBytes <= 0 || c.Plan.OverageBytesPerSecond <= 0 ||
+	if !c.Plan.valid() ||
 		c.Scheduler.InteractiveWeight <= 0 || c.Scheduler.FileWeight <= 0 {
 		return errInvalid
 	}
@@ -278,6 +278,17 @@ func (s *Site) checkSharedPlan(id string) error {
 	return nil
 }
 
+func (p Plan) valid() bool {
+	return p.Slots > 0 && p.NormalBytesPerSecond >= 0 && p.DailyBytes >= 0 && p.MonthlyBytes > 0 && p.OverageBytesPerSecond > 0
+}
+
+func syncDefaultPlan(tx *sql.Tx, p Plan) error {
+	_, err := tx.Exec(`UPDATE plans SET relay_slots=?1,normal_bytes_per_second=?2,daily_bytes=?3,monthly_bytes=?4,overage_bytes_per_second=?5,revision=revision+1
+        WHERE id='default' AND (relay_slots<>?1 OR normal_bytes_per_second<>?2 OR daily_bytes<>?3 OR monthly_bytes<>?4 OR overage_bytes_per_second<>?5)`,
+		p.Slots, p.NormalBytesPerSecond, p.DailyBytes, p.MonthlyBytes, p.OverageBytesPerSecond)
+	return err
+}
+
 func (s *Site) configure(c Config) error {
 	if c.AuthMode == "none" {
 		if err := s.checkSharedPlan(c.openPlan()); err != nil {
@@ -292,18 +303,19 @@ func (s *Site) configure(c Config) error {
 	if err != nil {
 		return err
 	}
-	p := c.Plan
 	if err := transaction(s.db, func(tx *sql.Tx) error {
-		// First startup may precede r0006. startManagement handles that case.
-		if s.current.Load() != nil && c.AuthMode != "invite_code" {
+		if s.current.Load() == nil {
+			// Older databases receive the default plan during the serve migration.
+			var version int
+			if err := tx.QueryRow("SELECT schema_version FROM site WHERE id=1").Scan(&version); err != nil || version < 7 {
+				return err
+			}
+		} else if c.AuthMode != "invite_code" {
 			if _, err := tx.Exec(closeRegistration); err != nil {
 				return err
 			}
 		}
-		_, err := tx.Exec(`UPDATE plans SET relay_slots=?,monthly_bytes=?,overage_bytes_per_second=?,revision=revision+1
-        WHERE id='default' AND (relay_slots<>? OR monthly_bytes<>? OR overage_bytes_per_second<>?)`,
-			p.Slots, p.MonthlyBytes, p.OverageBytesPerSecond, p.Slots, p.MonthlyBytes, p.OverageBytesPerSecond)
-		return err
+		return syncDefaultPlan(tx, c.Plan)
 	}); err != nil {
 		return err
 	}

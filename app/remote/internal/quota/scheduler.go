@@ -11,9 +11,9 @@ import (
 const quantum = 16 << 10
 
 type Policy struct {
-	Month             string
-	Used, Limit, Rate int64
-	Interactive, File int
+	Day                         string
+	Remaining, NormalRate, Rate int64
+	Interactive, File           int
 }
 type Job struct {
 	Ctx          context.Context
@@ -78,14 +78,14 @@ func (q *queue) pop() {
 }
 
 type Scheduler struct {
-	mu      sync.Mutex
-	queues  [2]queue
-	active  bool
-	at      time.Time
-	tokens  float64
-	month   string
-	current int
-	Policy  func() (Policy, error)
+	mu                   sync.Mutex
+	queues               [2]queue
+	active               bool
+	at                   time.Time
+	normalTokens, tokens float64
+	month                string
+	current              int
+	Policy               func() (Policy, error)
 }
 
 func (s *Scheduler) Submit(j Job) {
@@ -102,19 +102,32 @@ func (s *Scheduler) Submit(j Job) {
 	}
 }
 func (s *Scheduler) delay(now time.Time, p Policy, size int) time.Duration {
-	if s.month != p.Month {
-		s.month = p.Month
+	// Keep the monthly overage bucket across midnight. The daily allowance
+	// recovers independently, unless the monthly allowance is also spent.
+	if s.month != p.Day[:7] {
+		s.month = p.Day[:7]
 		s.at = now
-		s.tokens = 4 * quantum
+		s.tokens, s.normalTokens = 4*quantum, 4*quantum
+	}
+	elapsed := now.Sub(s.at).Seconds()
+	s.at = now
+	normal, extra := float64(size), float64(max(0, int64(size)-p.Remaining))
+	wait := float64(0)
+	if p.NormalRate > 0 {
+		rate := float64(p.NormalRate)
+		s.normalTokens = min(4*quantum, s.normalTokens+elapsed*rate)
+		wait = (normal - s.normalTokens) / rate
+	} else {
+		normal = 0
 	}
 	rate := float64(max(1, p.Rate))
-	s.tokens = min(4*quantum, s.tokens+now.Sub(s.at).Seconds()*rate)
-	s.at = now
-	cost := float64(max(0, int64(size)-max(0, p.Limit-p.Used)))
-	if cost > s.tokens {
-		return min(100*time.Millisecond, time.Duration((cost-s.tokens)/rate*1e9)+time.Microsecond)
+	s.tokens = min(4*quantum, s.tokens+elapsed*rate)
+	wait = max(wait, (extra-s.tokens)/rate)
+	if wait > 0 {
+		return min(100*time.Millisecond, time.Duration(wait*1e9)+time.Microsecond)
 	}
-	s.tokens -= cost
+	s.normalTokens -= normal
+	s.tokens -= extra
 	return 0
 }
 func (s *Scheduler) run() {
@@ -146,9 +159,9 @@ func (s *Scheduler) run() {
 			q.balance += max(1, weight) * quantum
 		}
 		j := q.peek()
-		before := s.tokens
+		before, normalBefore := s.tokens, s.normalTokens
 		if j.Ctx.Err() == nil {
-			if p.Month == "" {
+			if p.Day == "" {
 				s.mu.Unlock()
 				time.Sleep(100 * time.Millisecond)
 				continue
@@ -166,10 +179,11 @@ func (s *Scheduler) run() {
 		}
 		s.mu.Unlock()
 		if j.Ctx.Err() == nil && j.Send() == nil {
-			j.Commit(p.Month)
-			p.Used += int64(j.Size)
+			j.Commit(p.Day)
+			p.Remaining = max(0, p.Remaining-int64(j.Size))
 		} else {
 			s.tokens = max(s.tokens, before)
+			s.normalTokens = max(s.normalTokens, normalBefore)
 		}
 		j.Drop()
 	}

@@ -101,11 +101,17 @@ func (s *Site) restore(origin string) error {
 	if err := s.db.QueryRow("SELECT max(version) FROM schema_migrations").Scan(&applied); err != nil {
 		return err
 	}
-	if applied != version || (version < 1 || version > 6) || !validID(s.SiteID) {
+	if applied != version || (version < 1 || version > 7) || !validID(s.SiteID) {
 		return errors.New("invalid site or schema version")
 	}
 	if version >= 2 {
 		if _, err := s.owner(); err != nil {
+			return err
+		}
+	}
+	if version >= 7 {
+		var count int
+		if err := s.db.QueryRow("SELECT count(p.daily_bytes+d.up_bytes+p.normal_bytes_per_second) FROM plans p,usage_day d WHERE 0").Scan(&count); err != nil {
 			return err
 		}
 	}

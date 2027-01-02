@@ -163,13 +163,14 @@ func TestAdminSharedOperations(t *testing.T) {
 	if _, err = s.apply(adminInput{Command: invalid, Revision: &revision}); err == nil {
 		t.Fatal("missing token accepted")
 	}
-	apply(command{Op: "default plan", Slots: 9, Monthly: 1000, Rate: 500})
+	daily, normal := int64(60), int64(1500)
+	apply(command{Op: "default plan", Daily: &daily, NormalRate: &normal, Slots: 9, Monthly: 1000, Rate: 500})
 	cfg, err := readConfig(path)
 	require(t, err)
-	if p, err := s.Plan(id); err != nil || p.Slots != 9 || cfg.Plan != p {
+	if p, err := s.Plan(id); err != nil || p.Slots != 9 || p.DailyBytes != daily || p.NormalBytesPerSecond != normal || cfg.Plan != p {
 		t.Fatal("configuration diverged")
 	}
-	require(t, s.Charge(id, s.now().UTC().Format("2006-01"), 20, 50))
+	require(t, s.Charge(id, s.now().UTC().Format(time.DateOnly), 20, 50))
 	for _, section := range []string{"overview", "invites", "users", "settings", "audit", "plans", "live"} {
 		snap, err := s.snapshot(adminInput{Section: section})
 		require(t, err)
@@ -177,6 +178,12 @@ func TestAdminSharedOperations(t *testing.T) {
 		require(t, err)
 		if bytes.Contains(data, []byte(code["code"])) || section == "audit" && bytes.Contains(data, []byte(issue.Note)) {
 			t.Fatal("unexpected audit or snapshot content")
+		}
+		if section == "users" {
+			user := snap["users"].([]map[string]any)[0]
+			if user["daily"] != daily || user["normalRate"] != normal || user["today"] != int64(70) {
+				t.Fatal("daily snapshot")
+			}
 		}
 		if section == "overview" && snap["monthly"] != int64(70) {
 			t.Fatal("monthly total")
@@ -337,6 +344,7 @@ func TestRegistrationMigrationAndUnlimited(t *testing.T) {
 	require(t, err)
 	first, _, err := s.enroll(randomEnrollment(codes[0]["code"]), "first")
 	require(t, err)
+	removeQuotaSchema(t, s)
 	_, err = s.db.Exec(`ALTER TABLE site DROP COLUMN registration_plan;
  ALTER TABLE enrollments DROP COLUMN legacy_ignore_invite;
  DELETE FROM schema_migrations WHERE version>=5;

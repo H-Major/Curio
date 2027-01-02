@@ -4,7 +4,7 @@ AC-51 一期站点模块。构建、部署和第一次启动见[部署说明](..
 
 ## 用户注册与升级
 
-- 站点首次 `serve` 升至 r0006，r0003、r0004、r0005 站点保留已有账号和进行中的名额。r0003、r0004 直接升级会保留旧版免码注册重试兼容；已运行 r0005 的站点无法可靠区分新旧记录，旧版带码请求重试可能冲突，账号若已创建可直接登录。**更早版本经过 r0003 时会清空旧普通账号、旧凭据、登录、用量及账号专属套餐**，不迁移匿名账号。保留站点身份、管理员、管理审计、共享套餐、邀请码和已兑换次数。旧匿名用户按站点当前要求重新注册，已耗尽的邀请码不能复用。升级前停服并完整备份，回退时恢复对应版本的数据。仅 `check` 不执行此升级。
+- 站点首次 `serve` 升级至 r0007。r0003～r0006 站点保留已有账号和进行中的名额。r0003、r0004 直接升级会保留旧版免码注册重试兼容；已运行 r0005 的站点无法可靠区分新旧记录，旧版带码请求重试可能冲突，账号若已创建可直接登录。**更早版本经过 r0003 时会清空旧普通账号、旧凭据、登录、用量及账号专属套餐**，不迁移匿名账号。保留站点身份、管理员、管理审计、共享套餐、邀请码和已兑换次数。旧匿名用户按站点当前要求重新注册，已耗尽的邀请码不能复用。升级前停服并完整备份，回退时恢复对应版本的数据。旧套餐的月额度、超额带宽和当月用量保留，日用量从升级时起累计。仅 `check` 不执行此升级。
 - 安装端可注册和登录，网页门户仅支持登录。`invite_code` 模式默认需邀请码，管理员可在「注册与邀请」选择限额或不限人数和免码套餐。填码按码分配套餐，错码拒绝。空码注册成功才扣限额名额。用户名限 3～32 位英文字母和下划线，至少一个字母，忽略大小写并保留原拼写。密码为 8～128 个 Unicode 码点，保留空格。服务器以随机盐和 Argon2id 保存校验值，管理页可按用户名搜索账号，不能查看密码。
 - `GET /relay/v1/meta` 返回 `password_login: true`。先由安装端代理 `POST /accounts` 注册，再 `POST /sessions` 登录，二者均以 `/relay/v1` 为前缀。账号凭据不再使用通行证、恢复码或手动网页码。仅从安装端切至指定电脑的兼容网页时签发一次性跳转凭据，一分钟内有效。
 - 普通账号密码登录按用户名和源 IP 分别累计失败并退避，超限返回 429 和 `Retry-After`。详见[限流与可观测性](../../../../docs/系统设计/专题设计/中转服务器.md#限流与可观测性)。
@@ -20,7 +20,7 @@ Web 与 CLI 共享运维状态和审计。网页分别编辑站点令牌模式�
 ```sh
 curio-relay invite issue --count 3 --max-uses 2 --ttl 7d --batch pilot
 curio-relay invite list --batch pilot
-curio-relay plan set --id trial --slots 2 --monthly-bytes 5000000000 --overage-bytes-per-second 524288
+curio-relay plan set --id trial --slots 2 --normal-bytes-per-second 1250000 --daily-bytes 1000000000 --monthly-bytes 5000000000 --overage-bytes-per-second 524288
 curio-relay invite issue --plan trial --ttl 24h
 curio-relay account usage --id "$ACCOUNT_ID"
 curio-relay account plan --id "$ACCOUNT_ID" --slots 4 --monthly-bytes 20000000000
@@ -28,6 +28,7 @@ curio-relay stats
 curio-relay reload
 ```
 
+- `plan set` 完整设置套餐，日常带宽（B/s）与日额度（字节）省略或填 0 表示不限。`account plan` 只改指定项，用 0 解除日常限速或日额度。月额度和日月共用超额带宽须为正。
 - 签发时返回仅展示一次的 JSON 数组，每项含邀请码 ID 和原码。列表只含管理字段。单个邀请码每次注册成功都创建独立账号。账户 ID 取本站登录结果的 `relay_account_id`。可用 `invite revoke --id "$INVITE_ID"` 或 `invite revoke --batch pilot` 停止继续兑换。加 `--suspend-issued` 才暂停关联账号的中转和清退网页会话，保留有效 LAN 身份。
 - `account ban --id "$ACCOUNT_ID"` 撤销该账号的全部登录。解封用 `account unban --id "$ACCOUNT_ID"`，原登录保持失效。默认档由配置管理，共享档名称为小写字母开头的 1～32 位字母、数字、短横或下划线。单账号调整使用独立档位。stats 输出聚合值。
 - init 默认 `--auth-mode invite_code`。选择 `static_token` 时，可用 `--token-file` 指定已有私密文件，否则生成 `data/site.token`。令牌不经命令行传入。使用 `none` 仍须按个人账号登录。修改准入模式、权重、默认档位或本地证书后 reload。调整监听、存储位置、区域或 TLS 模式需重启，origin 变更必须显式迁移。
@@ -39,7 +40,7 @@ curio-relay reload
 | --- | --- |
 | [site.go](site.go)、[http.go](http.go) | 认证后向网关交付会话上下文。清除外层 Cookie 和 bearer。网页 WS 首帧仍由网关核对 |
 | [store.go](store.go)、[schema.sql](schema.sql)、[login.go](login.go)、[password.go](password.go)、[r0003](password_schema.sql) | SQLite 单连接、原子兑换、会话与撤销。回调在数据库事务之外执行 |
-| [usage.go](usage.go) | 逐帧累加，按 1 秒或 1 MiB 结算。批次号和游标同事务，结算故障阻止新准入 |
+| [usage.go](usage.go)、[r0007](quota_schema.sql) | 逐帧累加日月用量，按 1 秒或 1 MiB 结算。批次号和游标同事务，结算故障阻止新准入 |
 | [config.go](config.go)、[certs.go](certs.go) | 配置与站点身份、TLS 证书、节点证明和站点私密目录检查 |
 | [cli.go](cli.go)、[admin.go](admin.go) | 生命周期、管理命令、邀请、封禁和档位调整 |
 | [管理员](administrator.go)、[迁移](admin_schema.sql)、[管理接口](admin_http.go) | 本机领取、管理员身份、会话及静态资源路由 |

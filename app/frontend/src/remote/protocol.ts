@@ -31,6 +31,11 @@ export type Usage = {
   month: string;
   used_bytes: number;
   monthly_bytes: number;
+  day?: string;
+  today_bytes?: number;
+  daily_bytes?: number;
+  normal_bytes_per_second?: number;
+  overage_bytes_per_second?: number;
   active: number;
   slots: number;
   waiting: number;

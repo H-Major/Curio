@@ -27,8 +27,8 @@ type Hub struct {
 	rev      int
 }
 type account struct {
-	month     string
-	threshold int
+	day       string
+	threshold [2]int
 	flush     *time.Timer
 	waiting   []*route
 	budget    quota.Scheduler
@@ -142,13 +142,9 @@ func (h *Hub) account(id string) *account {
 		a = &account{}
 		h.accounts[id] = a
 		a.budget.Policy = func() (quota.Policy, error) {
-			month, u, d, e := h.s.Usage(id)
-			if e != nil {
-				return quota.Policy{}, e
-			}
-			p, e := h.s.Plan(id)
+			u, e := h.s.Usage(id)
 			w := h.s.Config().Scheduler
-			return quota.Policy{Month: month, Used: u + d, Limit: p.MonthlyBytes, Rate: p.OverageBytesPerSecond, Interactive: w.InteractiveWeight, File: w.FileWeight}, e
+			return quota.Policy{Day: u.Day, Remaining: u.Remaining(), NormalRate: u.NormalBytesPerSecond, Rate: u.OverageBytesPerSecond, Interactive: w.InteractiveWeight, File: w.FileWeight}, e
 		}
 	}
 	return a

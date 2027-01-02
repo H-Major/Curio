@@ -38,6 +38,12 @@ func (s *Site) audited(source string, c command, fn func() (any, error)) (any, e
 		}
 	case "account plan", "plan set", "default plan":
 		summary = fmt.Sprintf("并发 %d · 月字节 %d · 超额 B/s %d", c.Slots, c.Monthly, c.Rate)
+		if c.NormalRate != nil {
+			summary += fmt.Sprintf(" · 日常 B/s %d", *c.NormalRate)
+		}
+		if c.Daily != nil {
+			summary += fmt.Sprintf(" · 日字节 %d", *c.Daily)
+		}
 	}
 	res, err := s.db.Exec("INSERT INTO admin_events(at,source,action,target,summary,result) VALUES(?,?,?,?,?,'pending')", s.now().Unix(), source, c.Op, target, summary)
 	if err != nil {
@@ -125,7 +131,7 @@ func (s *Site) mutate(source string, c command, revision int64) (any, error) {
 			return nil, nil
 		case "default plan":
 			cfg := s.Config()
-			cfg.Plan = Plan{Slots: c.Slots, MonthlyBytes: c.Monthly, OverageBytesPerSecond: c.Rate}
+			cfg.Plan = c.plan()
 			err = s.saveSettings(cfg)
 		default:
 			result, err = s.admin(c, m.path)
@@ -260,7 +266,7 @@ func (s *Site) apply(input adminInput) (any, error) {
 			return nil, errInvalid
 		}
 	case "default plan":
-		if c != (command{Op: c.Op, Slots: c.Slots, Monthly: c.Monthly, Rate: c.Rate}) {
+		if c != (command{Op: c.Op, Slots: c.Slots, Monthly: c.Monthly, Rate: c.Rate, Daily: c.Daily, NormalRate: c.NormalRate}) {
 			return nil, errInvalid
 		}
 	case "invite issue":

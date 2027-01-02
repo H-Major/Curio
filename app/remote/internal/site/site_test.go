@@ -178,12 +178,13 @@ func TestUsageBatch(t *testing.T) {
 	if plan.Slots != 4 || plan.MonthlyBytes != 200 || plan.OverageBytesPerSecond != 1000 {
 		t.Fatal(plan)
 	}
-	month, _, _, err := s.Usage(id)
+	usage, err := s.Usage(id)
 	require(t, err)
-	require(t, s.Charge(id, month, 60, 30))
-	_, u, d, err := s.Usage(id)
+	require(t, s.Charge(id, usage.Day, 60, 30))
+	month := usage.Day[:7]
+	v, err := s.ledger.total(usageKey{id, month})
 	require(t, err)
-	if u != 60 || d != 30 {
+	if v != (amount{60, 30}) {
 		t.Fatal("pending bytes missing")
 	}
 	require(t, s.ledger.flush())
@@ -192,10 +193,10 @@ func TestUsageBatch(t *testing.T) {
 	if s.ledger.commit(3, batch) != errConflict {
 		t.Fatal("accepted batch gap")
 	}
-	require(t, s.Charge(id, month, 13, 25))
-	_, u, d, err = s.Usage(id)
+	require(t, s.Charge(id, usage.Day, 13, 25))
+	v, err = s.ledger.total(usageKey{id, month})
 	require(t, err)
-	if u != 73 || d != 55 {
+	if v != (amount{73, 55}) {
 		t.Fatal("double charge")
 	}
 }
@@ -453,9 +454,9 @@ func TestReloadAndRestart(t *testing.T) {
 		t.Fatal("issued an invitation in token mode")
 	}
 	require(t, s.logout(login, login.LoginID))
-	month, _, _, err := s.Usage(id)
+	usage, err := s.Usage(id)
 	require(t, err)
-	require(t, s.Charge(id, month, 9, 7))
+	require(t, s.Charge(id, usage.Day, 9, 7))
 	originalSite := s.SiteID
 	require(t, s.Close())
 	s, err = open(cfg)
@@ -468,10 +469,15 @@ func TestReloadAndRestart(t *testing.T) {
 	if rev != 1 || len(items) != 1 || items[0]["login_id"] != login.LoginID {
 		t.Fatal("missing revocation")
 	}
-	a, err := s.ledger.total(usageKey{id, month})
+	a, err := s.ledger.total(usageKey{id, usage.Day[:7]})
 	require(t, err)
 	if a != (amount{9, 7}) {
 		t.Fatal("accounting not durable")
+	}
+	day, err := s.ledger.total(usageKey{id, usage.Day})
+	require(t, err)
+	if day != a {
+		t.Fatal("day not durable")
 	}
 }
 
@@ -533,4 +539,45 @@ func TestAnonymousAccountUpgrade(t *testing.T) {
 	if len(users) != 1 || users[0]["username"] != name.Username || users[0]["password_hash"] != nil {
 		t.Fatal("admin account lookup")
 	}
+}
+
+func TestDailyQuota(t *testing.T) {
+	s, path := fixture(t, "none")
+	id, _, err := s.enroll(randomEnrollment(""), "synthetic")
+	require(t, err)
+	now := time.Date(2027, 1, 30, 23, 59, 59, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	require(t, s.Charge(id, "2027-01-30", 10, 20))
+	require(t, s.ledger.flush())
+	removeQuotaSchema(t, s)
+	require(t, s.startManagement(path, io.Discard, false))
+	require(t, s.restore(s.Config().Origin))
+	check := func(today, month, left int64) {
+		t.Helper()
+		u, err := s.Usage(id)
+		require(t, err)
+		if u.Today != today || u.Used != month || u.Remaining() != left || u.Summary(0, 0, 0)["overage"] != (left == 0) {
+			t.Fatal(u, left)
+		}
+	}
+	check(0, 30, 10000000000-30)
+	daily, normal := int64(50), int64(2000)
+	require(t, s.setPlan(command{ID: "basic", Slots: 2, Daily: &daily, NormalRate: &normal, Monthly: 100, Rate: 500}))
+	_, err = s.mutate("Web", command{Op: "account assign", ID: id, Plan: "basic"}, s.management.revision)
+	require(t, err)
+	check(0, 30, 50)
+	require(t, s.Charge(id, "2027-01-30", 30, 21))
+	check(51, 81, 0)
+	now = now.Add(time.Second)
+	require(t, s.Charge(id, "2027-01-30", 1, 0)) // Previous dispatch finished after midnight.
+	check(0, 82, 18)
+	require(t, s.Charge(id, "2027-01-31", 10, 8))
+	check(18, 100, 0)
+	require(t, s.changePlan(command{ID: id, Monthly: 200}))
+	check(18, 100, 32)
+	zero := int64(0)
+	require(t, s.changePlan(command{ID: id, Daily: &zero, NormalRate: &zero}))
+	check(18, 100, 100)
+	now = now.Add(24 * time.Hour)
+	check(0, 0, 200)
 }

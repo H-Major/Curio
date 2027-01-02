@@ -358,14 +358,30 @@ function toggle(key: keyof Policy, value: boolean) {
               {{ (node.usage.value.used_bytes / 1e9).toFixed(2) }} /
               {{ node.usage.value.monthly_bytes / 1e9 }} GB
             </p>
+            <p v-if="node.usage.value.daily_bytes">
+              今日中转流量（UTC）{{ ((node.usage.value.today_bytes ?? 0) / 1e9).toFixed(2) }} /
+              {{ node.usage.value.daily_bytes / 1e9 }} GB
+            </p>
             <p v-if="node.usage.value.overage" class="hint">
-              本月中转流量已用完，文件会继续传输，聊天和操作优先。
+              {{
+                node.usage.value.used_bytes >= node.usage.value.monthly_bytes ? '本月' : '今日'
+              }}中转流量已用完，文件会继续传输，聊天和操作优先。
             </p>
             <p
               v-else-if="node.usage.value.used_bytes >= 0.8 * node.usage.value.monthly_bytes"
               class="hint"
             >
               本月中转流量已使用 80% 以上。
+            </p>
+            <p
+              v-if="
+                !node.usage.value.overage &&
+                node.usage.value.daily_bytes &&
+                (node.usage.value.today_bytes ?? 0) >= 0.8 * node.usage.value.daily_bytes
+              "
+              class="hint"
+            >
+              今日中转流量已使用 80% 以上。
             </p>
           </template>
           <button class="outline-btn" @click="listSessions">查看在线会话</button>

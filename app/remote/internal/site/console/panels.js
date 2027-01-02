@@ -90,21 +90,21 @@ function quantity(bytes, unit) {
 }
 const traffic = (n) => quantity(n, GB) + " GB";
 const speed = (n) => quantity(Math.round(n), MBPS) + " Mbps";
-const quotaField = (label, name, bytes, unit) =>
+const quotaField = (label, name, bytes, unit, min = 1) =>
   field(
     label,
     name,
     quantity(bytes, unit),
     "number",
-    `required inputmode="decimal" min="${quantity(1, unit)}" step="${quantity(1, unit)}"`,
+    `required inputmode="decimal" min="${quantity(min, unit)}" step="${quantity(1, unit)}"`,
   );
-function toBytes(value, unit, label) {
+function toBytes(value, unit, label, min = 1) {
   if (!/^\d*\.?\d+$/.test(value))
     throw new Error(`请用普通十进制数字填写${label}`);
   const [whole, fraction = ""] = value.split(".");
   const bytes =
     Number(whole) * unit + Math.round(Number("0." + fraction) * unit);
-  if (!Number.isSafeInteger(bytes) || bytes <= 0)
+  if (!Number.isSafeInteger(bytes) || bytes < min)
     throw new Error(`${label}超出可用范围`);
   const decimals = fraction.replace(/0+$/, "");
   if (
@@ -122,20 +122,35 @@ const detail = (k, v) =>
 const publicPlans = (d) => d.plans.filter((p) => p.id.length < 36);
 const planOptions = (d) =>
   Object.fromEntries(publicPlans(d).map((p) => [p.id, p.id]));
+const bandwidth = (rate) => (rate ? speed(rate) : "不限速");
 const planSummary = (p) =>
-  `${p.slots} 条 · ${traffic(p.monthly)}/月 · 超额 ${speed(p.rate)}`;
+  `${p.slots} 条 · 日常 ${bandwidth(p.normalRate)} · 每日 ${p.daily ? traffic(p.daily) : "不限"} · 每月 ${traffic(p.monthly)} · 超额 ${speed(p.rate)}`;
+function currentLimit(p) {
+  const daily = p.daily > 0 && p.today >= p.daily;
+  const monthly = p.used >= p.monthly;
+  if (!daily && !monthly) return bandwidth(p.normalRate);
+  const reason = monthly ? (daily ? "日、月" : "月") : "日";
+  return (
+    reason + "额度已用完 · " + speed(Math.min(p.normalRate || p.rate, p.rate))
+  );
+}
 function showQuota(form, d) {
   const plan = d.plans.find((p) => p.id === form.elements.Plan.value);
   form.querySelector("[data-quota]").textContent = planSummary(plan);
 }
 const planFields = (p) =>
   num("并发连接数", "Slots", p.slots) +
-  quotaField("月流量（GB）", "Monthly", p.monthly, GB) +
-  quotaField("超额速率（Mbps）", "Rate", p.rate, MBPS);
+  quotaField("日常带宽（Mbps）", "NormalRate", p.normalRate, MBPS, 0) +
+  quotaField("每日流量（GB）", "Daily", p.daily, GB, 0) +
+  quotaField("每月流量（GB）", "Monthly", p.monthly, GB) +
+  quotaField("超额后带宽（Mbps）", "Rate", p.rate, MBPS) +
+  "<small>日常带宽和每日流量填 0 表示不限。上下行合计，按 UTC 重置。日或月额度用完后共用超额带宽，且不超过日常上限。</small>";
 const planData = (f) => ({
   Slots: +f.Slots,
-  Monthly: toBytes(f.Monthly, GB, "月流量"),
-  Rate: toBytes(f.Rate, MBPS, "超额速率"),
+  NormalRate: toBytes(f.NormalRate, MBPS, "日常带宽", 0),
+  Daily: toBytes(f.Daily, GB, "每日流量", 0),
+  Monthly: toBytes(f.Monthly, GB, "每月流量"),
+  Rate: toBytes(f.Rate, MBPS, "超额后带宽"),
 });
 const impact = (p) =>
   `<p>涉及 ${p.accounts} 个账号、${p.invites} 个可兑换邀请码。已用流量和现有连接保留。</p>`;
@@ -303,7 +318,7 @@ export function render(section, d, f, page, history) {
       view = (a) =>
         row(
           a.username,
-          planName(a.plan_id) + " · " + traffic(a.used) + " 已用",
+          planName(a.plan_id) + " · 本月已用 " + traffic(a.used),
           pill(a.status),
           button("user", "详情", a.id),
         );
@@ -545,7 +560,14 @@ export function action(op, id, d, { modal, apply, navigate }) {
         detail("邀请码", a.invite_id || "无") +
         detail("批次", a.batch || "无") +
         detail("套餐", planName(p.id)) +
-        detail("本月用量", traffic(a.used) + " / " + traffic(p.monthly)) +
+        detail(
+          "今日用量（UTC）",
+          traffic(a.today) + " / " + (p.daily ? traffic(p.daily) : "不限"),
+        ) +
+        detail(
+          "本月用量（UTC）",
+          traffic(a.used) + " / " + traffic(p.monthly),
+        ) +
         detail(
           "并发",
           count(d, "active", id) +
@@ -554,10 +576,7 @@ export function action(op, id, d, { modal, apply, navigate }) {
             " · 候位 " +
             count(d, "waiting", id),
         ) +
-        detail(
-          "当前限速",
-          a.used >= p.monthly ? speed(p.rate) : "额度内不限速",
-        ),
+        detail("当前限速", currentLimit(p)),
     );
     secondary("调整配额", () =>
       modal("独立配额", identity + planFields(p), "保存", (f) =>

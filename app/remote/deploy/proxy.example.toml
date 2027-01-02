@@ -10,6 +10,8 @@ stun = []
 
 [plan]
 relay_slots = 3
+normal_bytes_per_second = 0
+daily_bytes = 0
 monthly_bytes = 10000000000
 overage_bytes_per_second = 524288
 

@@ -27,11 +27,11 @@ const help = `Usage: curio-relay <command> [--config site.toml] [options]
        [--tls-mode acme|files|self_signed|proxy] [--auth-mode invite_code|static_token|none]
   admin claim|reissue|reset (interactive terminal only)
   check | serve | reload | stats | cert fingerprint
-  plan set --id NAME --slots N --monthly-bytes N --overage-bytes-per-second N
+  plan set --id NAME --slots N [--normal-bytes-per-second N] [--daily-bytes N] --monthly-bytes N --overage-bytes-per-second N
   invite issue [--plan NAME] [--max-uses N] [--count N] [--ttl 7d] [--batch name] [--note text]
   invite list [--batch name] | invite revoke (--id UUID | --batch name) [--suspend-issued]
   account usage|ban|unban --id UUID
-  account plan --id UUID [--slots N] [--monthly-bytes N] [--overage-bytes-per-second N]`
+  account plan --id UUID [--slots N] [--normal-bytes-per-second N] [--daily-bytes N] [--monthly-bytes N] [--overage-bytes-per-second N]`
 
 func parse(args []string) (command, Config, string, error) {
 	var c command
@@ -92,6 +92,16 @@ func parse(args []string) (command, Config, string, error) {
 		f.BoolVar(&c.Suspend, "suspend-issued", false, "")
 	case "account plan", "plan set":
 		f.IntVar(&c.Slots, "slots", 0, "")
+		for name, dest := range map[string]**int64{"daily-bytes": &c.Daily, "normal-bytes-per-second": &c.NormalRate} {
+			f.Func(name, "", func(v string) error {
+				n, err := strconv.ParseInt(v, 10, 64)
+				if err != nil || n < 0 {
+					return errInvalid
+				}
+				*dest = &n
+				return nil
+			})
+		}
 		f.Int64Var(&c.Monthly, "monthly-bytes", 0, "")
 		f.Int64Var(&c.Rate, "overage-bytes-per-second", 0, "")
 		fallthrough

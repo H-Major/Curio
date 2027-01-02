@@ -56,7 +56,7 @@ func (l *ledger) monthly(month string) (int64, error) {
 	defer l.mu.Unlock()
 	for _, batch := range []map[usageKey]amount{l.pending, l.inFlight} {
 		for k, v := range batch {
-			if k.month == month {
+			if k.period == month {
 				total += v.up + v.down
 			}
 		}
@@ -78,7 +78,7 @@ const invitePage = `WITH codes AS (
  ORDER BY created_at DESC,seq DESC LIMIT 21 OFFSET ?`
 
 const accountPage = `SELECT a.id,a.username,a.status,a.plan_id,a.created_at,e.invite_id,i.batch,
- p.relay_slots AS slots,p.monthly_bytes AS monthly,p.overage_bytes_per_second AS rate
+ p.relay_slots AS slots,p.normal_bytes_per_second AS normalRate,p.daily_bytes AS daily,p.monthly_bytes AS monthly,p.overage_bytes_per_second AS rate
  FROM accounts a JOIN plans p ON p.id=a.plan_id LEFT JOIN enrollments e ON a.id=e.account_id LEFT JOIN invites i ON e.invite_id=i.id
  WHERE (?='' OR a.status=?) AND instr(lower(a.username||' '||a.id||' '||a.plan_id||' '||coalesce(i.id,'')||' '||coalesce(i.batch,'')),lower(?))>0
  AND (?='' OR i.id=?) ORDER BY a.created_at DESC,a.id LIMIT 21 OFFSET ?`
@@ -147,11 +147,11 @@ func (s *Site) snapshot(in adminInput) (map[string]any, error) {
 			return nil, err
 		}
 		for _, a := range accounts {
-			usage, err := s.ledger.total(usageKey{a["id"].(string), now.Format("2006-01")})
+			usage, err := s.ledger.usage(a["id"].(string), now.Format(time.DateOnly))
 			if err != nil {
 				return nil, err
 			}
-			a["used"] = usage.up + usage.down
+			a["used"], a["today"] = usage.Used, usage.Today
 		}
 		data["users"] = accounts
 	}
@@ -168,7 +168,7 @@ func (s *Site) snapshot(in adminInput) (map[string]any, error) {
 		}
 	}
 	if in.Section != "live" {
-		data["plans"], err = s.queryItems(`SELECT p.id,p.relay_slots AS slots,p.monthly_bytes AS monthly,p.overage_bytes_per_second AS rate,
+		data["plans"], err = s.queryItems(`SELECT p.id,p.relay_slots AS slots,p.normal_bytes_per_second AS normalRate,p.daily_bytes AS daily,p.monthly_bytes AS monthly,p.overage_bytes_per_second AS rate,
    coalesce(a.n,0) AS accounts,coalesce(i.n,0) AS invites FROM plans p
    LEFT JOIN (SELECT plan_id,count(*) n FROM accounts GROUP BY plan_id) a ON a.plan_id=p.id
    LEFT JOIN (SELECT plan_id,count(*) n FROM invites WHERE revoked_at IS NULL AND used<max_uses AND (expires_at IS NULL OR expires_at>?) GROUP BY plan_id) i ON i.plan_id=p.id

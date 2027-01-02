@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 )
 
-type usageKey struct{ account, month string }
+type usageKey struct{ account, period string }
 type amount struct{ up, down int64 }
 
 func (a amount) plus(v amount) amount { return amount{a.up + v.up, a.down + v.down} }
@@ -72,7 +72,11 @@ func (l *ledger) total(k usageKey) (amount, error) {
 	l.flushMu.Lock()
 	defer l.flushMu.Unlock()
 	var a amount
-	err := l.db.QueryRow("SELECT up_bytes,down_bytes FROM usage_month WHERE account_id=? AND month=?", k.account, k.month).Scan(&a.up, &a.down)
+	query := "SELECT up_bytes,down_bytes FROM usage_month WHERE account_id=? AND month=?"
+	if len(k.period) == len(time.DateOnly) {
+		query = "SELECT up_bytes,down_bytes FROM usage_day WHERE account_id=? AND day=?"
+	}
+	err := l.db.QueryRow(query, k.account, k.period).Scan(&a.up, &a.down)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return amount{}, err
 	}
@@ -89,9 +93,12 @@ func (l *ledger) total(k usageKey) (amount, error) {
 func (l *ledger) add(k usageKey, v amount) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.pending[k] = l.pending[k].plus(v)
-	if prev, ok := l.totals[k]; ok {
-		l.totals[k] = prev.plus(v)
+	// Both periods move to the same immutable batch. Count payload only once.
+	for _, key := range [...]usageKey{k, {k.account, k.period[:7]}} {
+		l.pending[key] = l.pending[key].plus(v)
+		if prev, ok := l.totals[key]; ok {
+			l.totals[key] = prev.plus(v)
+		}
 	}
 	l.unsaved += v.up + v.down
 	if l.unsaved >= 1<<20 && !l.failed.Load() {
@@ -140,10 +147,12 @@ func (l *ledger) commit(batch int64, rows map[usageKey]amount) error {
 		}
 		now := time.Now().Unix()
 		for k, v := range rows {
-			_, err = tx.Exec(`INSERT INTO usage_month VALUES(?,?,?,?,1,?)
-                ON CONFLICT(account_id,month) DO UPDATE SET
-                up_bytes=up_bytes+excluded.up_bytes,down_bytes=down_bytes+excluded.down_bytes,
-                revision=revision+1,updated_at=excluded.updated_at`, k.account, k.month, v.up, v.down, now)
+			const update = " DO UPDATE SET up_bytes=up_bytes+excluded.up_bytes,down_bytes=down_bytes+excluded.down_bytes,revision=revision+1,updated_at=excluded.updated_at"
+			query := "INSERT INTO usage_month VALUES(?,?,?,?,1,?) ON CONFLICT(account_id,month)" + update
+			if len(k.period) == len(time.DateOnly) {
+				query = "INSERT INTO usage_day VALUES(?,?,?,?,1,?) ON CONFLICT(account_id,day)" + update
+			}
+			_, err = tx.Exec(query, k.account, k.period, v.up, v.down, now)
 			if err != nil {
 				return err
 			}
@@ -154,12 +163,58 @@ func (l *ledger) commit(batch int64, rows map[usageKey]amount) error {
 	})
 }
 
-func (s *Site) summary(id string) (map[string]any, error) {
-	plan, err := s.Plan(id)
-	if err != nil {
-		return nil, err
+// Usage pins both counters to one UTC date for admission, dispatch and display.
+type Usage struct {
+	Plan
+	Day         string
+	Today, Used int64
+}
+
+func (l *ledger) usage(id, day string) (Usage, error) {
+	dk, mk := usageKey{id, day}, usageKey{id, day[:7]}
+	l.mu.Lock()
+	d, dok := l.totals[dk]
+	m, mok := l.totals[mk]
+	l.mu.Unlock()
+	if !dok || !mok {
+		var err error
+		if d, err = l.total(dk); err != nil {
+			return Usage{}, err
+		}
+		if m, err = l.total(mk); err != nil {
+			return Usage{}, err
+		}
 	}
-	month, up, down, err := s.Usage(id)
+	return Usage{Day: day, Today: d.up + d.down, Used: m.up + m.down}, nil
+}
+
+func (s *Site) Usage(id string) (Usage, error) {
+	p, err := s.Plan(id)
+	if err != nil {
+		return Usage{}, err
+	}
+	u, err := s.ledger.usage(id, s.now().UTC().Format(time.DateOnly))
+	u.Plan = p
+	return u, err
+}
+
+func (u Usage) Remaining() int64 {
+	left := u.MonthlyBytes - u.Used
+	if u.DailyBytes > 0 {
+		left = min(left, u.DailyBytes-u.Today)
+	}
+	return max(0, left)
+}
+
+func (u Usage) Summary(active, waiting int, revision int64) map[string]any {
+	return map[string]any{"month": u.Day[:7], "used_bytes": u.Used, "monthly_bytes": u.MonthlyBytes,
+		"day": u.Day, "today_bytes": u.Today, "daily_bytes": u.DailyBytes,
+		"normal_bytes_per_second": u.NormalBytesPerSecond, "overage_bytes_per_second": u.OverageBytesPerSecond,
+		"active": active, "slots": u.Slots, "waiting": waiting, "overage": u.Remaining() == 0, "revision": revision}
+}
+
+func (s *Site) summary(id string) (map[string]any, error) {
+	u, err := s.Usage(id)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +222,5 @@ func (s *Site) summary(id string) (map[string]any, error) {
 	if s.usage != nil {
 		active, waiting = s.usage(id)
 	}
-	return map[string]any{"month": month, "used_bytes": up + down, "monthly_bytes": plan.MonthlyBytes,
-		"active": active, "slots": plan.Slots, "waiting": waiting, "overage": up+down >= plan.MonthlyBytes,
-		"revision": s.now().UnixMilli()}, nil
+	return u.Summary(active, waiting, s.now().UnixMilli()), nil
 }

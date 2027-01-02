@@ -19,6 +19,9 @@ import (
 //go:embed admin_schema.sql
 var adminSchema string
 
+//go:embed quota_schema.sql
+var quotaSchema string
+
 type management struct {
 	sync.Mutex                // Serializes management requests, including recovery and password changes.
 	changes        sync.Mutex // Held across revision check + mutation, also by enrollment.
@@ -159,6 +162,22 @@ func (s *Site) startManagement(path string, out io.Writer, interactive bool) err
 			return migrateEnrollmentRetry(tx, false, s.now().Unix())
 		})
 		if err != nil {
+			return err
+		}
+	}
+	if version < 7 {
+		if err := transaction(s.db, func(tx *sql.Tx) error {
+			if _, err := tx.Exec(quotaSchema); err != nil {
+				return err
+			}
+			if err := syncDefaultPlan(tx, s.Config().Plan); err != nil {
+				return err
+			}
+			if _, err := tx.Exec("INSERT INTO schema_migrations VALUES(7,?)", s.now().Unix()); err != nil {
+				return err
+			}
+			return one(tx.Exec("UPDATE site SET schema_version=7 WHERE id=1 AND schema_version=6"))
+		}); err != nil {
 			return err
 		}
 	}

@@ -8,16 +8,12 @@ import (
 // usageLocked is called only with Hub.mu held. Site.Usage reads the same
 // counters as the CLI. Calling the HTTP summary here would re-enter OnUsage.
 func (h *Hub) usageLocked(id string) M {
-	p, e := h.s.Plan(id)
-	if e != nil {
-		return nil
-	}
-	month, up, down, e := h.s.Usage(id)
+	u, e := h.s.Usage(id)
 	if e != nil {
 		return nil
 	}
 	active, waiting := h.count(id)
-	return M{"month": month, "used_bytes": up + down, "monthly_bytes": p.MonthlyBytes, "active": active, "waiting": waiting, "slots": p.Slots, "overage": up+down >= p.MonthlyBytes, "revision": time.Now().UnixMilli()}
+	return u.Summary(active, waiting, time.Now().UnixMilli())
 }
 func (h *Hub) notifyUsage(id string) {
 	u := h.usageLocked(id)
@@ -35,8 +31,21 @@ func (h *Hub) notifyUsage(id string) {
 		}
 	}
 }
-func (h *Hub) record(id, month string, up, down int64) {
-	if h.s.Charge(id, month, up, down) != nil {
+func usageThreshold(used, limit int64) int {
+	if limit == 0 {
+		return 0
+	}
+	if used >= limit {
+		return 100
+	}
+	if used >= limit-limit/5 {
+		return 80
+	}
+	return 0
+}
+
+func (h *Hub) record(id, day string, up, down int64) {
+	if h.s.Charge(id, day, up, down) != nil {
 		return
 	}
 	h.mu.Lock()
@@ -45,22 +54,13 @@ func (h *Hub) record(id, month string, up, down int64) {
 	if a == nil {
 		return
 	}
-	p, e := h.s.Plan(id)
+	u, e := h.s.Usage(id)
 	if e != nil {
 		return
 	}
-	m, x, y, e := h.s.Usage(id)
-	if e != nil {
-		return
-	}
-	threshold := 0
-	if x+y >= p.MonthlyBytes {
-		threshold = 100
-	} else if x+y >= p.MonthlyBytes-p.MonthlyBytes/5 {
-		threshold = 80
-	}
-	if a.month != m || threshold != a.threshold {
-		a.month = m
+	threshold := [2]int{usageThreshold(u.Today, u.DailyBytes), usageThreshold(u.Used, u.MonthlyBytes)}
+	if a.day != u.Day || threshold != a.threshold {
+		a.day = u.Day
 		a.threshold = threshold
 		if a.flush != nil {
 			a.flush.Stop()

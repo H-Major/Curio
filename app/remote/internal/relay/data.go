@@ -193,7 +193,7 @@ func (l *route) forward(side int, f Frame) error {
 		cost = len(f.Body)
 	}
 	a := h.account(l.account)
-	a.budget.Submit(quota.Job{Ctx: l.ctx, Link: l.id, Stream: strconv.Itoa(int(f.Stream)) + "/" + strconv.Itoa(side), Size: cost, File: s.file, Send: l.deferredDelivery(f, side, send), Drop: drop, Commit: func(month string) {
+	a.budget.Submit(quota.Job{Ctx: l.ctx, Link: l.id, Stream: strconv.Itoa(int(f.Stream)) + "/" + strconv.Itoa(side), Size: cost, File: s.file, Send: l.deferredDelivery(f, side, send), Drop: drop, Commit: func(day string) {
 		if cost > 0 {
 			var up, down int64
 			if side == 0 {
@@ -201,7 +201,7 @@ func (l *route) forward(side int, f Frame) error {
 			} else {
 				down = int64(cost)
 			}
-			h.record(l.account, month, up, down)
+			h.record(l.account, day, up, down)
 		}
 	}})
 	return nil

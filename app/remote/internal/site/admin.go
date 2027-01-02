@@ -20,6 +20,7 @@ type command struct {
 	Password                  string `json:",omitempty"`
 	Count, MaxUses, Slots     int
 	Monthly, Rate             int64
+	Daily, NormalRate         *int64 // nil preserves the value on partial account edits.
 	TTL                       time.Duration
 	Suspend                   bool
 	Unlimited                 bool
@@ -205,31 +206,47 @@ func (s *Site) ban(id string, ban bool) error {
 }
 
 func persistPlan(tx *sql.Tx, id string, p Plan) error {
-	_, err := tx.Exec(`INSERT INTO plans VALUES(?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET
+	_, err := tx.Exec(`INSERT INTO plans(id,relay_slots,monthly_bytes,overage_bytes_per_second,daily_bytes,normal_bytes_per_second) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
             relay_slots=excluded.relay_slots,monthly_bytes=excluded.monthly_bytes,
-            overage_bytes_per_second=excluded.overage_bytes_per_second,revision=revision+1`, id, p.Slots, p.MonthlyBytes, p.OverageBytesPerSecond)
+            daily_bytes=excluded.daily_bytes,normal_bytes_per_second=excluded.normal_bytes_per_second,
+            overage_bytes_per_second=excluded.overage_bytes_per_second,revision=revision+1`, id, p.Slots, p.MonthlyBytes, p.OverageBytesPerSecond, p.DailyBytes, p.NormalBytesPerSecond)
 	return err
 }
 
+func (c command) plan() Plan {
+	p := Plan{Slots: c.Slots, MonthlyBytes: c.Monthly, OverageBytesPerSecond: c.Rate}
+	c.applyLimits(&p)
+	return p
+}
+
+func (c command) applyLimits(p *Plan) {
+	if c.Daily != nil {
+		p.DailyBytes = *c.Daily
+	}
+	if c.NormalRate != nil {
+		p.NormalBytesPerSecond = *c.NormalRate
+	}
+}
+
 func (s *Site) setPlan(c command) error {
-	if !publicPlan.MatchString(c.ID) || c.ID == "default" || c.Slots <= 0 || c.Monthly <= 0 || c.Rate <= 0 {
+	if !publicPlan.MatchString(c.ID) || c.ID == "default" || !c.plan().valid() {
 		return errInvalid
 	}
 	defer s.invalidatePlans()
 	return transaction(s.db, func(tx *sql.Tx) error {
-		return persistPlan(tx, c.ID, Plan{Slots: c.Slots, MonthlyBytes: c.Monthly, OverageBytesPerSecond: c.Rate})
+		return persistPlan(tx, c.ID, c.plan())
 	})
 }
 
 func (s *Site) changePlan(c command) error {
-	if !validID(c.ID) || c.Slots < 0 || c.Monthly < 0 || c.Rate < 0 || c.Slots == 0 && c.Monthly == 0 && c.Rate == 0 {
+	if !validID(c.ID) || c.Slots < 0 || c.Monthly < 0 || c.Rate < 0 || c.Slots == 0 && c.Monthly == 0 && c.Rate == 0 && c.Daily == nil && c.NormalRate == nil {
 		return errInvalid
 	}
 	defer s.invalidatePlans()
 	return transaction(s.db, func(tx *sql.Tx) error {
 		var p Plan
-		if err := tx.QueryRow(`SELECT relay_slots, monthly_bytes, overage_bytes_per_second
-            FROM accounts a JOIN plans p ON a.plan_id=p.id WHERE a.id=?`, c.ID).Scan(&p.Slots, &p.MonthlyBytes, &p.OverageBytesPerSecond); err != nil {
+		if err := tx.QueryRow(`SELECT relay_slots, normal_bytes_per_second, daily_bytes, monthly_bytes, overage_bytes_per_second
+            FROM accounts a JOIN plans p ON a.plan_id=p.id WHERE a.id=?`, c.ID).Scan(&p.Slots, &p.NormalBytesPerSecond, &p.DailyBytes, &p.MonthlyBytes, &p.OverageBytesPerSecond); err != nil {
 			return err
 		}
 		if c.Slots != 0 {
@@ -240,6 +257,10 @@ func (s *Site) changePlan(c command) error {
 		}
 		if c.Rate != 0 {
 			p.OverageBytesPerSecond = c.Rate
+		}
+		c.applyLimits(&p)
+		if !p.valid() {
+			return errInvalid
 		}
 		// The private plan is never used as an enrollment template.
 		id := c.ID

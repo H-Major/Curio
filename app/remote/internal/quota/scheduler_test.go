@@ -8,13 +8,13 @@ import (
 
 func TestBoundary(t *testing.T) {
 	var s Scheduler
-	p := Policy{Month: "2026-12", Used: 999, Limit: 1000, Rate: 524288}
+	p := Policy{Day: "2026-12-31", Remaining: 1, Rate: 524288}
 	now := time.Unix(0, 0)
 	for range 4 {
 		if s.delay(now, p, quantum) != 0 {
 			t.Fatal("unexpected wait")
 		}
-		p.Used += quantum
+		p.Remaining = 0
 	}
 	if s.tokens != 1 {
 		t.Fatalf("threshold charged %v tokens", 4*quantum-s.tokens)
@@ -22,15 +22,17 @@ func TestBoundary(t *testing.T) {
 	if s.delay(now, p, quantum) <= 0 || s.delay(now.Add(time.Second/32), p, quantum) != 0 {
 		t.Fatal("refill")
 	}
-	p.Month = "2027-01"
-	p.Used = 0
+	p.Day = "2027-01-01"
+	p.Remaining = 1000
 	if s.delay(now.Add(time.Second/32), p, 1000) != 0 || s.tokens != 4*quantum {
 		t.Fatal("rollover")
 	}
 }
 func TestFairScheduling(t *testing.T) {
 	var order []string
-	s := Scheduler{Policy: func() (Policy, error) { return Policy{"2026-12", 0, 1 << 25, 524288, 4, 1}, nil }}
+	s := Scheduler{Policy: func() (Policy, error) {
+		return Policy{Day: "2026-12-01", Remaining: 1 << 25, Rate: 524288, Interactive: 4, File: 1}, nil
+	}}
 	for _, v := range []struct {
 		link, stream string
 		file         bool
@@ -47,5 +49,34 @@ func TestFairScheduling(t *testing.T) {
 	s.run()
 	if len(order) != 24 || order[0] != "a" || order[1] != "c" || order[2] != "b" || order[3] != "c" || order[4] != "d" || order[9] != "d" {
 		t.Fatal(order)
+	}
+}
+
+func TestNormalAndOverageRates(t *testing.T) {
+	var s Scheduler
+	now := time.Unix(0, 0)
+	p := Policy{Day: "2027-01-30", Remaining: 4 * quantum, NormalRate: 2 * quantum, Rate: quantum}
+	for range 4 {
+		if s.delay(now, p, quantum) != 0 {
+			t.Fatal("initial normal burst")
+		}
+		p.Remaining -= quantum
+	}
+	if s.delay(now, p, quantum) == 0 || s.tokens != 4*quantum {
+		t.Fatal("normal cap or premature overage debit")
+	}
+	for i := 1; i <= 7; i++ {
+		if s.delay(now.Add(time.Duration(i)*time.Second/2), p, quantum) != 0 {
+			t.Fatal("refill", i)
+		}
+	}
+	now = now.Add(4 * time.Second)
+	p.Day = "2027-01-31"
+	if s.delay(now, p, quantum) == 0 {
+		t.Fatal("midnight reset monthly throttling")
+	}
+	p.Remaining = quantum
+	if s.delay(now, p, quantum) != 0 {
+		t.Fatal("daily quota recovery")
 	}
 }
