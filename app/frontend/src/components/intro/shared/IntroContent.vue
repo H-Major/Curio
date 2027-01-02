@@ -13,7 +13,6 @@ import IntroAuthor from '@/components/intro/IntroAuthor.vue';
 import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
 import { harnesses } from '@/components/intro/harnesses';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
-import HarnessShowcase from '@/components/intro/HarnessShowcase.vue';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import DeploymentLink from '@/components/intro/DeploymentLink.vue';
 import { portalLinks, repository } from '@/lib/projectLinks';
@@ -170,7 +169,7 @@ function rememberQuestion(title: string, event: Event) {
           </figure>
         </section>
       </template>
-      <template #harnesses="{ phone }">
+      <template #harnesses>
         <section id="harnesses" class="reading" aria-labelledby="harnesses-title">
           <h2 id="harnesses-title" class="section-title">
             {{ tr('一个工作区，多款 Harness') }}
@@ -189,7 +188,6 @@ function rememberQuestion(title: string, event: Event) {
               <span>{{ tr('更多 Harness 适配中') }}</span>
             </template>
           </p>
-          <HarnessShowcase :phone="phone" :playing="playingScenes.has('harnesses')" />
         </section>
       </template>
       <template #preview="{ controlsAbove }">
@@ -614,9 +612,6 @@ h1 {
 }
 #harnesses .subtitle > span {
   display: block;
-}
-#harnesses figure {
-  margin-inline: auto;
 }
 .harness-list {
   display: grid;

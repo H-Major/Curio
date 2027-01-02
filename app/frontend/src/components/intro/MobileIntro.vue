@@ -16,7 +16,7 @@ const tr = useDisplayText();
       <p class="intro-invitation">{{ tr('来试试 Curio！') }}</p>
     </div>
     <slot name="highlights" />
-    <slot name="harnesses" :phone="true" />
+    <slot name="harnesses" />
     <slot name="preview" :controls-above="false" />
     <slot name="download" />
     <slot name="models" />
