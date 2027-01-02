@@ -90,9 +90,11 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
   }
   const canRead = () => activeMachine.value && (endpoint?.available.value??true) && !auth.masked && device.live();
   watch(
-    () => canRead() && !!projects.libraryId && projects.voiceHint?.downloading,
-    (downloading) => {
-      if (downloading) void settings.updateSpeechModel();
+    [() => canRead() && !!projects.libraryId, () => projects.voiceHint?.downloading],
+    ([active, downloading]) => {
+      // A download started after the directory loaded may have paused polling while masked.
+      if (active && (downloading || settings.speechState === 'downloading'))
+        void settings.updateSpeechModel();
     },
     { immediate: true },
   );

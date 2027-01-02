@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { ArrowRight, Check, KeyRound } from 'lucide-vue-next';
 import FirstUseKey from './FirstUseKey.vue';
+import FirstUseVoice from './FirstUseVoice.vue';
 import ProjectImportPanel from '@/components/settings/ProjectImportPanel.vue';
 import { useProjectStore } from '@/stores/project';
 import { useDevelopment, type ImportCandidate } from '@/lib/development';
@@ -454,14 +455,17 @@ async function confirm() {
             >
               使用连接 · {{ selected.connection_label }}
             </p>
-            <Button
-              class="mt-6 h-11 w-full rounded-xl"
-              :disabled="disabled || !valid"
-              @click="advance"
-            >
-              {{ saving ? '正在保存…' : eligible.length ? '导入项目' : '开始聊天' }}
-              <ArrowRight :size="16" />
-            </Button>
+            <div class="mt-6 flex flex-col gap-3 sm:flex-row sm:items-start">
+              <FirstUseVoice v-if="admin && settings.localSpeech" />
+              <Button
+                class="h-11 w-full rounded-xl sm:flex-1"
+                :disabled="disabled || !valid || settings.isSavingSettings"
+                @click="advance"
+              >
+                {{ saving ? '正在保存…' : eligible.length ? '导入项目' : '开始聊天' }}
+                <ArrowRight :size="16" />
+              </Button>
+            </div>
           </template>
           <div
             v-else-if="admin"

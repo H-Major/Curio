@@ -17,9 +17,7 @@ const saveIssue = ref('');
 const busy = ref(false);
 const removing = ref(false);
 const issue = ref('');
-const progress = computed(() =>
-  model.value ? Math.floor((100 * model.value.received) / model.value.total) : 0,
-);
+const progress = computed(() => settings.speechProgress);
 async function saveVoiceInput(enabled: boolean) {
   saveIssue.value = '';
   try {

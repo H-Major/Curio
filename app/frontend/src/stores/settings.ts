@@ -180,13 +180,22 @@ export const useSettingsStore = defineStore('settings', () => {
     const view = auth.view;
     return !endpoint && view?.state === 'authenticated' && view.entry === 'local' && view.user.role !== 'demo';
   });
+  // First use and the composer can render before a detailed model status is available.
+  const speechState = computed(() => {
+    if (speechModel.value) return speechModel.value.state;
+    const hint = useProjectStore(pinia).voiceHint;
+    return hint?.ready ? 'ready' : hint?.downloading ? 'downloading' : 'missing';
+  });
+  const speechProgress = computed(() => {
+    const model = speechModel.value;
+    return model?.state === 'downloading' && model.total
+      ? Math.floor((100 * model.received) / model.total)
+      : undefined;
+  });
   const voiceEnabled = computed(() => {
-    if (!localSpeech.value) return false;
-    // The directory can render the composer before settings and capabilities arrive.
+    if (!localSpeech.value || speechState.value !== 'ready') return false;
     const hint = useProjectStore(pinia).voiceHint;
     const prefs = accountSettings.value;
-    const ready = speechModel.value ? speechModel.value.state === 'ready' : hint?.ready;
-    if (!ready) return false;
     if (hint && (!prefs || hint.settings_revision > prefs.settings_revision)) return hint.enabled;
     return prefs?.voice_input !== false;
   });
@@ -993,6 +1002,8 @@ export const useSettingsStore = defineStore('settings', () => {
     localSpeech,
     voiceEnabled,
     speechModel,
+    speechState,
+    speechProgress,
     updateSpeechModel,
     setWorkspaceViewMode,
     toggleWorkspaceViewMode,

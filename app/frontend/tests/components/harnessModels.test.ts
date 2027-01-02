@@ -16,7 +16,7 @@ import SessionImportDialog from '@/components/development/SessionImportDialog.vu
 import { clearToasts, useToasts } from '@/lib/toast';
 import ModelCatalog from '@/components/settings/connections/ModelCatalog.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
-import { useAuthStore } from '@/stores/auth';
+import { useAuthStore, type SpeechModel } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import type { ModelCapability } from '@/types/api';
 
@@ -895,6 +895,53 @@ async function firstUseImports(onlyMissing = false) {
   await flushPromises();
   return { page, button, confirm, catalog, mock };
 }
+
+it('首次安装语音时可直接导入项目，离开欢迎页后模型就绪即启用', async () => {
+  const auth = useAuthStore();
+  const request = deferred<SpeechModel>();
+  const speech = vi
+    .spyOn(auth.client, 'speechModel')
+    .mockReturnValueOnce(request.promise)
+    .mockResolvedValue({ state: 'ready', received: 4, total: 4 });
+  const { page, button, confirm } = await firstUseImports();
+  const settings = useSettingsStore();
+  expect(speech).not.toHaveBeenCalled();
+  vi.useFakeTimers();
+  afterTest(() => { vi.useRealTimers(); });
+  await button('安装语音输入模块').trigger('click');
+  expect(speech).toHaveBeenCalledWith('download');
+  expect(page.text()).toContain('正在后台安装中');
+  expect(page.find('[aria-label="语音模型下载进度"]').exists()).toBe(true);
+  request.resolve({ state: 'downloading', received: 1, total: 4 });
+  await flushPromises();
+  expect(page.get<HTMLProgressElement>('[aria-label="语音模型下载进度"]').element.value).toBe(25);
+  expect(settings.voiceEnabled).toBe(false);
+  await button('导入项目').trigger('click');
+  await button('不导入').trigger('click');
+  expect(confirm).toHaveBeenCalledOnce();
+  page.unmount();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(speech).toHaveBeenLastCalledWith();
+  expect(settings.voiceEnabled).toBe(true);
+});
+
+it('首次安装语音失败可重试，已安装时不重复下载，开始聊天保持可用', async () => {
+  const speech = vi
+    .spyOn(useAuthStore().client, 'speechModel')
+    .mockResolvedValueOnce({ state: 'failed', received: 0, total: 4 })
+    .mockResolvedValueOnce({ state: 'ready', received: 4, total: 4 });
+  const { page, button, confirm } = await firstUseImports(true);
+  await button('安装语音输入模块').trigger('click');
+  await flushPromises();
+  expect(page.get('[role=alert]').text()).toContain('重试');
+  await button('安装语音输入模块').trigger('click');
+  await flushPromises();
+  expect(page.text()).toContain('语音输入已启用');
+  expect(button('安装语音输入模块')).toBeUndefined();
+  expect(speech).toHaveBeenCalledTimes(2);
+  await button('开始聊天').trigger('click');
+  expect(confirm).toHaveBeenCalledOnce();
+});
 
 it('首次导入只处理勾选目录，等待会话批次完成，项目菜单可核对失败项', async () => {
   const { page, button, confirm, mock } = await firstUseImports();
