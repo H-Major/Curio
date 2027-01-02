@@ -46,11 +46,11 @@ const marks = computed(() => {
   const marks = [];
   for (let gap = 0; gap <= last.value; gap++) {
     const position = gap / last.value;
-    marks.push({ position, stop: true, height: 9 + 14 * position });
+    marks.push({ position, stop: true });
     if (gap === last.value) break;
     for (let i = 1; i < divisions - 1; i++) {
       const tick = (gap + (i + 0.5) / divisions) / last.value;
-      marks.push({ position: tick, stop: false, height: 6 + 14 * tick });
+      marks.push({ position: tick, stop: false });
     }
   }
   return marks;
@@ -130,7 +130,7 @@ function position(event: Event) {
           :class="[mark.stop ? 'stop' : 'tick', { filled: mark.position < progress }]"
           :style="{
             left: mark.position * 100 + '%',
-            height: mark.height + 'px',
+            height: 6 + 14 * mark.position + 'px',
           }"
         />
         <div class="handle" />
@@ -199,7 +199,7 @@ function position(event: Event) {
 }
 .handle {
   left: calc(100% * var(--progress));
-  width: calc(7px + 3px * var(--progress));
+  width: calc(8px + 3px * var(--progress));
   height: calc(14px + 15px * var(--progress));
   border-radius: 999px;
   background: var(--effort-thumb);
