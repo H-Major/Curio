@@ -122,7 +122,7 @@ it.each(['gateway failure', 'older snapshot'])(
     expect(runs.getActiveRunForBranch(branch_id)).toBeNull();
     expect(runs.syncingBranches.has(branch_id)).toBe(false);
     expect(runs.syncFailures[branch_id]).toBeUndefined();
-    expect(refresh).toHaveBeenCalledWith(branch_id);
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(branch_id, expect.any(Promise));
   },
 );
 
