@@ -67,7 +67,7 @@ func packageRoot(executable, override string, explicit bool) (string, packageMet
 		return "", meta, errPackage
 	}
 	switch meta.Target {
-	case "windows-x64", "linux-x64", "macos-arm64":
+	case "windows-x64", "linux-x64", "linux-arm64", "macos-arm64":
 	default:
 		return "", meta, errPackage
 	}

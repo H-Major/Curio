@@ -106,7 +106,7 @@ def preflight(args):
     match = re.search(r"\bgo([0-9]+)\.([0-9]+)", result)
     if match is None or tuple(map(int, match.groups())) < (1, 26):
         raise BuildError("组包需要 Go 1.26 或更高版本。")
-    if args.target != "linux-x64":
+    if not args.target.startswith("linux-"):
         help_text = subprocess.check_output([tools["uv"], "pip", "install", "--help"], timeout=30)
         if b"--require-build-hashes" not in help_text:
             raise BuildError("请升级 uv：桌面依赖的源码包构建需要 --require-build-hashes。")
@@ -287,7 +287,7 @@ def copy_application(stage, python, target, env):
     for part in ("src", "migrations", "system_migrations"):
         shutil.copytree(BACKEND / part, stage / "app/backend" / part,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "tests"))
-    if target != "linux-x64":
+    if not target.startswith("linux-"):
         desktop = stage / "app/desktop"
         shutil.copytree(DESKTOP / "src", desktop / "src",
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "tests"))
@@ -322,6 +322,7 @@ def compile_launcher(stage, target, go, env):
     system, architecture = {
         "windows-x64": ("windows", "amd64"),
         "linux-x64": ("linux", "amd64"),
+        "linux-arm64": ("linux", "arm64"),
         "macos-arm64": ("darwin", "arm64"),
     }[target]
     flags = "-s -w -H=windowsgui" if windows else "-s -w"
@@ -390,7 +391,7 @@ def build(args, version, tools):
         install_wheels(tools["uv"], python, BACKEND, work, env, args.cn)
         if windows:
             copy_pywin32(stage / "python")
-        if target != "linux-x64":
+        if not target.startswith("linux-"):
             install_wheels(tools["uv"], python, DESKTOP, work, env, args.cn, stage / "desktop-site",
                            prune_desktop=target == "macos-arm64")
         print("校验内置 Node，编译启动壳并整理应用文件。", flush=True)
@@ -440,7 +441,7 @@ def build(args, version, tools):
                     owned = [p.relative_to(stage).as_posix() for p in stage.rglob("*") if p != ownership]
                     ownership.write_text(json.dumps(sorted(owned + [ownership.name])), encoding="utf-8")
                 product = make_package(fmt, stage, product_dir, work, version, tools, webview, env,
-                                       apple_signing=apple_signing)
+                                       target=target, apple_signing=apple_signing)
                 if fmt == "deb":
                     tool.unlink()
                 if fmt in ("portable-zip", "tar-gz"):

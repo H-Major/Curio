@@ -25,6 +25,7 @@ PY_VERSION = re.compile(r"3\.12\.[0-9]+")
 PY_PLATFORMS = {
     "windows-x64": "x86_64-pc-windows-msvc",
     "linux-x64": "x86_64-unknown-linux-gnu",
+    "linux-arm64": "aarch64-unknown-linux-gnu",
     "macos-arm64": "aarch64-apple-darwin",
 }
 
@@ -92,7 +93,7 @@ def load_manifest(path, target, mirror):
         if type(manifest["schema_version"]) is not int or manifest["schema_version"] != 1:
             raise BuildError("未知运行时清单版本。")
         if manifest["python"].keys() != PY_PLATFORMS.keys():
-            raise BuildError("运行时清单须覆盖三个目标平台。")
+            raise BuildError("运行时清单须覆盖所有目标平台。")
         runtimes = {}
         for name, platform in PY_PLATFORMS.items():
             row = manifest["python"][name]

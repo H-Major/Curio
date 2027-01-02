@@ -18,6 +18,7 @@ MAC_DESKTOP_APP = Path("Contents/Helpers/Curio.app")
 FORMATS = {
     "windows-x64": ("inno", "portable-zip"),
     "linux-x64": ("appimage", "deb", "tar-gz"),
+    "linux-arm64": ("tar-gz",),
     "macos-arm64": ("dmg",),
 }
 REQUIRED = {
@@ -59,7 +60,7 @@ def mac_bundle(stage, app, version):
     return resources, contents / "MacOS/Curio"
 
 
-def make_package(fmt, stage, output, work, version, tools, webview, env, *, apple_signing=None):
+def make_package(fmt, stage, output, work, version, tools, webview, env, *, target, apple_signing=None):
     if fmt == "portable-zip":
         base = f"Curio-{version}-windows-x64"
         product = output / f"{base}-portable.zip"
@@ -67,7 +68,8 @@ def make_package(fmt, stage, output, work, version, tools, webview, env, *, appl
             for path in sorted(stage.rglob("*")):
                 archive.write(path, Path(base) / path.relative_to(stage))
     elif fmt == "tar-gz":
-        base = f"Curio-{version}-linux-x86_64"
+        arch = {"linux-x64": "x86_64", "linux-arm64": "arm64"}[target]
+        base = f"Curio-{version}-linux-{arch}"
         product = output / (base + ".tar.gz")
         with tarfile.open(product, "x:gz", compresslevel=6) as archive:
             archive.add(stage, arcname=base)

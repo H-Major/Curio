@@ -258,7 +258,7 @@ def run_smoke(stage, meta, repo, env):
             passed("SM-01")
             subprocess.run([python, "-I", "-B", "-c", CORE_IMPORTS, root],
                            env=smoke_env, cwd=folder, timeout=30, check=True)
-            if target != "linux-x64":
+            if not target.startswith("linux-"):
                 desktop_env = smoke_env | {
                     "CURIO_APP_ROOT": str(root), "CURIO_DESKTOP_SITE": str(root / "desktop-site"),
                 }

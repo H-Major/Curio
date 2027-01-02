@@ -1,0 +1,63 @@
+name: Linux ARM64 build trial
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  arm64:
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 30
+    env:
+      UV_MANAGED_PYTHON: '1'
+      VITE_USE_MOCK: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Confirm native ARM64
+        run: |
+          uname -sm
+          test "$(uname -sm)" = "Linux aarch64"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          python-version: '3.12'
+          enable-cache: false
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - name: Build production frontend
+        working-directory: app/frontend
+        run: |
+          npm install --global --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm build:mount
+      - name: Build Linux ARM64 archive and run SM-01 through SM-06
+        run: >-
+          uv run --python 3.12 packaging/build.py --target linux-arm64 --formats tar-gz
+          --frontend-dist app/frontend/dist --out dist/linux-arm64
+      - name: Extract and check packaged executables
+        run: |
+          version=$(node -p 'require("./app/frontend/package.json").version')
+          base="Curio-$version-linux-arm64"
+          tar -xzf "dist/linux-arm64/$base.tar.gz" -C "$RUNNER_TEMP"
+          root="$RUNNER_TEMP/$base"
+          test "$("$root/Curio" --version)" = "$version"
+          test "$("$root/runtime/node/node" -p process.arch)" = arm64
+          echo "TRIAL_ROOT=$root" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: trial-linux-arm64
+          path: dist/linux-arm64/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+      - name: Check four native Harness programs
+        run: '"$TRIAL_ROOT/python/bin/python3" -IB packaging/linux/check_arm64.py "$TRIAL_ROOT"'

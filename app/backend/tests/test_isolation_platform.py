@@ -281,7 +281,9 @@ async def test_local_review_uses_only_private_endpoint(tmp_path, monkeypatch):
     [
         ("linux", "x86_64", "generic", "linux"),
         ("linux", "x86_64", "microsoft-standard-WSL2", "wsl2"),
-        ("linux", "aarch64", "generic", None),
+        ("linux", "aarch64", "generic", "linux-arm64"),
+        ("linux", "arm64", "generic", "linux-arm64"),
+        ("linux", "aarch64", "microsoft-standard-WSL2", None),
         ("darwin", "arm64", "generic", "macos-arm64"),
         ("darwin", "x86_64", "generic", None),
     ],

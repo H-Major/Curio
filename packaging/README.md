@@ -14,6 +14,7 @@ uv run --python 3.12 packaging/build.py
 | --- | --- | --- |
 | Windows x64 | `inno,portable-zip` | `inno` 需要 Inno Setup 6（完整品牌样式使用 6.7.1 或更新的 6.x 版，6.3 起可用基础样式，`iscc`）及 Windows PowerShell |
 | Linux x86_64 | `appimage,deb,tar-gz` | `appimage` 需要 `appimagetool`，`deb` 需要 `nfpm`；发行基线 Ubuntu 22.04 |
+| Linux ARM64 验证 | `tar-gz` | Ubuntu 22.04 ARM64，见[独立预演](../.github/workflows/linux-arm64.yml) |
 | macOS ARM64 | `dmg` | Xcode 命令行工具（含 `SetFile`）、`codesign`、`hdiutil`、`tiffutil`。未配置 Apple 证书时使用 ad-hoc 签名 |
 
 `--formats` 可选逗号分隔的子集，例如 `--formats tar-gz` 或 `--formats portable-zip`。`--target` 默认按本机检测，原生模块不支持跨平台组包。`--cn` 优先镜像，失败回退官方源。`--cache-dir` 默认 `.local/packaging-cache`，归档每次按锁定 SHA-256 复验；Windows Bootstrapper 由系统校验 Microsoft Authenticode 签名。安装包默认写入 `dist/packaging/<target>`，可用 `--out` 覆盖。
@@ -21,6 +22,8 @@ uv run --python 3.12 packaging/build.py
 六项冒烟门禁在带空格与中文的临时目录验证真实包；POSIX 环境把安装树设为只读。`--skip-smoke` 仅用于本地调试，CI 拒绝使用。验证不会安装 Curio、修改系统启动项或使用当前实例数据。Windows 交互安装完成后，点击「完成并打开」即可启动 Curio。静默安装和需要重启系统时不启动。Windows 安装器在升级与卸载前尝试停止原服务；卸载保留用户数据。便携包可由 `Curio --stop` 停服。
 
 安装包附带[远程连接代理](../app/remote/README.md)，构建时核对兼容包与投影指纹。SM-02 会在重定位后的安装目录检查兼容入口和代理握手、退出。中转站单独部署。
+
+在 GitHub Actions 手动运行 **Linux ARM64 build trial**，使用原生 ARM64 运行器构建 `Curio-<版本>-linux-arm64.tar.gz`，通过包内冒烟后解包检查启动器与 Node。试用包保留 3 天，独立于正式版和自动更新。随后从官方源下载四款 CLI 与 Codex ACP，在临时目录验证版本命令。该检查无需账号，登录和模型问答需另行验收。
 
 ## GitHub 一键发布
 

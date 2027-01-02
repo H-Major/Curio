@@ -59,7 +59,7 @@ class PackagingTests(unittest.TestCase):
 
     def test_pinned_manifest_and_reviewed_node(self):
         manifest = PACKAGING / "runtimes.json"
-        for target in ("linux-x64", "windows-x64", "macos-arm64"):
+        for target in ("linux-x64", "linux-arm64", "windows-x64", "macos-arm64"):
             with self.subTest(target=target):
                 version, python, webview = load_manifest(manifest, target, True)
                 self.assertIn(version, python.filename)
