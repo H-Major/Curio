@@ -35,7 +35,7 @@ V1.0 · 2026-12-21 · **账号版已接入，验证范围见[实施记录](../..
 | 接口 | 必备字段或操作 | 约束 |
 | --- | --- | --- |
 | `HarnessSpec` | `id, contract_version, display_name, icon_key, features, components, routes, make_adapter, program, release` | 内部契约初版为 1，独立于 HTTP 版本。ID 匹配 `^[a-z][a-z0-9_-]{0,31}$`，不与固定路由、内置测试 ID 或历史 ID 冲突。组件 ID 在插件内唯一，依赖图无环 |
-| `local_projects`、`local_sessions` | 可选只读入口。前者返回目录与名称，后者接收已核准的目录，返回[会话描述和正文读取回调](../../../app/backend/src/harness_plugins/local_sessions.py) | 自动检测只查项目。管理员从[项目菜单](管理员开发项目.md#按项目导入会话)主动打开后才取会话列表，预览和导入只读所选记录。无需启动执行器 |
+| `local_projects`、`local_sessions` | 可选只读入口。前者返回目录与名称，后者接收已核准的目录，返回[会话描述和正文读取回调](../../../app/backend/src/harness_plugins/local_sessions.py) | 自动检测只查项目。管理员从[导入项目页或项目菜单](管理员开发项目.md#按项目导入会话)主动打开后才取会话列表，预览和导入只读所选记录。无需启动执行器 |
 | `Registry(specs)` | `all()` 返回稳定展示序列，`get(id)` 精确查询，`require(id)` 未注册则拒绝 | 保存不可变映射，测试可注入另一目录。空表合法。校验与构造一次完成，不存在表示默认项的参数或方法 |
 | `features, routes` | [能力字段](../接口设计.md#能力与程序)、固定请求 DTO、动作、表单键及可用入口 | 宿主按动作映射强制角色、本机、普通用户密码复核、条件头和库代次。禁止声明降权、任意路径或可执行表单。逐方法核对 API、权限表和导出 Schema 无差集 |
 | `make_adapter(runtime, broker, tools)` | 组合 [AgentProvider](../../../app/backend/src/providers.py) 与 [隔离驱动](../../../app/backend/src/isolation/driver.py)。实现选择 ID、绑定校验、目录、问答、取消、资源释放、事件与错误映射 | context 仅含当前工作区及受控服务。按能力实现 login、rotate、report、verify 等钩子。未声明的钩子在分派前拒绝，无连接时不能创建问答进程。关闭和取消需可重复 |

@@ -307,7 +307,12 @@ export interface Impact extends CatalogSnapshot {
   active_run_count: number;
   impact_digest: string;
 }
+export interface ProjectBinding {
+  project_id: string;
+  development_id: string;
+}
 export interface CatalogResult extends CatalogSnapshot {
+  imported_projects?: Record<string, ProjectBinding>;
   reused?: boolean;
   target_id: string;
   replayed: boolean;

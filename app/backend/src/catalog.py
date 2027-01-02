@@ -416,6 +416,7 @@ def execute(
     if revision is not None:
         require(snap["catalog_revision"] == revision, "CATALOG_CONFLICT")
     oid = isolation = None
+    imported = {}
     match kind:
         case "import_projects":
             if not isinstance(resolved, list):
@@ -429,6 +430,9 @@ def execute(
                     d, None, item["title"], import_position=len(items) - index - 1
                 )
                 bindings.save(d, target, folder)
+                imported[item["import_id"]] = c.ProjectBinding(
+                    project_id=target, development_id=folder.id
+                )
         case "create_project" | "rename_project":
             if payload.get("import_id"):
                 imports.check(d, [(payload["import_id"], resolved)])
@@ -474,6 +478,8 @@ def execute(
         case _:
             raise ValueError(kind)
     result = response(d, jobs, kind, target, oid, False)
+    if imported:
+        result["imported_projects"] = imported
     if kind == "create_tree":
         result["reused"] = result["catalog_revision"] == snap["catalog_revision"]
     d.insert(

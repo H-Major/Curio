@@ -282,7 +282,15 @@ class Impact(CatalogSnapshot):
     impact_digest: str
 
 
+class ProjectBinding(Contract):
+    project_id: str
+    development_id: str
+
+
 class CatalogResult(CatalogSnapshot):
+    imported_projects: dict[str, ProjectBinding] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
     reused: bool = False
     replayed: bool
     target_id: str

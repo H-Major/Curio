@@ -22,7 +22,7 @@ import {
   seedRecentOrder,
   snapshot,
 } from './catalog';
-import type {CatalogResult,CatalogOperation,Project} from '@/types/api'
+import type {CatalogResult,CatalogOperation,Project,ProjectBinding} from '@/types/api'
 import { ApiError, DEFAULT_ERROR_MESSAGES } from '@/api/errors';
 import { mockSummaryTurns } from './branchHistory';
 import type {
@@ -2026,6 +2026,7 @@ export class MockCurioServer {
             });
           return {
             ...prev,
+            imported_projects: undefined,
             ...snapshot(s),
             project: owner ? count(s, owner) : null,
             tree,
@@ -2039,7 +2040,7 @@ export class MockCurioServer {
           cond.revision !== c.revision
         )
           failure('CATALOG_CONFLICT');
-        const imported: string[] = [];
+        const imported: Record<string, ProjectBinding> = {};
         let reused = false;
         let unchanged = false;
         let t: TreeSummary | null = null,
@@ -2074,7 +2075,7 @@ export class MockCurioServer {
               p.development = { id: generateUuid(), path: item.working_directory, environment: 'Mock' };
               c.projects.unshift(p);
               c.order[p.id] = [];
-              imported.push(p.id);
+              imported[item.import_id] = { project_id: p.id, development_id: p.development.id };
             }
             break;
           }
@@ -2221,7 +2222,8 @@ export class MockCurioServer {
             library_id: c.library,
             catalog_revision: c.revision,
             project_ids: action.kind === 'project_order' ? [action.moved_project_id!]
-              : imported.length ? imported : action.kind === 'move_tree' ? [action.from, action.to]
+              : action.kind === 'import_projects' ? Object.values(imported).map((item) => item.project_id)
+              : action.kind === 'move_tree' ? [action.from, action.to]
               : [t?.project_id ?? p?.id ?? op!.project_id],
             tree_ids: t ? [t.id] : op?.kind === 'delete_tree' ? [op.target_id] : [],
           });
@@ -2230,6 +2232,7 @@ export class MockCurioServer {
           ? (roots(s, t.project_id).find((x) => x.id === t?.id) ?? null) : null;
         const value = {
           ...snapshot(s),
+          ...(action.kind === 'import_projects' ? { imported_projects: imported } : {}),
           replayed: false,
           reused,
           tree,

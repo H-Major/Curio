@@ -15,7 +15,7 @@ import project_choices
 import sidebar_activity
 from chat_groups import require_project
 from commands import defaults
-from contracts import Contract
+from contracts import Contract, ProjectBinding
 from db import Fault, file_io, require, uid
 from harness_plugins.local_sessions import Session, Turn
 from harness_plugins.registry import BUILTINS
@@ -23,7 +23,7 @@ from maintenance import preferences
 from personal_credentials import VaultError
 from selectable import selectable
 
-from . import bindings, host, session_links
+from . import bindings, host, imports, session_links
 
 Key = Annotated[str, Field(pattern="^[a-f0-9]{64}$")]
 READ_ERRORS = (
@@ -39,16 +39,19 @@ READ_ERRORS = (
 )
 
 
-class Target(Contract):
-    project_id: str
-    development_id: str
-
-
-class Selection(Target):
+class Selection(ProjectBinding):
     session_id: Key
 
 
-class Batch(Target):
+class Pending(Contract):
+    import_id: Key
+
+
+class PendingSelection(Pending):
+    session_id: Key
+
+
+class Batch(ProjectBinding):
     session_ids: list[Key] = Field(min_length=1, max_length=12)
 
 
@@ -122,23 +125,28 @@ def scan(path: Path):
     return found, unavailable
 
 
-def directory(d, body: Target):
+def directory(d, body: ProjectBinding):
     bindings.admin()
     require_project(body.project_id)
     catalog.active(d, body.project_id)
     binding = bindings.check(d, body.project_id, body.development_id)
     require(binding, "DIRECTORY_CHANGED")
     assert binding
-    return binding.model_dump()
+    return binding
 
 
-async def discover(db, body, selection=()):
-    bound = await db.read(directory, body)
+async def resolve(runtime, body: ProjectBinding | Pending):
+    if isinstance(body, Pending):
+        return await imports.candidate_directory(runtime, body.import_id)
+    return await runtime.handle.db.read(directory, body)
+
+
+async def discover(binding: bindings.Binding, selection=()):
+    bound = binding.model_dump()
     if host.backend().delegated_account() is not None:
         result = await host.delegated_import(directory=bound, session_ids=selection)
         rows = WorkerIndex.model_validate(result)
         return (
-            bound,
             {
                 row.session_id: (row, rows.turns.get(row.session_id, []))
                 for row in rows.sessions
@@ -147,17 +155,25 @@ async def discover(db, body, selection=()):
         )
     await host.call("check", directory=bound)
     found, unavailable = await file_io(scan, Path(bound["path"]))
-    return bound, found, unavailable
+    return found, unavailable
 
 
-def seen(d, body):
-    directory(d, body)
+def verify(d, body, binding):
+    if isinstance(body, Pending):
+        imports.check(d, [(body.import_id, binding)])
+    else:
+        directory(d, body)
+
+
+def seen(d, body, binding):
+    verify(d, body, binding)
     return session_links.existing(d)
 
 
-async def index(db, body: Target):
-    _, found, unavailable = await discover(db, body)
-    stored = await db.read(seen, body)
+async def index(runtime, body: ProjectBinding | Pending):
+    binding = await resolve(runtime, body)
+    found, unavailable = await discover(binding)
+    stored = await runtime.handle.db.read(seen, body, binding)
     rows = [r for k, (r, _) in found.items() if k not in stored]
     return Index(
         sessions=sorted(rows, key=lambda r: r.updated_at, reverse=True),
@@ -189,12 +205,13 @@ def pair(turn: Turn, fallback: float):
     )
 
 
-async def preview(db, body: Selection):
-    bound, found, _ = await discover(db, body, [body.session_id])
+async def preview(runtime, body: Selection | PendingSelection):
+    binding = await resolve(runtime, body)
+    found, _ = await discover(binding, [body.session_id])
     require(body.session_id in found, "NOT_FOUND", 404)
     turns = await file_io(read, found[body.session_id][1])
-    await host.call("check", directory=bound)
-    await db.read(directory, body)
+    await host.call("check", directory=binding.model_dump())
+    await runtime.handle.db.read(verify, body, binding)
     return Preview(turns=turns)
 
 
@@ -334,8 +351,9 @@ def append(d, jobs, body, row, turns):
 
 async def transfer(runtime, body: Batch):
     db = runtime.handle.db
-    existing = await db.read(seen, body)
-    bound, found, _ = await discover(db, body, set(body.session_ids) - existing)
+    binding = await db.read(directory, body)
+    existing = await db.read(session_links.existing)
+    found, _ = await discover(binding, set(body.session_ids) - existing)
     result = Result(imported=[], skipped=[], failed=[])
     for key in dict.fromkeys(body.session_ids):
         if key in existing:
@@ -350,7 +368,7 @@ async def transfer(runtime, body: Batch):
         if not turns:
             result.failed.append(key)
             continue
-        await host.call("check", directory=bound)
+        await host.call("check", directory=binding.model_dump())
         added = await db.call(append, runtime.jobs, body, row, turns)
         (result.imported if added else result.skipped).append(key)
     return result

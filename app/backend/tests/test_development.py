@@ -1164,11 +1164,16 @@ async def test_import_harness_projects(tmp_path, monkeypatch):
             ("Batch", str(single)),
             ("Batch", str(shared)),
         ]
+        assert receipt["imported_projects"] == {
+            item["import_id"]: {"project_id": p["id"], "development_id": p["development"]["id"]}
+            for item, p in zip(batch["imports"], reversed(projects[:2]), strict=True)
+        }
         extra.rmdir()
         replay = await admin.request(
             "POST", "/projects", batch, headers=headers, status=201
         )
         assert replay["replayed"] and replay["target_id"] == receipt["target_id"]
+        assert "imported_projects" not in replay
         assert await admin.request("POST", url) == []
 
 
@@ -1199,17 +1204,22 @@ async def test_project_session_import(tmp_path, monkeypatch):
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(tmp_path / "keys"))
     async with accounts(tmp_path, demo=True) as (admin, guest):
         chosen = _opencode_choice(admin, monkeypatch)
-        item = (await create(admin, project))["project"]
-        pid = item["id"]
-        target = {"project_id": pid, "development_id": item["development"]["id"]}
         url = "/development/sessions/"
-        await guest.request("POST", url + "list", target, status=403)
+
+        async def projects():
+            return {"codex": {str(project): "demo"}}
+
+        monkeypatch.setattr(admin.app.state.gateway.programs.project_index, "read", projects)
+        candidate, = await admin.request("POST", "/development/directories/imports")
+        pending = {"import_id": candidate["import_id"]}
+        await guest.request("POST", url + "list", pending, status=403)
+        await admin.request("POST", url + "list", {"import_id": "0" * 64}, status=409)
         specs = [
             replace(BUILTINS.require(harness), local_sessions=sessions)
             for harness in ("codex", "opencode")
         ]
         monkeypatch.setattr(BUILTINS, "all", lambda: specs)
-        index = await admin.request("POST", url + "list", target)
+        index = await admin.request("POST", url + "list", pending)
         assert not reads
         assert [row["harness_id"] for row in index["sessions"]] == [
             "codex",
@@ -1219,17 +1229,35 @@ async def test_project_session_import(tmp_path, monkeypatch):
         ]
         keys = [r["session_id"] for r in index["sessions"]]
         preview = await admin.request(
-            "POST", url + "preview", dict(target, session_id=keys[0])
+            "POST", url + "preview", dict(pending, session_id=keys[0])
         )
         assert [r["answer"] for r in preview["turns"]] == ["one", "two"]
         assert len(reads) == 1
+        await admin.request("POST", url + "import", dict(pending, session_ids=keys[:1]), status=422)
+        receipt = await admin.request(
+            "POST", "/projects",
+            {"imports": [dict(pending, title="demo", working_directory=str(project))]},
+            headers={
+                "x-catalog-revision": str((await admin.get("/projects"))["catalog_revision"]),
+                "idempotency-key": uid(),
+            },
+            status=201,
+        )
+        target = receipt["imported_projects"][candidate["import_id"]]
+        pid = target["project_id"]
+        await admin.request("POST", url + "list", pending, status=409)
+        await guest.request("POST", url + "list", target, status=403)
+        assert await admin.request("POST", url + "list", target) == index
+        assert await admin.request(
+            "POST", url + "preview", dict(target, session_id=keys[0])
+        ) == preview
         batch = dict(target, session_ids=[*keys[:3], keys[0]])
         await guest.request("POST", url + "import", batch, status=403)
         result = await admin.request("POST", url + "import", batch)
         assert result == {"imported": keys[:2], "skipped": [], "failed": [keys[2]]}
         replay = await admin.request("POST", url + "import", batch)
         assert replay["skipped"] == keys[:2] and not replay["imported"]
-        assert len(reads) == 3
+        assert len(reads) == 4
         page = await admin.get(f"/trees?project_id={pid}&flat_limit=6")
         assert len(page["trees"]) == 2
         imported_branch = tip = None
