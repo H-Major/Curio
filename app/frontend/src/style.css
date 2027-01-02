@@ -1569,7 +1569,7 @@ button.curio-selection-action:active {
 
 .composer-options-popover {
   container-type: inline-size;
-  max-width: min(288px, 100vw - 24px);
+  max-width: min(var(--composer-menu-max-width, 288px), 100vw - 24px);
   transform-origin: var(--reka-popover-content-transform-origin, right bottom);
 }
 
@@ -1596,11 +1596,6 @@ button.curio-selection-action:active {
   width: calc(1.25 * var(--text-sm)) !important;
   height: calc(1.25 * var(--text-sm)) !important;
   flex-shrink: 0;
-}
-
-.composer-options-popover .composer-menu-overview-icon {
-  width: 2em !important;
-  height: 2em !important;
 }
 
 .composer-options-popover :is(.composer-menu-indicator, svg[role='progressbar']) {

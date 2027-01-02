@@ -82,13 +82,13 @@ function position(event: Event) {
 <template>
   <div class="summary">
     <slot name="harness" />
-    <div class="effort flex min-w-0 items-center justify-center px-2 text-center font-medium">
+    <div class="effort flex min-w-0 items-center justify-center text-center font-medium">
       <button
         v-if="invalid"
         data-field="effort"
         type="button"
         :disabled="saving || disabled"
-        class="truncate rounded-md text-sm text-[var(--accent-primary)]"
+        class="truncate rounded-md text-[var(--accent-primary)]"
         @click="emit('select', null)"
       >
         {{ tr('档位已失效，使用模型默认') }}
@@ -97,7 +97,7 @@ function position(event: Event) {
         v-else-if="useList"
         :aria-label="tr('思考强度')"
         data-field="effort"
-        class="curio-select h-8 w-full min-w-0 text-center text-sm"
+        class="curio-select h-[1.5em] w-full min-w-0 text-center"
         :disabled="saving || disabled"
         :value="selected"
         @change="choose(Number(($event.target as HTMLSelectElement).value))"
@@ -121,17 +121,14 @@ function position(event: Event) {
     </div>
     <slot name="model" />
   </div>
-  <div v-if="last > 0 && !useList && !invalid" class="flex h-[2.625rem] items-center px-1.5">
+  <div v-if="last > 0 && !useList && !invalid" class="flex h-[2.625em] items-center px-[0.375em]">
     <div class="slider" :style="{ '--progress': progress }" :title="tr(label)">
       <div class="scale" aria-hidden="true">
         <span
           v-for="mark in marks"
           :key="mark.position"
           :class="[mark.stop ? 'stop' : 'tick', { filled: mark.position < progress }]"
-          :style="{
-            left: mark.position * 100 + '%',
-            height: 6 + 14 * mark.position + 'px',
-          }"
+          :style="{ '--mark-position': mark.position }"
         />
         <div class="handle" />
       </div>
@@ -158,40 +155,45 @@ function position(event: Event) {
 <style scoped>
 .summary {
   display: grid;
-  grid-template-columns: 3.25rem minmax(0, 1fr);
+  grid-template-columns: 3.25em minmax(0, 1fr);
   grid-template-rows: auto auto;
-  column-gap: 0.375rem;
-  margin-bottom: 0.125rem;
+  column-gap: 0.375em;
 }
 .effort {
   grid-area: 1 / 2;
-  min-height: 1.625rem;
+  min-height: 1.5em;
+  padding-inline: 0.5em;
 }
 .slider {
-  --thumb-hit-size: 32px;
+  --thumb-hit-size: 2em;
+  --range-inset: 0.125em;
   position: relative;
   flex: 1;
-  height: 36px;
+  height: 2.25em;
   border-radius: 999px;
   background: color-mix(in srgb, var(--text-primary) 7%, var(--bg-surface));
 }
 .scale {
   position: absolute;
   /* 让两端刻度中心与原生滑块的可移动范围对齐。 */
-  inset: 0 calc(2px + var(--thumb-hit-size) / 2);
+  inset: 0 calc(var(--range-inset) + var(--thumb-hit-size) / 2);
 }
 .scale > * {
   position: absolute;
   top: 50%;
   transform: translate(-50%, -50%);
-  border-radius: 2px;
+  border-radius: 0.125em;
+}
+.scale > span {
+  left: calc(100% * var(--mark-position));
+  height: calc(0.375em + 0.875em * var(--mark-position));
 }
 .tick {
-  width: 2px;
+  width: 0.125em;
   background: color-mix(in srgb, var(--text-primary) 23%, transparent);
 }
 .stop {
-  width: 5px;
+  width: 0.3125em;
   background: var(--text-muted);
 }
 .scale .filled {
@@ -199,8 +201,8 @@ function position(event: Event) {
 }
 .handle {
   left: calc(100% * var(--progress));
-  width: calc(8px + 3px * var(--progress));
-  height: calc(14px + 15px * var(--progress));
+  width: calc(0.5em + 0.1875em * var(--progress));
+  height: calc(0.875em + 0.9375em * var(--progress));
   border-radius: 999px;
   background: var(--effort-thumb);
   box-shadow: 0 1px 4px rgb(0 0 0 / 16%);
@@ -230,9 +232,9 @@ function position(event: Event) {
 /* The native range owns pointer, touch and keyboard interaction. */
 input {
   position: absolute;
-  inset: -3px 2px;
-  width: calc(100% - 4px);
-  height: 42px;
+  inset: -0.1875em var(--range-inset);
+  width: calc(100% - 2 * var(--range-inset));
+  height: 2.625em;
   appearance: none;
   opacity: 0;
   cursor: grab;

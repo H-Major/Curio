@@ -345,7 +345,6 @@ defineExpose({ openPicker, escape, previewPage });
             <button
               type="button"
               class="picker"
-              :class="{ mobile }"
               :data-field="key"
               :data-testid="`${key}-picker-trigger`"
               :disabled="disabled || field.disabled"
@@ -374,7 +373,7 @@ defineExpose({ openPicker, escape, previewPage });
                 <span class="sr-only">{{ field.value }}</span>
                 <LockKeyhole
                   v-if="!canChangeHarness"
-                  class="composer-menu-indicator absolute right-0 bottom-0"
+                  class="overview-indicator absolute right-0 bottom-0"
                   :size="14"
                   :aria-label="tr('当前对话已锁定 Harness')"
                 />
@@ -383,7 +382,7 @@ defineExpose({ openPicker, escape, previewPage });
                 <span class="truncate">{{ field.value }}</span>
                 <ChevronsUpDown
                   v-if="!field.disabled"
-                  class="composer-menu-indicator absolute right-1 text-[var(--text-muted)] mobile:size-[17px]"
+                  class="overview-indicator absolute right-[0.25em] text-[var(--text-muted)]"
                   :size="15"
                   aria-hidden="true"
                 />
@@ -518,10 +517,13 @@ defineExpose({ openPicker, escape, previewPage });
   </div>
 </template>
 <style scoped>
+.option-anchor {
+  container-type: inline-size;
+}
 /* Keep Reka's anchor at the overview size while the card expands toward free space. */
 .option-anchor,
 .option-anchor > .option-card {
-  aspect-ratio: 9 / 5;
+  aspect-ratio: 9 / 4;
   max-height: var(--reka-popover-content-available-height, 80dvh);
   min-height: 0;
 }
@@ -531,6 +533,10 @@ defineExpose({ openPicker, escape, previewPage });
   border: 1px solid var(--border-default);
   background: var(--bg-surface);
   box-shadow: var(--shadow-popover);
+}
+.option-anchor > .option-card {
+  padding: 2.34375cqw;
+  border-radius: 6.25cqw;
 }
 .option-card.expanded {
   aspect-ratio: 4 / 5;
@@ -547,6 +553,9 @@ defineExpose({ openPicker, escape, previewPage });
   grid-template-columns: minmax(0, 1fr);
   align-content: safe center;
   row-gap: 0.25em;
+  /* One em is 16 px at the desktop reference width of 256 px. */
+  font-size: 6.25cqw;
+  line-height: 1.5;
 }
 .subpanel-floating::before {
   content: '';
@@ -617,11 +626,16 @@ defineExpose({ openPicker, escape, previewPage });
 .picker[data-field='model'] {
   position: relative;
   padding-inline: 1.375em;
-  min-height: 1.75rem;
+  min-height: 1.625em;
   color: var(--text-secondary);
 }
-.picker.mobile[data-field='model'] {
-  min-height: 2.25rem;
+.composer-menu-overview-icon {
+  width: 2em !important;
+  height: 2em !important;
+}
+.overview-indicator {
+  width: 1em;
+  height: 1em;
 }
 .options button:enabled {
   cursor: pointer;

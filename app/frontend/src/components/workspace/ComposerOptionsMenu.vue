@@ -107,7 +107,7 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
         hide-when-detached
         :aria-label="tr('提问选项')"
         data-testid="composer-options"
-        class="composer-options-popover group/popover relative z-50 w-64 text-[var(--text-primary)]"
+        class="composer-options-popover composer-question-popover group/popover relative z-50 w-64 text-[var(--text-primary)]"
         @open-auto-focus="focusOnOpen"
         @escape-key-down="panel?.escape($event)"
       >
@@ -124,6 +124,10 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
 </template>
 
 <style scoped>
+:global(.composer-question-popover) {
+  --composer-menu-max-width: 320px;
+}
+
 .harness-trigger.mobile {
   &:not(:where([data-composer-preview] *)) {
     height: 36px;
