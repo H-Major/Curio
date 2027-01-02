@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [0.5.9] - 2027-01-02
+
+Stop Curio and back up your instance before upgrading. Update self-hosted relays for the embedded workspace. New Windows installations start silently at sign-in by default.
+
+### Added
+
+- Preselect sessions by directory and import them with a project during setup or from Settings.
+- Install and enable voice input in the background during setup. Uploads and files delivered in answers now support any format, including files without extensions.
+
+### Changed
+
+- Desktop device tabs share a row with window controls. Closing the last panel tab collapses the right sidebar. The website demo uses real workspace components, and the Windows installer has a new preview.
+- Reference sessions from the composer’s + menu on all devices. Improved mobile menu sizing, paths, recording waveforms, reasoning effort ticks and installation progress bars.
+
+### Fixed
+
+- Returning to an active response no longer scrolls from the top. Selecting a device tab from Settings returns to the workspace and retains focus.
+
 ## [0.5.8] - 2027-01-02
 
 Stop Curio and back up your instance before upgrading. The personal database migrates to 0026 automatically. To roll back, restore both the previous application and the backup. Update self-hosted relays for the new embedded workspace.
