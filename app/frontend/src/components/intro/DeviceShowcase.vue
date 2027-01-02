@@ -11,19 +11,27 @@ const props = defineProps<{ playing: boolean }>();
 const ready = ref(0);
 const stage = ref<HTMLElement>();
 const host = ref('');
+const desktop = ref(initialScene());
 const scene = ref(initialScene());
 const { pointer, click } = useTourPointer(stage);
 const phoneFocus = ref(false);
 
+function* chooseDesktop(target: 'mac' | 'linux' | 'all', name: string) {
+  yield* click('picker');
+  desktop.value.menu = true;
+  yield 400;
+  yield* click(target);
+  desktop.value.menu = false;
+  host.value = name;
+  pointer.target = '';
+}
+
 function* play() {
   yield 750;
-  yield* click('mac');
-  host.value = 'MacBook Pro';
+  yield* chooseDesktop('mac', 'MacBook Pro');
   yield 1200;
-  yield* click('linux');
-  host.value = 'Linux';
+  yield* chooseDesktop('linux', 'Linux');
   yield 1450;
-  pointer.target = '';
   phoneFocus.value = true;
   yield 700;
   yield* click('picker', true);
@@ -36,9 +44,7 @@ function* play() {
   yield 1500;
   phoneFocus.value = false;
   yield 650;
-  yield* click('all');
-  host.value = '';
-  pointer.target = '';
+  yield* chooseDesktop('all', '');
 }
 
 watch(
@@ -48,6 +54,7 @@ watch(
     pointer.target = '';
     pointer.pressing = false;
     phoneFocus.value = false;
+    desktop.value = initialScene();
     scene.value = { ...initialScene(), drawer: true, filtered: !playing, linux: !playing };
     if (playing) cleanup(playSteps(play()));
   },
@@ -59,7 +66,7 @@ watch(
   <div ref="stage" class="devices" :class="{ focus: phoneFocus }">
     <div class="computer-crop">
       <div class="computer">
-        <DemoWorkspace :scene="scene" :host="host" @ready="ready++" />
+        <DemoWorkspace :scene="desktop" :host="host" @ready="ready++" />
       </div>
     </div>
     <div class="handset">

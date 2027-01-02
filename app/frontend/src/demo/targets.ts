@@ -3,7 +3,7 @@ const selectors: Record<string, string> = {
   source: '.sidebar-row[data-branch-id="source"]',
   client: '.sidebar-row[data-branch-id="client"]',
   drawer: '[data-sidebar-trigger]',
-  picker: '[data-sidebar-drawer] button[title]',
+  picker: 'button:has(.machine-picker-icon)',
   drop: '[data-testid="composer-box"]',
   send: '[data-testid="composer-send-button"]',
   tools: '.workspace-header button:has(.lucide-panel-right)',
@@ -16,7 +16,9 @@ const selectors: Record<string, string> = {
   test: '.file-tree-scroll button[title^="search.test.ts"]',
   change: 'button[title="src/search.ts"]',
   reference: '[data-testid="material-toggle-focus"]',
-  mac: '.machine-strip > button:nth-child(2)',
+  all: '.device-menu > .pick:first-child',
+  mac: '.device-menu > .pick:nth-child(2)',
+  linux: '.device-menu div .pick',
 };
 export function locateControl(root: HTMLElement, target: string, phone: boolean) {
   const frame = root.querySelector<HTMLIFrameElement>(
@@ -24,9 +26,6 @@ export function locateControl(root: HTMLElement, target: string, phone: boolean)
   );
   const doc = frame?.contentDocument;
   if (!doc) return null;
-  if (target === 'all')
-    return doc.querySelector(phone ? '.device-menu .pick' : '.machine-strip button');
-  if (target === 'linux')
-    return doc.querySelector(phone ? '.device-menu div .pick' : '.machine-unit button');
+  if (phone && target === 'picker') return doc.querySelector('[data-sidebar-drawer] button[title]');
   return doc.querySelector(selectors[target] ?? `[data-testid="${CSS.escape(target)}"]`);
 }

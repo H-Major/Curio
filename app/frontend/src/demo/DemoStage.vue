@@ -8,7 +8,6 @@ import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
 import BranchPane from '@/components/workspace/BranchPane.vue';
 import RightSidebar from '@/components/workspace/RightSidebar.vue';
 import MaterialsPanel from '@/components/attachments/MaterialsPanel.vue';
-import MachineStrip from '@/remote/MachineStrip.vue';
 import MachineChoices from '@/remote/MachineChoices.vue';
 import { provideSidebarLayout, useWorkspaceViewport } from '@/composables/useSidebarLayout';
 import { provideRightSidebar } from '@/composables/useRightSidebar';
@@ -115,19 +114,8 @@ watch(
 
 <template>
   <ModelScene v-if="snapshot.model" v-bind="snapshot.model" :mobile="mobile" />
-  <div
-    v-else
-    class="flex h-full min-h-0 flex-col"
-    style="--machine-bar-height: 36px"
-    :class="{ 'pb-5': mobile }"
-  >
-    <MachineStrip
-      v-if="!mobile"
-      :tabs="machines"
-      :all="all"
-      :current="current"
-      :local-name="uiProject.host"
-    />
+  <div v-else class="flex h-full min-h-0 flex-col" :class="{ 'pb-5': mobile }">
+    <div v-if="!mobile" class="demo-titlebar" aria-hidden="true" />
     <div class="relative min-h-0 flex-1">
       <AppShell :mobile-drawer-open="mobile && scene.drawer && !scene.closingDrawer">
         <template #sidebar><Sidebar :active-branch-id="id" /></template>
@@ -157,10 +145,34 @@ watch(
       </AppShell>
     </div>
     <div
-      v-if="mobile && scene.menu"
-      class="device-menu fixed inset-x-3 top-[calc(var(--workspace-top-inset)+52px)] z-50 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2 text-sm shadow-lg"
+      v-if="scene.menu"
+      class="device-menu fixed z-50 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2 text-sm shadow-lg"
+      :class="
+        mobile ? 'inset-x-3 top-[calc(var(--workspace-top-inset)+52px)]' : 'top-[88px] left-4 w-72'
+      "
     >
       <MachineChoices :tabs="machines" :all="all" :current="current" />
     </div>
   </div>
 </template>
+
+<style scoped>
+.demo-titlebar {
+  display: flex;
+  align-items: center;
+  flex: 0 0 36px;
+  padding-left: 16px;
+  background: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border-default);
+}
+.demo-titlebar::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ff5f57;
+  box-shadow:
+    20px 0 #febc2e,
+    40px 0 #28c840;
+}
+</style>
