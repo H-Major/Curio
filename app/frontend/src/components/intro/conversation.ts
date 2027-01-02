@@ -37,6 +37,7 @@ export const exchange = [
 ];
 
 const deepseek = 'DeepSeek V4.1 Flash';
+const grok = 'Grok';
 const documentation = { title: '整理接口文档', model: deepseek };
 
 const moonShow = project('moon-show', uiProject.host, '#96aaff');
@@ -74,8 +75,8 @@ export const agentChats = {
   artist: {
     project: moonShow,
     title: '环幕分镜',
-    model: deepseek,
-    effort: 'high',
+    model: grok,
+    effort: null,
     question: '开场怎么让观众身临其境？',
     answer: '让观众透过宇航员的面罩看月球。',
   },
@@ -144,7 +145,7 @@ export const stories = {
       ...project('design-system', uiProject.host, '#c39aff'),
       sessions: [
         { title: '暗色主题配色', model: frontend.model },
-        { title: '组件评审', model: deepseek },
+        { title: '组件评审', model: grok },
       ],
     },
     exchange,
@@ -182,7 +183,7 @@ export const stories = {
       ...project('field-notes', uiProject.host, '#95cc71'),
       sessions: [
         { title: '乌鸫观察日记', model: frontend.model },
-        { title: '周末观鸟手册', model: deepseek },
+        { title: '周末观鸟手册', model: grok },
       ],
     },
   },

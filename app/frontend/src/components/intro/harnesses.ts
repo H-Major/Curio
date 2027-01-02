@@ -54,7 +54,7 @@ export const demoHarnesses = [
       model('DeepSeek V4.1', '1M', 'default', ['default', 'low', 'high', 'max']),
       model('Gemini 4 Neon', '1M', 'default', ['default', 'low', 'high', 'xhigh']),
       model('Gemini Helium', '1M', 'default', ['default', 'low', 'high']),
-      model('DeepSeek V4.1 Flash', '1M', 'default', ['default', 'low', 'high', 'max']),
+      { id: 'Grok', label: 'Grok', available: true, supports_effort: false, efforts: [] },
     ],
   },
 ];

@@ -157,7 +157,7 @@ export function reference({ remote }: Story, tr: Translate) {
 
 function newConversation(
   id: string,
-  chat: Session & { effort: string },
+  chat: Session & { effort: string | null },
   harness_id: string,
   tr: Translate,
 ) {
