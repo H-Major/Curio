@@ -743,6 +743,40 @@ it.each([1091, 1100])('切回时正文还没撑开，临时底部不覆盖阅读
   expect(el.scrollTop).toBe(500);
 });
 
+it('生成中贴底切回，分次排版直接恢复到底部，只有之后的增量平滑跟随', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('no-preference') }));
+  const { pane, el, layout, scroll, send } = await openPane();
+  await send();
+  await scroll(1100);
+  const store = useBranchStore();
+  store.branchesById.other = { ...structuredClone(branch), id: 'other' };
+  await pane.setProps({ branchId: 'other' });
+  await flushPromises();
+  await layout(400);
+  await scroll(0);
+
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+  try {
+    await pane.setProps({ branchId: branch.id });
+    await flushPromises();
+    await layout(540);
+    expect(el.scrollTop).toBe(140);
+    await pane.get('[data-message-scroll]').trigger('scroll');
+    await layout(1900);
+    expect(el.scrollTop).toBe(1500);
+    await layout(2000);
+    vi.advanceTimersByTime(32);
+    expect(el.scrollTop).toBeGreaterThan(1500);
+    expect(el.scrollTop).toBeLessThan(1600);
+    await scroll(850);
+    await layout(2300);
+    vi.advanceTimersByTime(500);
+    expect(el.scrollTop).toBe(850);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('复用面板切回时按段落恢复，上方内容增高补偿位移，下方追加不影响阅读', async () => {
   const { pane, el, layout, scroll } = await openPane();
   const store = useBranchStore();

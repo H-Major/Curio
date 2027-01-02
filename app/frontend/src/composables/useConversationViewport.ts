@@ -29,7 +29,7 @@ type Reveal = (target: HTMLElement, block: 'center' | 'start') => void;
 export const revealMessageKey: InjectionKey<Reveal> = Symbol('revealMessage');
 
 type Stationary = 'rest' | 'reading' | 'revealing';
-type Mode = Stationary | (ScrollMotion & { release: boolean });
+type Mode = Stationary | (ScrollMotion & { release: boolean; restoredTop?: number });
 
 /** 一个面板只有一个滚动写入点。分页和来源负责选目标，布局与动画共用已提交的位置。 */
 export function useConversationViewport(
@@ -89,10 +89,17 @@ export function useConversationViewport(
   });
   const hasAfter = pages.after;
 
-  function follow(release = !awaitingAnswer.value) {
+  function follow(release = !awaitingAnswer.value, restoredTop?: number) {
     pages.cancel();
     backgroundPosition = undefined;
-    mode = { velocity: 0, remainder: 0, release };
+    mode = { velocity: 0, remainder: 0, release, restoredTop };
+  }
+
+  function resumeAtBottom() {
+    const el = scrollContainer.value;
+    const position = pages.pinned();
+    if (!el || !position?.bottom || !awaitingAnswer.value || hasAfter.value) return;
+    follow(false, Math.max(position.top, el.scrollTop));
   }
 
   // 支持未挂载排版引擎的宿主。浏览器中只移动当前面板，避免页面与另一栏一起滚。
@@ -209,7 +216,15 @@ export function useConversationViewport(
     }
 
     if (typeof mode === 'object') {
-      if (!animate) top = bottom;
+      // 切回时正文可能分几次排版，浏览器会把已读位置裁到临时底部。
+      // 补回这部分高度属于恢复定位，不能从被裁剪的位置播放回底动画。
+      const restoring =
+        mode.restoredTop !== undefined &&
+        !recovery &&
+        previous &&
+        bottomOf(previous) + 1 < mode.restoredTop &&
+        bottom > bottomOf(previous);
+      if (!animate || restoring) top = bottom;
       if (elapsed !== undefined && bottom - top > 1) {
         const step = advanceScroll(mode, { ...layout, top }, elapsed);
         mode.velocity = step.velocity;
@@ -366,7 +381,7 @@ export function useConversationViewport(
   watch(
     awaitingAnswer,
     (pending) => {
-      if (pending && pages.pinned()?.bottom && !hasAfter.value) follow();
+      if (pending) resumeAtBottom();
       if (typeof mode !== 'object') return;
       mode.release = !pending;
       syncLayout();
@@ -394,7 +409,7 @@ export function useConversationViewport(
         if (history) write(el, 0);
         else {
           pages.restore();
-          if (awaitingAnswer.value && pages.pinned()?.bottom && !hasAfter.value) follow();
+          resumeAtBottom();
         }
         update();
       });
