@@ -1,4 +1,4 @@
-# Harness 与模型图标
+# Harness、模型与提供商图标
 
 - `harness/light`、`harness/dark` 保存四款 Harness 标志。文件名使用 `codex`、`opencode`、`antigravity` 和 `deepseek-harness`，应用注册的 `dsh` 键由公共组件映射。
 - [HarnessIcon](../../components/modals/HarnessIcon.vue) 在介绍页和工作区统一使用主题图标。Codex、Antigravity 和 DeepSeek Harness 保留彩色，OpenCode 保持灰阶。Codex 的深色素材将终端箭头和横线填充为白色。其他单色素材不参与渲染。
@@ -15,3 +15,7 @@
 优先用最近三个月公开发布的样本检查新规则，尤其注意跨系列名称与短词误匹配。新增素材时同步两个主题、来源清单和第三方声明。给有歧义的规则补充[正反例](../../../tests/engine/modelIcon.test.ts)。
 
 介绍页使用[经核对的接入清单](../../../../../docs/技术验证/介绍页供应商与模型图标核对.md)。图标素材目录用于识别工作区里的模型，介绍页按已核对的服务路由挑选展示项。
+
+## 提供商图标
+
+`providers/` 保存提供商图标素材，文件名以提供商标识命名。[nuaa.svg](providers/nuaa.svg) 使用南航官方圆形蓝色校徽的矢量路径，搭配白色圆角底。来源见[品牌图标声明](../../../../../THIRD_PARTY_NOTICES.md#品牌图标)。
