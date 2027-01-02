@@ -342,6 +342,13 @@ it('US-01/US-06 fuses single tool block running, post-tool thinking, and complet
   expect(wrapper.get('[data-timeline-block] button').text()).toContain('27s');
   expect(wrapper.get('[data-timeline-block] button').text()).not.toContain('4.0s');
 
+  const arrow = row.get('button .wave-part svg').element;
+  await row.get('button').trigger('click');
+  expect(row.get('button').attributes('aria-expanded')).toBe('false');
+  expect(row.get('button .wave-part svg').element).toBe(arrow);
+  await row.get('button').trigger('click');
+  expect(row.get('button .wave-part svg').element).toBe(arrow);
+
   // Complete turn: weakens to 已完成 and still only 1 row
   store.hydrate([{ ...postToolSnap, head: { ...ended, duration_ms: 27000 } }], [
     { ...postToolSnap, head: { ...ended, duration_ms: 27000 } },
