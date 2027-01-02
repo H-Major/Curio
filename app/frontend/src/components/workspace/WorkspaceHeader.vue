@@ -61,6 +61,8 @@ const showPanorama = computed(() => {
   return Boolean(current.parent_branch_id || props.childrenMap[current.id]?.length);
 });
 
+const showModeToggles = computed(() => props.hasParent && !props.isMobile);
+
 const viewModeToggleLabel = computed(() => {
   if (props.dualUnavailable) {
     return props.viewMode === 'dual'
@@ -135,7 +137,7 @@ function toggleViewMode() {
       </Button>
 
       <WorkspaceModeToggle
-        v-if="hasParent && !isMobile"
+        v-if="showModeToggles"
         :icon="viewMode === 'dual' ? Columns2 : Square"
         data-testid="view-mode-toggle"
         :data-view-mode="viewMode"
@@ -144,7 +146,7 @@ function toggleViewMode() {
         :aria-label="tr(viewModeToggleLabel)"
         @click="toggleViewMode"
       />
-      <SidebarModeToggle v-if="hasParent" />
+      <SidebarModeToggle v-if="showModeToggles" />
       <Button
         v-if="showPanorama"
         variant="ghost"
