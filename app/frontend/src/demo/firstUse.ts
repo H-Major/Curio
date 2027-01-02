@@ -9,17 +9,42 @@ export type FirstUseFrame = {
 };
 
 export const sources = ['codex', 'opencode', 'antigravity'];
+export const photoHistory = [
+  {
+    question: '按星座整理昨晚的照片',
+    answer: '分好了。**猎户座** 18 张，**金牛座** 12 张。',
+  },
+  { question: '哪张适合做封面？', answer: '选 `Orion-07.jpg`，腰带三星最清晰。' },
+];
+export const photoSession = {
+  session_id: 'constellations',
+  title: '按星座整理照片',
+  harness_id: 'codex',
+  model: 'GPT-6.3 Astra',
+  count: photoHistory.length,
+};
 const albums = [
-  { title: '按星座整理照片', harness_id: 'codex', model: 'GPT-6.3 Astra', count: 8 },
-  { title: '绘制夏季星图', harness_id: 'antigravity', model: 'Gemini Pro', count: 5 },
-  { title: '导出星轨延时视频', harness_id: 'opencode', model: 'DeepSeek V4.1', count: 12 },
+  photoSession,
+  {
+    session_id: 'summer',
+    title: '绘制夏季星图',
+    harness_id: 'antigravity',
+    model: 'Gemini Pro',
+    count: 5,
+  },
+  {
+    session_id: 'trails',
+    title: '导出星轨延时视频',
+    harness_id: 'opencode',
+    model: 'DeepSeek V4.1',
+    count: 12,
+  },
 ];
 
 export function sessionIndex(tr: (text: string) => string): LocalSession[] {
   const now = Date.now();
   return albums.map((session, i) => ({
     ...session,
-    session_id: 'photo-' + i,
     title: tr(session.title),
     updated_at: new Date(now - (18 + i * 82) * 60_000).toISOString(),
   }));

@@ -135,14 +135,21 @@ function* play() {
   frame.value.page = 'sidebar';
   yield 820;
   const album = control('album')?.getBoundingClientRect();
-  const sidebar = control('firstSidebar');
-  if (!album || !sidebar) return;
-  move('album', false, 900);
-  const span = sidebar.getBoundingClientRect().width;
-  const y = album.bottom + 5 - span / aspect / 2;
-  shot.value = { x: span / 2, y, span, ms: 1320 };
-  yield 740;
+  const chat = control('importedChat');
+  if (!album || !chat) return;
+  move('importedChat', false, 880);
+  yield 200;
+  // Include the Projects heading while the pointer settles beside the first title.
+  const span = (album.height + 36) * aspect;
+  shot.value = { x: 0, y: album.bottom + 2 - span / aspect / 2, span, ms: 1040 };
+  yield 1200;
+  yield* click('importedChat', false, 0);
+  chat.click();
+  yield 100;
   pointer.target = '';
+  // Leave the selection and the saved exchange in view until the visitor scrolls away.
+  const pane = control('branch-pane-single')?.getBoundingClientRect();
+  if (pane) shot.value = { x: 0, y: 0, span: pane.right, ms: 1060 };
 }
 
 watch(

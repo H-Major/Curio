@@ -1,14 +1,13 @@
 import type {
   AccountHarnessV2,
   BranchDetail,
-  BranchTurn,
   Project,
   SessionLabel,
   SessionMessage,
   TreeSummary,
 } from '@/types/api';
 import { frontend, requests, type Session, type Story } from '@/components/intro/conversation';
-import { importProjects } from './firstUse';
+import { importProjects, photoHistory, photoSession } from './firstUse';
 import { demoHarnesses } from '@/components/intro/harnesses';
 import { sharedSessionMessage } from '@/lib/sessionMessages';
 import { activity, type Scene } from '@/components/intro/previewTour';
@@ -77,7 +76,8 @@ export function directoryRows(story: Story, scene: Scene, tr: Translate, firstUs
     };
     const trees = p.sessions.map((session, index): TreeSummary => {
       const main = !firstUse && index === 0 && p !== story.extra;
-      const id = main ? (p === story.local ? 'client' : 'source') : p.name + index;
+      const sessionId = 'session_id' in session ? session.session_id : p.name + index;
+      const id = main ? (p === story.local ? 'client' : 'source') : sessionId;
       const light = main && activity(scene, p.host);
       const title = tr(session.title);
       return {
@@ -135,26 +135,37 @@ export function reference({ remote }: Story, tr: Translate) {
   };
 }
 
-export function conversation(
-  scene: Scene,
-  linux: boolean,
-  story: Story,
+function newConversation(
+  id: string,
+  chat: Session & { effort: string },
+  harness_id: string,
   tr: Translate,
-): BranchDetail {
-  const { local, remote, review } = story;
-  const id = linux ? 'source' : 'client';
-  const chat = (linux ? remote : local).sessions[0];
-  const harness_id = linux ? 'codex' : 'opencode';
-  const turns: BranchTurn[] = [];
+) {
+  const branch: BranchDetail = {
+    id,
+    tree_id: id,
+    parent_branch_id: null,
+    title: tr(chat.title),
+    harness_id,
+    next_model: chat.model,
+    next_effort: chat.effort,
+    revision: 1,
+    session_generation: 1,
+    current_tip_version_id: null,
+    source: null,
+    turns: [],
+    active_run: null,
+  };
   function turn(
     question: string,
     text: string,
     note?: SessionMessage,
     sent_messages?: SessionMessage[],
   ) {
-    const key = id + '-' + turns.length;
+    const key = id + '-' + branch.turns.length;
     const answer = key + '-answer';
-    turns.push({
+    branch.current_tip_version_id = answer;
+    branch.turns.push({
       question_message_id: key,
       question_version_id: key,
       question_text: question,
@@ -192,6 +203,31 @@ export function conversation(
       ],
     });
   }
+  return { branch, turn };
+}
+
+export function importedConversation(tr: Translate) {
+  const { session_id, harness_id } = photoSession;
+  const { branch, turn } = newConversation(
+    session_id,
+    { ...photoSession, effort: 'medium' },
+    harness_id,
+    tr,
+  );
+  for (const entry of photoHistory) turn(tr(entry.question), tr(entry.answer));
+  return branch;
+}
+
+export function conversation(
+  scene: Scene,
+  linux: boolean,
+  story: Story,
+  tr: Translate,
+): BranchDetail {
+  const { local, remote, review } = story;
+  const id = linux ? 'source' : 'client';
+  const chat = (linux ? remote : local).sessions[0];
+  const { branch, turn } = newConversation(id, chat, linux ? 'codex' : 'opencode', tr);
   const client = label(local.sessions[0], local, tr);
   const server = label(remote.sessions[0], remote, tr);
   const advisor = review && { ...label(review.advisor, remote, tr), remote_device: undefined };
@@ -240,19 +276,5 @@ export function conversation(
     if (scene.reviewReceived && advisor && review)
       turn('', '', note(advisor, 'received', review.reply), sent);
   }
-  return {
-    id,
-    tree_id: id,
-    parent_branch_id: null,
-    title: tr(chat.title),
-    harness_id,
-    next_model: chat.model,
-    next_effort: chat.effort,
-    revision: 1,
-    session_generation: 1,
-    current_tip_version_id: turns.at(-1)!.active_answer_version_id,
-    source: null,
-    turns,
-    active_run: null,
-  };
+  return branch;
 }

@@ -57,7 +57,7 @@ const branches = useBranchStore();
 const { linux, all, current } = provideDemoDirectory(() => props.snapshot, story);
 const { viewportWidth } = useWorkspaceViewport();
 const layout = provideSidebarLayout({ viewportWidth, isMobile: mobile });
-if (props.snapshot.firstUse) layout.resize(288);
+if (props.snapshot.firstUse) layout.resize(240);
 const right = provideRightSidebar(mobile);
 const id = computed(() => (linux.value ? 'source' : 'client'));
 const machines = computed(() => [

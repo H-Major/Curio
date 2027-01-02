@@ -7,7 +7,10 @@ import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
 import ProjectImportPanel from '@/components/settings/ProjectImportPanel.vue';
 import AppShell from '@/components/layout/AppShell.vue';
 import HomeWorkspaceView from '@/components/views/HomeWorkspaceView.vue';
-import { useBranchStore, useProjectStore } from '@/stores';
+import BranchPane from '@/components/workspace/BranchPane.vue';
+import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
+import WorkspaceSplit from '@/components/workspace/WorkspaceSplit.vue';
+import { useBranchStore, useProjectStore, useTreeStore } from '@/stores';
 import { CHATS } from '@/engine/catalog';
 import Sidebar from '@/components/layout/Sidebar.vue';
 import Button from '@/components/ui/Button.vue';
@@ -15,6 +18,7 @@ import { demoHarness, harnesses } from '@/components/intro/harnesses';
 import { useProjectImportStore } from '@/stores/projectImport';
 import { useDisplayText } from '@/lib/displayText';
 import { importProjects, installJob, sources, type FirstUseFrame } from './firstUse';
+import { importedConversation } from './fixtures';
 
 const props = defineProps<{ frame: FirstUseFrame }>();
 const tr = useDisplayText();
@@ -44,17 +48,33 @@ const rows = computed(() =>
 
 const projects = ref(importProjects(tr).map((item) => item.candidate));
 const importer = useProjectImportStore();
-useProjectStore().currentId = CHATS;
-useBranchStore().homeDrafts[CHATS] = {
+const projectStore = useProjectStore();
+const branches = useBranchStore();
+const trees = useTreeStore();
+branches.homeDrafts[CHATS] = {
   text: '',
   choice: { harnessId: 'codex', model: model.id, effort: model.default_effort },
 };
+
+function openImportedChat(id: string) {
+  const branch = importedConversation(tr);
+  if (id !== branch.id) return;
+  projectStore.currentId = trees.summaries[branch.tree_id].project_id;
+  branches.branchesById[id] = branch;
+  branches.currentBranchId = id;
+}
+
 // The tour only operates the in-memory selection controls. Neither install nor submit is invoked.
 watch(
   () => props.frame.page,
   (page) => {
     importer.progress = page === 'importing' ? tr('正在导入…') : '';
+    if (page === 'sidebar') {
+      projectStore.currentId = CHATS;
+      branches.currentBranchId = null;
+    }
   },
+  { immediate: true },
 );
 </script>
 
@@ -62,8 +82,22 @@ watch(
   <Transition name="step">
     <div v-if="frame.page === 'sidebar'" class="result absolute inset-0">
       <AppShell>
-        <template #sidebar><Sidebar :active-branch-id="null" /></template>
-        <template #main><HomeWorkspaceView /></template>
+        <template #sidebar>
+          <Sidebar :active-branch-id="branches.currentBranchId" @select-branch="openImportedChat" />
+        </template>
+        <template #main>
+          <WorkspaceSplit v-if="branches.currentBranch" class="imported-chat flex-1">
+            <template #header>
+              <WorkspaceHeader
+                :title="branches.currentBranch.title"
+                :is-mobile="false"
+                :is-sidebar-collapsed="false"
+              />
+            </template>
+            <BranchPane :branch-id="branches.currentBranch.id" role="single" />
+          </WorkspaceSplit>
+          <HomeWorkspaceView v-else />
+        </template>
       </AppShell>
     </div>
     <main
@@ -136,6 +170,21 @@ watch(
 </template>
 
 <style scoped>
+/* Keep a full desktop conversation column in the close-up beside the project list. */
+.result {
+  --text-sm: 15px;
+}
+.result :deep(.sidebar-action) {
+  display: none;
+}
+.imported-chat {
+  max-width: 376px;
+  --reading-font-size: 18px;
+  --reading-line-height: 1.5;
+}
+.imported-chat :deep([data-answer-card]) {
+  margin-top: 20px;
+}
 .welcome {
   --accent-primary: var(--text-primary);
   --accent-primary-soft: var(--bg-subtle);
@@ -177,6 +226,14 @@ watch(
   min-height: 112px;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .imported-chat {
+    animation: reveal-chat 300ms ease-out;
+  }
+  @keyframes reveal-chat {
+    from {
+      opacity: 0;
+    }
+  }
   .install {
     overflow: hidden;
     animation: expand 420ms var(--ease-standard);

@@ -22,7 +22,9 @@ export function useTourPointer(stage: Ref<HTMLElement | undefined>, locate = loc
     // When the pointer rides inside the zooming desktop, both already share iframe coordinates.
     if (view?.frameElement?.parentElement === root) {
       pointer.position = {
-        left: box.left + box.width / 2 + 'px',
+        // Click the free end of the row so the pulse doesn't cover the imported title.
+        left:
+          (pointer.target === 'importedChat' ? box.right - 18 : box.left + box.width / 2) + 'px',
         top: box.top + box.height / 2 + 'px',
       };
       return;

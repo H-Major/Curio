@@ -1,9 +1,11 @@
+import { photoSession } from './firstUse';
+
 // Keep the tour's vocabulary outside production controls.
 const selectors: Record<string, string> = {
   detected: '.welcome .harness-status',
   installer: '.welcome .harness-card-uninstalled',
   album: '.project-block:first-child',
-  firstSidebar: '.desktop-sidebar',
+  importedChat: `.sidebar-row[data-branch-id="${photoSession.session_id}"]`,
   summary: '.welcome section',
   sessionDialog: '.curio-modal-panel',
   install: '[data-first-install]',

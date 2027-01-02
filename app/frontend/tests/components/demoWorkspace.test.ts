@@ -131,7 +131,7 @@ it('隔离工作区用真实侧栏、消息和输入框呈现合成会话，未�
   }
 });
 
-it('首次使用演示在同一桌面窗口完成安装和导入，侧栏展示所选会话', async () => {
+it('首次使用演示在同一桌面窗口完成导入，从侧栏打开已选会话的历史问答', async () => {
   const frame = document.createElement('iframe') as DemoFrame;
   document.body.append(frame);
   const scene = initialScene();
@@ -169,9 +169,26 @@ it('首次使用演示在同一桌面窗口完成安装和导入，侧栏展示�
     await render({ page: 'sidebar', download: 'installed' });
     expect(root.querySelector('.machine-shell')).toBe(desktop);
     expect(root.querySelector('[data-testid="home-workspace"]')).not.toBeNull();
-    const chats = root.querySelectorAll('[data-testid="desktop-sidebar"] [data-branch-id]');
+    const chats = root.querySelectorAll<HTMLElement>(
+      '[data-testid="desktop-sidebar"] [data-branch-id]',
+    );
     expect(chats).toHaveLength(names.length);
     names.forEach((name, i) => expect(chats[i].textContent).toContain(name));
+    chats[0].click();
+    await flushPromises();
+    expect(root.querySelector('.machine-shell')).toBe(desktop);
+    expect(chats[0].querySelector('[aria-current="page"]')?.isConnected).toBe(true);
+    expect(root.querySelector('.workspace-header')?.textContent).toContain(names[0]);
+    const pane = root.querySelector<HTMLElement>('[data-testid="branch-pane-single"]')!;
+    expect(pane.dataset.branchId).toBe(chats[0].dataset.branchId);
+    expect(pane.querySelectorAll('[data-testid="question-bubble"]')).toHaveLength(2);
+    const answers = pane.querySelectorAll('[data-answer-card] .curio-prose');
+    expect(answers).toHaveLength(2);
+    answers.forEach((answer) => expect(answer.textContent?.trim()).toBeTruthy());
+    await render({ page: 'scan', download: 0 });
+    await render({ page: 'sidebar', download: 'installed' });
+    expect(root.querySelector('[data-testid="home-workspace"]')).not.toBeNull();
+    expect(root.querySelector('[data-message-content]')).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
   } finally {
     frame.disposeDemo?.();
