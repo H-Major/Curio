@@ -389,7 +389,7 @@ const bottomStatusHeader = computed<ExecutionStatusHeader | null>(() => {
     return {
       icon: 'check',
       label: '已完成',
-      tone: 'muted',
+      tone: 'secondary',
       motion: 'none',
       live: false,
       meta: buildStatusMeta({

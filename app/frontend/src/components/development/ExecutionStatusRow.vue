@@ -71,6 +71,10 @@ const iconComponent = computed(() => {
   }
 });
 
+const rowTextClass = computed(() =>
+  props.tone === 'secondary' ? 'text-[var(--text-secondary)]' : 'text-[var(--text-muted)]',
+);
+
 const toneClass = computed(() => {
   if (props.tone === 'danger') return 'status-tone-danger';
   if (props.tone === 'warning') return 'status-tone-warning';
@@ -91,13 +95,14 @@ const labelClass = computed(() => ['font-medium', toneClass.value]);
 
 <template>
   <div
-    class="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 curio-reading-size leading-normal text-[var(--text-muted)]"
+    class="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 curio-reading-size leading-normal"
+    :class="rowTextClass"
     data-execution-status-row
   >
     <button
       v-if="expandable"
       type="button"
-      class="group -ml-1.5 block min-w-0 max-w-full flex-[1_1_10em] cursor-pointer rounded-md px-1.5 text-left transition-colors hover:bg-[var(--bg-subtle)]/60 hover:text-[var(--text-secondary)]"
+      class="-ml-1.5 block min-w-0 max-w-full flex-[1_1_10em] cursor-pointer rounded-md px-1.5 text-left transition-colors hover:bg-[var(--bg-subtle)]/60 hover:text-[var(--text-secondary)]"
       :aria-expanded="expanded"
       @click="emit('toggle')"
     >
@@ -119,13 +124,14 @@ const labelClass = computed(() => ['font-medium', toneClass.value]);
           :size="14"
           :stroke-width="1.75"
           aria-hidden="true"
-          class="shrink-0 text-[var(--text-muted)] transition-transform duration-150 group-hover:text-[var(--text-secondary)] motion-reduce:transition-none"
+          class="shrink-0 transition-transform duration-150 motion-reduce:transition-none"
           :class="{ 'rotate-90': expanded }"
         />
         <span
           v-for="(item, idx) in meta"
           :key="idx"
-          class="inline-flex items-center gap-1.5 tabular-nums text-[var(--text-muted)]"
+          class="inline-flex items-center gap-1.5 tabular-nums"
+          :class="rowTextClass"
         >
           <span aria-hidden="true">·</span>
           <span>{{ item }}</span>
@@ -156,7 +162,7 @@ const labelClass = computed(() => ['font-medium', toneClass.value]);
       <span
         v-for="(item, idx) in meta"
         :key="idx"
-        class="inline-flex items-center gap-1.5 tabular-nums text-[var(--text-muted)]"
+        class="inline-flex items-center gap-1.5 tabular-nums"
       >
         <span aria-hidden="true">·</span>
         <span>{{ item }}</span>
