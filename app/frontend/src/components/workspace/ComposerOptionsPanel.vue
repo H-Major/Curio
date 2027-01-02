@@ -398,10 +398,9 @@ defineExpose({ openPicker, escape, previewPage });
           data-testid="composer-options-subpanel"
           :data-side="floating ? subpanelSide : undefined"
           :style="subpanelStyle"
-          class="shrink-0"
           :class="
             !floating
-              ? 'h-full w-full'
+              ? 'flex min-h-0 w-full flex-col'
               : 'option-card subpanel-floating absolute bottom-0 z-10 w-64 group-data-[side=bottom]/popover:bottom-auto group-data-[side=bottom]/popover:top-0'
           "
           @mouseenter="clearHoverTimer"
@@ -539,16 +538,15 @@ defineExpose({ openPicker, escape, previewPage });
   border-radius: 6.25cqw;
 }
 .option-card.expanded {
-  aspect-ratio: 4 / 5;
+  aspect-ratio: auto;
+  display: flex;
+  flex-direction: column;
 }
 .subpanel-floating .options {
   max-height: min(22rem, calc(var(--reka-popover-content-available-height, 80dvh) - 1rem));
 }
-.overview,
-.expanded .back-list {
-  height: 100%;
-}
 .overview {
+  height: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: safe center;
