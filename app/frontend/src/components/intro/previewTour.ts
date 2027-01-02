@@ -151,7 +151,7 @@ export function usePreviewTour(
     const dragSpeed = agents ? 2 : desktopPreviewSpeed;
     const dropTravelMs = 1300 / dragSpeed;
     const hoverAfterMs = 930 / dragSpeed;
-    yield agents ? 1250 : 400;
+    yield agents ? 625 : 400;
     move('source');
     if (agents) yield 650;
     pointer.pressing = true;
