@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch, nextTick, ref } from 'vue';
+import { computed, watch, nextTick } from 'vue';
 import FirstUseScene from './FirstUseScene.vue';
 import ModelScene from './ModelScene.vue';
 import AppShell from '@/components/layout/AppShell.vue';
@@ -55,12 +55,9 @@ settings.isInitialized = true;
 const projects = useProjectStore();
 const branches = useBranchStore();
 const { linux, all, current } = provideDemoDirectory(() => props.snapshot, story);
-// The first-use close-up crops one desktop sidebar, even when the frame itself is narrow.
-const viewport = useWorkspaceViewport();
-const layout = provideSidebarLayout({
-  viewportWidth: props.snapshot.firstUse ? ref(1024) : viewport.viewportWidth,
-  isMobile: mobile,
-});
+const { viewportWidth } = useWorkspaceViewport();
+const layout = provideSidebarLayout({ viewportWidth, isMobile: mobile });
+if (props.snapshot.firstUse) layout.resize(288);
 const right = provideRightSidebar(mobile);
 const id = computed(() => (linux.value ? 'source' : 'client'));
 const machines = computed(() => [
@@ -124,7 +121,6 @@ watch(
 
 <template>
   <ModelScene v-if="snapshot.model" v-bind="snapshot.model" :mobile="mobile" />
-  <FirstUseScene v-else-if="snapshot.firstUse" :frame="snapshot.firstUse" />
   <div v-else class="machine-shell" :class="{ multi: bar, 'pb-5': mobile }">
     <div v-if="!mobile" class="demo-lights" aria-hidden="true" />
     <MachineStrip
@@ -135,7 +131,8 @@ watch(
       :current="current"
     />
     <div class="frame relative">
-      <AppShell :mobile-drawer-open="mobile && scene.drawer && !scene.closingDrawer">
+      <FirstUseScene v-if="snapshot.firstUse" :frame="snapshot.firstUse" />
+      <AppShell v-else :mobile-drawer-open="mobile && scene.drawer && !scene.closingDrawer">
         <template #sidebar><Sidebar :active-branch-id="id" /></template>
         <template #main>
           <WorkspaceSplit class="flex-1">

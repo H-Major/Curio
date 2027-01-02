@@ -54,7 +54,7 @@ export async function mountDemo(frame: DemoFrame) {
     const root = document.documentElement;
     root.toggleAttribute('data-mobile-layout', !!snapshot.mobile);
     root.lang = snapshot.english ? 'en' : 'zh-CN';
-    if (snapshot.mobile || snapshot.model || snapshot.firstUse) delete root.dataset.curioChrome;
+    if (snapshot.mobile || snapshot.model) delete root.dataset.curioChrome;
     else root.dataset.curioChrome = 'macos';
     if (snapshot.mobile && !snapshot.model) root.style.setProperty('--workspace-top-inset', '56px');
     else root.style.removeProperty('--workspace-top-inset');

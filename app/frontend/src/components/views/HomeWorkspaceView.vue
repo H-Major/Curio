@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
 import RightSidebar from '@/components/workspace/RightSidebar.vue';
 import WorkspaceSplit from '@/components/workspace/WorkspaceSplit.vue';
 import { inject, ref } from 'vue';
@@ -8,6 +9,7 @@ import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
 import { useNavigation } from '@/composables/workspaceNavigation';
 import { useBranchStore, useProjectStore } from '@/stores';
 
+const tr = useDisplayText();
 const projects = useProjectStore();
 const branches = useBranchStore();
 const navigation = useNavigation();
@@ -16,7 +18,7 @@ const actions = inject<{
   isMobile: { value: boolean };
   isSidebarCollapsed: { value: boolean };
   openSidebar: () => void;
-}>('workspaceActions');
+} | null>('workspaceActions', null);
 </script>
 
 <template>
@@ -24,7 +26,7 @@ const actions = inject<{
     <WorkspaceSplit class="min-h-0 flex-1">
       <template #header>
         <WorkspaceHeader
-          :title="projects.current?.title ?? '新聊天'"
+          :title="projects.current?.title ?? tr('新聊天')"
           :is-mobile="actions?.isMobile.value ?? false"
           :is-sidebar-collapsed="actions?.isSidebarCollapsed.value ?? false"
           @open-sidebar="actions?.openSidebar()"

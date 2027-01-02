@@ -33,11 +33,18 @@ const switched = ref(false);
 watch(() => props.layout, () => { switched.value = true; }, { once: true });
 const expanded = reactive(new Set<string>());
 
-// The browser may resolve a shared fragment before the async layout is mounted.
+// The preceding previews settle their heights in the first ResizeObserver delivery.
+// Resolve direct links after that layout, unless the visitor has already navigated away.
 onMounted(() => {
-  if (location.hash === '#first-use') {
-    document.getElementById('first-use')?.scrollIntoView({ block: 'center', behavior: 'instant' });
-  }
+  const id = location.hash.slice(1);
+  if (id !== 'first-use' && id !== 'harnesses') return;
+  const target = document.getElementById(id);
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      if (!target?.isConnected || location.hash !== '#' + id) return;
+      target.scrollIntoView({ block: id === 'first-use' ? 'center' : 'start', behavior: 'instant' });
+    });
+  });
 });
 
 function rememberQuestion(title: string, event: Event) {
@@ -180,7 +187,8 @@ function rememberQuestion(title: string, event: Event) {
       <template #harnesses>
         <section id="harnesses" class="reading" aria-labelledby="harnesses-title">
           <h2 id="harnesses-title" class="section-title">
-            {{ tr('一个工作区，多款 Harness') }}
+            <span>{{ tr('开箱即用') }}</span>
+            <span>{{ tr('一键导入本机配置和已有项目') }}</span>
           </h2>
           <ul class="harness-list">
             <li v-for="item in harnesses" :key="item.icon_key">
@@ -599,6 +607,13 @@ h1 {
   user-select: none;
   container-type: inline-size;
 }
+/* The global reduced-motion duration can otherwise defer the measured heights by one frame. */
+@media (prefers-reduced-motion: reduce) {
+  .highlight figure :deep(*),
+  #first-use :deep(*) {
+    transition-property: none;
+  }
+}
 .highlight figure::before,
 #harnesses figure::before {
   content: '';
@@ -632,6 +647,12 @@ h1 {
 #harnesses {
   width: min(900px, 90%);
   container-type: inline-size;
+}
+#harnesses-title > span {
+  display: block;
+}
+#harnesses-title:lang(en) > span:last-child {
+  font-size: min(1em, 4.9cqi);
 }
 #harnesses .subtitle,
 #models .subtitle {

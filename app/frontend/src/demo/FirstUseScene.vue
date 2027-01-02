@@ -6,6 +6,9 @@ import ProgramProgress from '@/components/modals/ProgramProgress.vue';
 import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
 import ProjectImportPanel from '@/components/settings/ProjectImportPanel.vue';
 import AppShell from '@/components/layout/AppShell.vue';
+import HomeWorkspaceView from '@/components/views/HomeWorkspaceView.vue';
+import { useBranchStore, useProjectStore } from '@/stores';
+import { CHATS } from '@/engine/catalog';
 import Sidebar from '@/components/layout/Sidebar.vue';
 import Button from '@/components/ui/Button.vue';
 import { demoHarness, harnesses } from '@/components/intro/harnesses';
@@ -41,6 +44,11 @@ const rows = computed(() =>
 
 const projects = ref(importProjects(tr).map((item) => item.candidate));
 const importer = useProjectImportStore();
+useProjectStore().currentId = CHATS;
+useBranchStore().homeDrafts[CHATS] = {
+  text: '',
+  choice: { harnessId: 'codex', model: model.id, effort: model.default_effort },
+};
 // The tour only operates the in-memory selection controls. Neither install nor submit is invoked.
 watch(
   () => props.frame.page,
@@ -51,75 +59,80 @@ watch(
 </script>
 
 <template>
-  <div v-if="frame.page === 'sidebar'" class="result h-full">
-    <AppShell>
-      <template #sidebar><Sidebar :active-branch-id="null" /></template>
-    </AppShell>
-  </div>
-  <div
-    v-else-if="frame.page === 'projects' || frame.page === 'importing'"
-    class="projects h-full px-4 sm:px-8"
-  >
-    <ProjectImportPanel v-model="projects" first-use :sources="sources" :disabled="false" />
-  </div>
-  <main
-    v-else
-    :class="{ scanning, focused: frame.focus }"
-    class="welcome mx-auto flex h-full max-w-[42rem] flex-col justify-center px-4"
-  >
-    <header class="mb-4 flex items-center justify-center gap-3">
-      <img src="/favicon.svg" alt="" class="size-9" />
-      <h1 class="text-xl font-medium tracking-tight">{{ tr('欢迎使用 Curio') }}</h1>
-    </header>
-    <section
-      class="rounded-3xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 shadow-sm sm:p-6"
+  <Transition name="step">
+    <div v-if="frame.page === 'sidebar'" class="result absolute inset-0">
+      <AppShell>
+        <template #sidebar><Sidebar :active-branch-id="null" /></template>
+        <template #main><HomeWorkspaceView /></template>
+      </AppShell>
+    </div>
+    <main
+      v-else-if="frame.page === 'projects' || frame.page === 'importing'"
+      class="welcome first-use-projects absolute inset-0 flex overflow-hidden px-4"
+      :class="{ closing: frame.closingDialog }"
     >
-      <FirstUseHarnesses
-        :rows="rows"
-        :loading="scanning"
-        has-detected-harness
-        :harness-id="scanning ? '' : 'codex'"
-        :available="available"
-        :installable="() => true"
-      >
-        <template #install>
-          <div class="mt-1.5 text-xs text-[var(--text-secondary)]">
-            <ProgramProgress
-              v-if="frame.download && frame.download !== 'installed'"
-              :job="installJob(frame.download)"
-              compact
-              installing
-              disabled
-            />
-            <template v-else>
-              <p class="mb-1.5 text-[var(--text-muted)]">{{ tr('未安装') }}</p>
-              <Button size="sm" variant="outline" data-first-install>
-                <Download :size="14" />{{ tr('一键安装') }}
-              </Button>
-            </template>
-          </div>
-        </template>
-      </FirstUseHarnesses>
-      <div class="choice">
-        <div class="min-h-0 overflow-hidden">
-          <div
-            class="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] gap-3 border-t border-[var(--border-default)] pt-3"
+      <ProjectImportPanel v-model="projects" first-use :sources="sources" :disabled="false" />
+    </main>
+    <main v-else class="welcome absolute inset-0 flex px-4 py-8" :class="{ scanning }">
+      <div class="m-auto w-full max-w-[40rem]">
+        <header class="mb-6 text-center">
+          <img src="/favicon.svg" alt="" class="mx-auto mb-4 size-11" />
+          <h1 class="text-2xl font-medium tracking-tight">{{ tr('欢迎使用 Curio') }}</h1>
+        </header>
+        <section
+          class="rounded-3xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-7 shadow-sm"
+        >
+          <FirstUseHarnesses
+            :rows="rows"
+            :loading="scanning"
+            has-detected-harness
+            :harness-id="scanning ? '' : 'codex'"
+            :available="available"
+            :installable="() => true"
           >
-            <ModelEffortPicker
-              harness-id="codex"
-              :model="model.id"
-              :effort="model.default_effort"
-              embedded
-              form-fields
-            />
+            <template #install>
+              <div class="install mt-1.5 text-xs text-[var(--text-secondary)]">
+                <ProgramProgress
+                  v-if="frame.download && frame.download !== 'installed'"
+                  :job="installJob(frame.download)"
+                  compact
+                  installing
+                  disabled
+                />
+                <template v-else>
+                  <p class="mb-1.5 text-[var(--text-muted)]">{{ tr('未安装') }}</p>
+                  <Button size="sm" variant="outline" data-first-install>
+                    <Download :size="14" />{{ tr('一键安装') }}
+                  </Button>
+                </template>
+              </div>
+            </template>
+          </FirstUseHarnesses>
+          <div class="choice">
+            <div class="min-h-0 overflow-hidden">
+              <div
+                class="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] gap-3 border-t border-[var(--border-default)] pt-5"
+              >
+                <ModelEffortPicker
+                  harness-id="codex"
+                  :model="model.id"
+                  :effort="model.default_effort"
+                  embedded
+                  form-fields
+                />
+              </div>
+              <p class="mt-3 text-xs text-[var(--text-secondary)]">
+                {{ tr('使用连接') }} · {{ connections.codex }}
+              </p>
+              <Button class="mt-6 h-11 w-full rounded-xl" data-first-projects>
+                {{ tr('导入项目') }}<ArrowRight :size="16" />
+              </Button>
+            </div>
           </div>
-          <Button class="mt-4 h-11 w-full rounded-xl" data-first-projects>
-            {{ tr('导入项目') }}<ArrowRight :size="16" />
-          </Button>
-        </div>
+        </section>
       </div>
-    </section>
-  </main>
+    </main>
+  </Transition>
 </template>
 
 <style scoped>
@@ -134,6 +147,9 @@ watch(
 }
 .welcome :deep(progress::-webkit-progress-bar) {
   background: var(--border-default);
+}
+.welcome :deep(progress:indeterminate::-webkit-progress-bar) {
+  background: var(--text-primary);
 }
 .welcome :deep(progress::-webkit-progress-value) {
   border-radius: inherit;
@@ -153,58 +169,79 @@ watch(
 .scanning .choice {
   grid-template-rows: 0fr;
 }
-.welcome :deep(li:nth-child(2)) {
+/* Only the install controls need the extra row height. Return to the shared card size. */
+.scanning :deep(li) {
+  min-height: 78px;
+}
+.welcome :deep(.harness-card-uninstalled) {
   min-height: 112px;
 }
-.scanning :deep(li:nth-child(2)) {
-  min-height: 76px;
-}
-.focused :deep(li:not(:nth-child(2))),
-.focused .choice,
-.focused header,
-.focused :deep(h2) {
-  opacity: 0.42;
-}
-.focused :deep(li:nth-child(2)) {
-  border-color: #ffffff52;
-  box-shadow: 0 12px 32px #0004;
-  transform: scale(1.04);
-  z-index: 1;
-}
-@media (min-width: 640px) and (pointer: coarse) {
-  .projects :deep(section) {
-    padding-block: 18px;
-  }
-}
 @media (prefers-reduced-motion: no-preference) {
+  .install {
+    overflow: hidden;
+    animation: expand 420ms var(--ease-standard);
+  }
+  @keyframes expand {
+    from {
+      max-height: 25px;
+    }
+    to {
+      max-height: 72px;
+    }
+  }
   .choice,
-  .welcome header,
-  .welcome :deep(h2),
   .welcome :deep(li) {
     transition:
-      opacity 360ms,
-      min-height 420ms var(--ease-standard),
-      grid-template-rows 420ms var(--ease-standard),
-      transform 420ms var(--ease-standard),
+      min-height 460ms var(--ease-standard),
+      grid-template-rows 460ms var(--ease-standard),
       border-color 320ms,
-      box-shadow 360ms;
+      background-color 320ms;
   }
-  .projects,
-  .result :deep(.project-block),
-  .result :deep([data-branch-id]) {
-    animation: reveal 400ms var(--ease-standard) backwards;
+  .step-enter-active,
+  .step-leave-active {
+    transition:
+      opacity 380ms ease,
+      transform 460ms var(--ease-standard);
   }
-  .result :deep([data-branch-id]) {
-    animation-delay: 360ms;
+  .step-enter-from {
+    opacity: 0;
+    transform: translateX(40px);
   }
-  .result :deep(.project-block:not(:first-child)) {
-    animation-delay: 510ms;
+  .step-leave-to {
+    opacity: 0;
+    transform: translateX(-40px);
   }
 }
-@keyframes reveal {
+</style>
+
+<style>
+/* The real session dialog teleports to the isolated document body. */
+@media (prefers-reduced-motion: no-preference) {
+  body:has(.first-use-projects) [role='dialog'] {
+    animation: first-use-open 260ms ease-out;
+    transition: opacity 200ms ease;
+  }
+  body:has(.first-use-projects.closing) [role='dialog'] {
+    opacity: 0;
+  }
+}
+@keyframes first-use-open {
   from {
     opacity: 0;
-    transform: translateY(10px);
+  }
+}
+/* A touch screen can host this desktop recording. Keep its controls at mouse size. */
+@media (pointer: coarse) {
+  .first-use-projects .session-button {
+    height: 2rem;
+  }
+  body:has(.first-use-projects) .filters button,
+  body:has(.first-use-projects) .recent-picker button {
+    min-width: 0;
+    min-height: 0;
+  }
+  body:has(.first-use-projects) .recent-picker + button {
+    height: 1.75rem;
   }
 }
 </style>

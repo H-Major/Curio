@@ -17,9 +17,17 @@ export function useTourPointer(stage: Ref<HTMLElement | undefined>, locate = loc
     if (!root || !pointer.target) return;
     const element = locate(root, pointer.target, pointer.touching);
     if (!element) return;
-    const bounds = root.getBoundingClientRect();
     const box = element.getBoundingClientRect();
     const view = element.ownerDocument.defaultView;
+    // When the pointer rides inside the zooming desktop, both already share iframe coordinates.
+    if (view?.frameElement?.parentElement === root) {
+      pointer.position = {
+        left: box.left + box.width / 2 + 'px',
+        top: box.top + box.height / 2 + 'px',
+      };
+      return;
+    }
+    const bounds = root.getBoundingClientRect();
     const frame = view?.frameElement?.getBoundingClientRect();
     const scale = frame && view?.innerWidth ? frame.width / view.innerWidth : 1;
     const rect = frame

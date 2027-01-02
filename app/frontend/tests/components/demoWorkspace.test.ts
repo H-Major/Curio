@@ -131,12 +131,13 @@ it('隔离工作区用真实侧栏、消息和输入框呈现合成会话，未�
   }
 });
 
-it('首次使用演示保留一键安装入口，侧栏展示同一批导入会话', async () => {
+it('首次使用演示在同一桌面窗口完成安装和导入，侧栏展示所选会话', async () => {
   const frame = document.createElement('iframe') as DemoFrame;
   document.body.append(frame);
   const scene = initialScene();
   const html = document.documentElement;
   const original = [html.className, html.lang];
+  const chrome = html.dataset.curioChrome;
   const fetch = vi.fn();
   vi.stubGlobal('fetch', fetch);
   async function render(firstUse: NonNullable<DemoState['firstUse']>) {
@@ -147,10 +148,17 @@ it('首次使用演示保留一键安装入口，侧栏展示同一批导入会�
     await mountDemo(frame);
     await render({ page: 'connections', download: 0 });
     const root = document.getElementById('root')!;
+    const desktop = root.querySelector('.machine-shell');
+    expect(desktop).not.toBeNull();
+    expect(html.dataset.curioChrome).toBe('macos');
     expect(root.querySelector('[data-first-install]')).not.toBeNull();
     await render({ page: 'connections', download: 52 });
     expect(root.querySelector('progress')?.value).toBe(0.52);
+    await render({ page: 'connections', download: 'installed' });
+    expect(root.querySelector('[data-first-install], progress')).toBeNull();
+    expect(root.querySelector('[data-first-projects]')).not.toBeNull();
     await render({ page: 'projects', download: 'installed' });
+    expect(root.querySelector('.machine-shell')).toBe(desktop);
     root.querySelector<HTMLButtonElement>('.session-button')!.click();
     await vi.dynamicImportSettled();
     await flushPromises();
@@ -159,7 +167,9 @@ it('首次使用演示保留一键安装入口，侧栏展示同一批导入会�
     );
     expect(names.length).toBeGreaterThan(1);
     await render({ page: 'sidebar', download: 'installed' });
-    const chats = root.querySelectorAll('.project-block [data-branch-id]');
+    expect(root.querySelector('.machine-shell')).toBe(desktop);
+    expect(root.querySelector('[data-testid="home-workspace"]')).not.toBeNull();
+    const chats = root.querySelectorAll('[data-testid="desktop-sidebar"] [data-branch-id]');
     expect(chats).toHaveLength(names.length);
     names.forEach((name, i) => expect(chats[i].textContent).toContain(name));
     expect(fetch).not.toHaveBeenCalled();
@@ -168,6 +178,8 @@ it('首次使用演示保留一键安装入口，侧栏展示同一批导入会�
     frame.remove();
     document.getElementById('root')?.remove();
     [html.className, html.lang] = original;
+    if (chrome === undefined) delete html.dataset.curioChrome;
+    else html.dataset.curioChrome = chrome;
     vi.unstubAllGlobals();
   }
 });

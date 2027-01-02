@@ -1,7 +1,11 @@
 // Keep the tour's vocabulary outside production controls.
 const selectors: Record<string, string> = {
   detected: '.welcome .harness-status',
-  connection: '.welcome li:nth-child(2) .harness-status',
+  installer: '.welcome .harness-card-uninstalled',
+  album: '.project-block:first-child',
+  firstSidebar: '.desktop-sidebar',
+  summary: '.welcome section',
+  sessionDialog: '.curio-modal-panel',
   install: '[data-first-install]',
   projects: '[data-first-projects]',
   sessions: '.project-list .session-button',

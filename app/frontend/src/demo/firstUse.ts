@@ -5,7 +5,7 @@ import type { Installation } from '@/types/versions';
 export type FirstUseFrame = {
   page: 'scan' | 'connections' | 'projects' | 'importing' | 'sidebar';
   download: number | 'installed';
-  focus?: boolean;
+  closingDialog?: boolean;
 };
 
 export const sources = ['codex', 'opencode', 'antigravity'];
@@ -25,7 +25,7 @@ export function sessionIndex(tr: (text: string) => string): LocalSession[] {
   }));
 }
 
-// The same directory names, source icons and chat titles survive the cut to the sidebar.
+// The same directory names, source icons and chat titles carry through to the sidebar.
 export function importProjects(tr: (text: string) => string) {
   return [
     { id: 'night-sky', name: tr('星空相册'), color: '#95acff', from: sources, sessions: albums },
