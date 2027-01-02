@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [0.5.11] - 2027-01-02
+
+Stop Curio and back up your instance before upgrading. Update self-hosted relays to refresh the embedded workspace. No database migration is required.
+
+### Added
+
+- Select Custom service in the provider list under Settings → API Key. Enter a public HTTPS URL, protocol and key to load the model list. If discovery fails, enter a model ID manually.
+
+### Changed
+
+- Raised the cumulative GIF preview limit to one billion pixels across all frames. Existing attachments keep their preview status.
+- Side chats follow the main conversation’s font size and line height. Characters in the thinking indicator bounce in sequence.
+- The website now shows first-time setup and session import, updates the cross-device collaboration and remote tools demos, and fixes an obscured device picker on phones.
+
+### Fixed
+
+- Remote workspaces restore subscriptions and catch up on missed answers after reconnecting or returning to the foreground. Visible tasks with prolonged gaps in updates are checked automatically. Drafts are preserved and questions are never resubmitted during recovery.
+
 ## [0.5.10] - 2027-01-02
 
 Stop Curio and back up your instance before upgrading. The official relay has moved to [link.curio.net.cn](https://link.curio.net.cn/connect). The previous endpoint is retired. Saved addresses stay unchanged. If you used the previous address, sign out of the relay, restore the default URL under Server options and sign back in. Update self-hosted relays for the embedded workspace.

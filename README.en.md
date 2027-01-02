@@ -4,7 +4,7 @@
   <p><strong>An open-source, self-hosted personal AI workspace.</strong></p>
   <p>Connect your AI agents.</p>
   <p>
-    <a href="CHANGELOG.md"><img alt="Version 0.5.10" src="docs/assets/badges/version.svg" height="28" /></a>
+    <a href="CHANGELOG.md"><img alt="Version 0.5.11" src="docs/assets/badges/version.svg" height="28" /></a>
     <a href="LICENSE.txt"><img alt="License AGPL V3" src="docs/assets/badges/license.svg" height="28" /></a>
     <a href="#quick-start"><img alt="Platform Windows, Linux, WSL and macOS" src="docs/assets/badges/platforms.svg" height="28" /></a>
     <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="docs/assets/badges/acp.svg" height="28" /></a>
@@ -66,15 +66,15 @@ Curio detects local installations of **Codex**, **OpenCode**, **Antigravity**, a
 
 <a id="download"></a>
 
-## Download Curio v0.5.10
+## Download Curio v0.5.11
 
-Download the [v0.5.10 stable release](https://github.com/H-Major/Curio/releases/tag/v0.5.10) below. Stop Curio and back up your instance before upgrading. In the desktop window, open **设置 → 检查更新** to check for updates or turn off automatic downloads and installation separately. Both are enabled by default. In a local browser, check for updates under **设置 → 本地访问密码**.
+Download the [v0.5.11 stable release](https://github.com/H-Major/Curio/releases/tag/v0.5.11) below. Stop Curio and back up your instance before upgrading. In the desktop window, open **设置 → 检查更新** to check for updates or turn off automatic downloads and installation separately. Both are enabled by default. In a local browser, check for updates under **设置 → 本地访问密码**.
 
 | Platform | Recommended | Other formats |
 | --- | --- | --- |
-| Windows x64 | [![Installer EXE](https://img.shields.io/badge/Installer%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.10/Curio-0.5.10-windows-x64-setup.exe) | [![Portable ZIP](https://img.shields.io/badge/Portable%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.10/Curio-0.5.10-windows-x64-portable.zip) |
-| macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.10/Curio-0.5.10-macos-arm64.dmg) | |
-| Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.10/Curio-0.5.10-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.10/Curio-0.5.10-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.10/Curio-0.5.10-linux-x86_64.tar.gz) |
+| Windows x64 | [![Installer EXE](https://img.shields.io/badge/Installer%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.11/Curio-0.5.11-windows-x64-setup.exe) | [![Portable ZIP](https://img.shields.io/badge/Portable%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.11/Curio-0.5.11-windows-x64-portable.zip) |
+| macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.11/Curio-0.5.11-macos-arm64.dmg) | |
+| Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.11/Curio-0.5.11-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.11/Curio-0.5.11-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.11/Curio-0.5.11-linux-x86_64.tar.gz) |
 
 ## Quick start
 
