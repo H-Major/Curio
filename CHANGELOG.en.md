@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.5.14] - 2027-01-02
+
+Stop Curio and back up your instance before upgrading. Back up and upgrade self-hosted relays first to enable QR sign-in and the new download list. Upgrading from v0.5.13 requires no new database migration. If you are running an earlier version, follow the v0.5.13 upgrade notes below.
+
+### Added
+
+- Open the phone and browser connection option in the desktop computer picker. Scan an automatically refreshed QR code to open the local workspace without typing a password. Browser sign-in keeps you signed in by default.
+- Windows and Linux support ARM64 packages and updates for the installed architecture. There are 11 packages across three platforms. Linux and macOS users can copy a one-line desktop install command from the website.
+
+### Changed
+
+- The computer picker shows the OS, connection type, and latency in separate columns. The desktop app saves sidebar width locally and preserves the layout when switching computers.
+- Local dictation sends PCM audio directly. Refined API key and unknown-model icons, the right sidebar transition, and Windows caption button hover styling.
+
 ## [0.5.13] - 2027-01-02
 
 Stop Curio and back up your instance. **Upgrade the relay first, then update every computer. Older clients cannot relay traffic through the new server.** Before upgrading a self-hosted relay, stop it and back up its configuration and full data directory. The first start migrates the database to r0007, preserves monthly usage and starts daily accounting. To roll back, restore the previous binary and its matching backup together.
