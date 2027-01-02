@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { inject } from 'vue';
-import { Download, PackageOpen, LoaderCircle } from 'lucide-vue-next';
+import { inject, useId } from 'vue';
+import { Download, LoaderCircle } from 'lucide-vue-next';
 import { updatesKey } from '@/composables/useClientUpdates';
 const updates = inject(updatesKey, null);
+const installMaskId = useId();
 </script>
 <template>
   <template v-if="updates?.label.value">
@@ -33,7 +34,26 @@ const updates = inject(updatesKey, null);
       @click="updates.primary"
     >
       <LoaderCircle v-if="updates.pending.value === '/prepare'" :size="18" class="animate-spin" />
-      <PackageOpen v-else-if="updates.state.value?.phase === 'ready'" :size="19" />
+      <svg
+        v-else-if="updates.state.value?.phase === 'ready'"
+        width="19"
+        height="19"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+      >
+        <mask :id="installMaskId">
+          <rect width="24" height="24" fill="white" />
+          <path
+            d="M6.7 11.4 12 6.1l5.3 5.3M12 6.8v11"
+            fill="none"
+            stroke="black"
+            stroke-width="3"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </mask>
+        <circle cx="12" cy="12" r="11" fill="currentColor" :mask="`url(#${installMaskId})`" />
+      </svg>
       <Download v-else :size="19" />
     </button>
   </template>
