@@ -138,7 +138,7 @@ defineExpose({ element });
   -webkit-user-select: none;
 }
 :root[data-curio-chrome='macos'] .machine-strip {
-  margin-inline: max(84px, var(--traffic-lights-end, 68px) + 12px) 64px;
+  margin-inline: max(var(--machine-strip-start, 0px), 84px, var(--traffic-lights-end, 68px) + 12px) 64px;
 }
 :root[data-curio-chrome='windows'] .machine-strip {
   position: fixed;
@@ -148,7 +148,7 @@ defineExpose({ element });
   max-width: calc(100% - var(--machine-strip-start, 0px) - var(--native-caption-width, 200px));
 }
 /* A disconnected workspace has no sidebar and may follow a wider one. */
-:root[data-curio-chrome='windows']
+:root[data-curio-chrome]
   .machine-shell:not(:has(> .frame:not([inert]) .workspace-shell))
   .machine-strip {
   --machine-strip-start: 0px;

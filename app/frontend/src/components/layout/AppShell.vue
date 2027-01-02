@@ -57,7 +57,7 @@ onMounted(() => {
   const shell = column?.closest<HTMLElement>('.machine-shell');
   if (!column || !shell || typeof ResizeObserver === 'undefined') return;
   observeColumn = new ResizeObserver(() => {
-    if (document.documentElement.dataset.curioChrome !== 'windows') return;
+    if (!document.documentElement.dataset.curioChrome) return;
     const rect = column.getBoundingClientRect();
     if (rect.width) shell.style.setProperty('--machine-strip-start', rect.left + 'px');
   });
@@ -214,7 +214,7 @@ defineExpose({
       >
         <template v-if="!isCollapsed || visible || collapsing">
           <div
-            class="relative flex h-[var(--workspace-header-height)] shrink-0 items-center pr-2 pl-6"
+            class="relative flex h-[var(--workspace-header-height)] shrink-0 items-center pr-2 pl-[var(--sidebar-content-inset)]"
           >
             <Button
               v-if="visible"
@@ -303,7 +303,7 @@ defineExpose({
           aria-label="对话导航抽屉"
         >
           <div
-            class="flex h-[var(--workspace-header-height)] shrink-0 items-center justify-between pr-2 pl-6"
+            class="flex h-[var(--workspace-header-height)] shrink-0 items-center justify-between pr-2 pl-[var(--sidebar-content-inset)]"
           >
             <button
               v-if="remote"

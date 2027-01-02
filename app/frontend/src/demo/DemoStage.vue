@@ -171,7 +171,7 @@ watch(
   position: fixed;
   z-index: 170;
   top: calc(var(--window-top) / 2 - 6px);
-  left: 16px;
+  left: var(--sidebar-content-inset);
   pointer-events: none;
   width: 12px;
   height: 12px;

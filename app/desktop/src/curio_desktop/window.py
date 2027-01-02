@@ -13,15 +13,18 @@ from . import fonts
 from .control import activate, owner, running, tray_running
 from .policy import Launch, external, geometry, private, profile
 
-READY = """((chrome, trafficLightsEnd) => {
+READY = """((chrome, trafficLightsStart, trafficLightsEnd) => {
     const page = document.querySelector('[data-curio-page]');
     if (!page) return '';
     const root = document.documentElement;
     root.dataset.curioDesktop = '';
     if (chrome && !root.dataset.curioChrome) {
         root.dataset.curioChrome = chrome;
-        if (chrome === 'macos' && trafficLightsEnd) {
-            root.style.setProperty('--traffic-lights-end', trafficLightsEnd + 'px');
+        if (chrome === 'macos') {
+            if (trafficLightsStart > 0)
+                root.style.setProperty('--traffic-lights-start', trafficLightsStart + 'px');
+            if (trafficLightsEnd > 0)
+                root.style.setProperty('--traffic-lights-end', trafficLightsEnd + 'px');
         }
         if (chrome === 'windows') {
             const sync = () => {
@@ -51,6 +54,7 @@ class Client:
     def __init__(self, launch: Launch):
         self.launch = launch
         self.chrome = ""
+        self.traffic_lights_start = 0
         self.traffic_lights_end = 0
         self.ready = threading.Event()
         self.hidden = threading.Event()
@@ -172,7 +176,10 @@ class Client:
 
     def loaded(self):
         # Reapply the UI-only hint after a full page reload. No Python API is exposed.
-        inspect_page = f"{READY}({json.dumps(self.chrome)}, {self.traffic_lights_end})"
+        inspect_page = (
+            f"{READY}({json.dumps(self.chrome)}, "
+            f"{self.traffic_lights_start}, {self.traffic_lights_end})"
+        )
         if self.ready.is_set():
             self.window.run_js(inspect_page)
             return

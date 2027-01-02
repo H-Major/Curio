@@ -106,13 +106,17 @@ def install(client):
             # background drags. AppKit handles the empty titlebar as usual.
             window.setMovableByWindowBackground_(False)
             client.chrome = "macos"
-            # The normal left inset is sufficient on compact toolbars. Account
-            # for larger native controls without moving or replacing them.
+            # Align the sidebar with the close button and keep tabs clear of
+            # zoom even when the sidebar is collapsed. Leave both native.
             with suppress(Exception):
                 window.contentView().superview().layoutSubtreeIfNeeded()
                 zoom = window.standardWindowButton_(AppKit.NSWindowZoomButton)
                 frame = zoom.convertRect_toView_(zoom.bounds(), None)
                 client.traffic_lights_end = round(frame.origin.x + frame.size.width)
+            with suppress(Exception):
+                close = window.standardWindowButton_(AppKit.NSWindowCloseButton)
+                frame = close.convertRect_toView_(close.bounds(), None)
+                client.traffic_lights_start = round(frame.origin.x)
         except Exception:  # noqa: BLE001 - leave a working standard window
             window.setToolbar_(None)
             window.setStyleMask_(mask)
