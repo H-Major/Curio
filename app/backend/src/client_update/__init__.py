@@ -550,8 +550,9 @@ class Updates(Handoff):
                 ),
             )
         finally:
-            self.checker = None
-            self.changed()
+            if self.checker is asyncio.current_task():
+                self.checker = None
+                self.changed()
 
     def select(self, result, target, etag):
         old = self.candidate

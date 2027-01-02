@@ -206,7 +206,7 @@ class Handoff:
         await self.idle(who)
         self.auth.check_live(who)
         self.match(key)
-        require(self.ready() and not self.checker, "STATE_CONFLICT")
+        require(self.ready(), "UPDATE_CHANGED")
         require(not automatic or self.s["auto_install"], "STATE_CONFLICT")
         token, until = str(uuid4()), time.time() + 120
         self.confirmations = {
@@ -242,7 +242,7 @@ class Handoff:
             and confirm.until > time.time(),
             "CONFIRMATION_EXPIRED",
         )
-        require(self.ready() and not self.checker, "STATE_CONFLICT")
+        require(self.ready(), "UPDATE_CHANGED")
         # Accept consent atomically. Drain ordinary requests during preparation.
         self.check_activity(who)
         no_open = os.getenv("CURIO_NO_OPEN") == "1"
@@ -266,6 +266,10 @@ class Handoff:
         write(path, op)
         self.op = op
         self.confirmations.clear()
+        # The handoff rechecks the confirmed release before stopping the service.
+        if self.checker:
+            self.checker.cancel()
+            self.checker = None
         self.s.update(last_operation=key, error=None)
         self.changed()
         self.install_task = asyncio.create_task(self.handoff(path, who))

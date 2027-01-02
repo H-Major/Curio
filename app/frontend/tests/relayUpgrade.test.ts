@@ -7,9 +7,11 @@ import { Gateway, RemoteError, version } from '@/remote/protocol';
 import { newerRelay, possibleMismatch } from '@/remote/upgrade';
 import { provideClientUpdates } from '@/composables/useClientUpdates';
 import ClientUpdatePrompt from '@/components/modals/ClientUpdatePrompt.vue';
+import { responseError } from '@/api/errors';
 import { useAuthStore } from '@/stores/auth';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
+import { clearToasts, useToasts } from '@/lib/toast';
 import { workspacePinia } from './workspaceAccount';
 
 afterEach(() => {
@@ -162,5 +164,64 @@ it.each([
     app.unmount();
     server.clearAllTimers();
     HTMLDialogElement.prototype.showModal = original;
+  }
+});
+
+it.each(['/prepare', '/install'])('其他窗口已经开始安装时静默同步 · %s', async (path) => {
+  const pinia = workspacePinia();
+  const server = new MockCurioServer({ persist: false });
+  setTransportForTest(server, pinia);
+  const auth = useAuthStore(pinia);
+  if (auth.view?.state !== 'authenticated') throw Error();
+  auth.view.permissions.push('host.update');
+  let snapshot = {
+    revision: 1,
+    phase: 'ready',
+    actions: ['prepare'],
+    checking: true,
+    candidate: { candidate_id: 'asset', version: '88.0.0', size_bytes: 100 },
+  };
+  const update = vi.spyOn(auth.client, 'clientUpdate').mockImplementation(async (suffix) => {
+    if (suffix === path) {
+      snapshot = { ...snapshot, revision: 2, phase: 'preparing', actions: [], checking: false };
+      throw responseError(409, { code: 'STATE_CONFLICT' });
+    }
+    if (suffix === '/prepare') {
+      return {
+        candidate_id: 'asset',
+        confirmation_id: 'confirmation',
+        expires_at: new Date(Date.now() + 120_000).toISOString(),
+      };
+    }
+    return snapshot;
+  });
+  let updates!: ReturnType<typeof provideClientUpdates>;
+  const app = mount(
+    {
+      setup() {
+        updates = provideClientUpdates(() => false);
+        return () => h('div');
+      },
+    },
+    { global: { plugins: [pinia] } },
+  );
+  try {
+    clearToasts();
+    await flushPromises();
+    updates.primary();
+    await flushPromises();
+    if (path === '/install') {
+      expect(updates.consent.value?.confirmation_id).toBe('confirmation');
+      updates.confirm();
+      await flushPromises();
+    }
+    expect(update.mock.calls.filter(([suffix]) => suffix === path)).toHaveLength(1);
+    expect(updates.state.value?.phase).toBe('preparing');
+    expect(updates.warning.value).toBe('');
+    expect(useToasts().items).toHaveLength(0);
+  } finally {
+    app.unmount();
+    server.clearAllTimers();
+    clearToasts();
   }
 });

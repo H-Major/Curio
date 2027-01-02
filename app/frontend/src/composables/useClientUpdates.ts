@@ -243,9 +243,11 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
       }
     } catch (error) {
       if (turn !== epoch) return;
-      warning.value = error instanceof ApiError ? updateMessage(error) : '操作未完成，请稍后重试。';
-      if (path === '/prepare' || path === '/install' || path === '/download')
-        pushToast(warning.value, { variant: 'warning' });
+      const installing = path === '/prepare' || path === '/install';
+      if (!(installing && error instanceof ApiError && error.code === 'STATE_CONFLICT')) {
+        warning.value = error instanceof ApiError ? updateMessage(error) : '操作未完成，请稍后重试。';
+        if (installing || path === '/download') pushToast(warning.value, { variant: 'warning' });
+      }
       await refresh();
     } finally {
       if (turn === epoch) pending.value = '';

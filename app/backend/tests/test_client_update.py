@@ -256,9 +256,21 @@ def test_local_download_consent_and_replay(tmp_path, monkeypatch):
         key = str(uuid4())
         headers = {"Idempotency-Key": key}
         denied(act("/install", "POST", data, **headers), 409, "CONFIRMATION_EXPIRED")
-        data = confirm()
-        denied(act("/install", "POST", data), 428, "PRECONDITION_REQUIRED")
-        assert ok(act("/install", "POST", data, **headers), 202)["operation_id"] == key
+
+        async def stalled_check(_etag=None):
+            await asyncio.Future()
+
+        with monkeypatch.context() as m:
+            m.setattr(service.source, "latest", stalled_check)
+            assert ok(act("/check", "POST", {}), 202)["checking"]
+            checker = service.checker
+            data = confirm()
+            assert ok(act())["checking"]
+            denied(act("/install", "POST", data), 428, "PRECONDITION_REQUIRED")
+            assert ok(act("/install", "POST", data, **headers), 202)["operation_id"] == key
+            assert not ok(act())["checking"]
+            assert checker.cancelled()
+
         assert ok(act("/operations/" + key))["status"] == "failed"
         assert ok(act("/install", "POST", data, **headers))["status"] == "failed"
         denied(act("/install", "POST", confirm(), **headers), 409, "KEY_CONFLICT")
