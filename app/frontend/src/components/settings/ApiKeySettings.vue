@@ -4,6 +4,7 @@ import { Check, LoaderCircle, Ellipsis, RefreshCw, CircleAlert } from 'lucide-vu
 import { harnessLabel } from '@/lib/harnessLabel';
 import KeyProviderPicker from './KeyProviderPicker.vue';
 import ApiKeyInput from './ApiKeyInput.vue';
+import Input from '@/components/ui/Input.vue';
 import Button from '@/components/ui/Button.vue';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
@@ -23,6 +24,14 @@ const {
   pinned,
   actions,
   provider,
+  providers,
+  custom,
+  protocol,
+  address,
+  destination,
+  manual,
+  modelId,
+  modelError,
   key,
   mode,
   selected,
@@ -51,7 +60,7 @@ function showDetails(h: string) {
   detail.value = h;
   void nextTick(() => details.value?.scrollIntoView?.({ block: 'nearest' }));
 }
-const host = computed(() => choice.value && new URL(choice.value.url).hostname);
+const host = computed(() => choice.value?.url && new URL(choice.value.url).hostname);
 const form = ref<HTMLFormElement>();
 const fixed = computed(() => actions.busy || !!retry.value.length);
 const title = computed(
@@ -80,13 +89,49 @@ watch(
         <div class="min-w-0 space-y-1.5">
           <span class="text-xs text-[var(--text-secondary)]">供应商</span>
           <KeyProviderPicker
-            :providers="page?.providers ?? []"
+            :providers="providers"
             :choice="choice"
             :readonly="!!original"
             :disabled="fixed"
             @choose="choose"
           />
         </div>
+        <template v-if="custom">
+          <div class="min-w-0 space-y-1.5">
+            <label for="key-protocol" class="text-xs text-[var(--text-secondary)]">接口格式</label>
+            <select
+              id="key-protocol"
+              v-model="protocol"
+              class="curio-select h-10 w-full pl-3"
+              :disabled="fixed"
+            >
+              <option value="openai_chat">OpenAI 兼容（Chat Completions）</option>
+              <option value="anthropic_messages">Anthropic Messages</option>
+            </select>
+          </div>
+          <div class="min-w-0 space-y-1.5">
+            <label for="key-service-url" class="text-xs text-[var(--text-secondary)]"
+              >服务地址（Base URL）</label
+            >
+            <Input
+              id="key-service-url"
+              v-model="address"
+              type="url"
+              class="h-10"
+              required
+              maxlength="2048"
+              autocomplete="off"
+              autocapitalize="off"
+              :spellcheck="false"
+              :placeholder="
+                protocol === 'openai_chat'
+                  ? 'https://api.example.org/v1'
+                  : 'https://api.example.org'
+              "
+              :disabled="fixed"
+            />
+          </div>
+        </template>
         <div class="min-w-0 space-y-1.5">
           <label for="managed-key" class="text-xs text-[var(--text-secondary)]">{{
             mode === 'replace' ? '新 API Key' : 'API Key'
@@ -104,6 +149,41 @@ watch(
       <p v-if="key && !/^[!-~]{1,8192}$/.test(key)" class="text-xs text-[var(--status-danger)]">
         请检查 Key 是否含空格、非英文符号或超过长度限制。
       </p>
+      <div v-if="custom" class="space-y-2">
+        <p v-if="address && !destination" class="text-xs text-[var(--status-danger)]">
+          请填写公网 HTTPS 服务地址，不含密钥、查询参数或片段。
+        </p>
+        <p v-else-if="destination" class="meta break-all">对话请求地址 {{ destination }}</p>
+        <p v-if="modelError" role="alert" class="text-xs text-[var(--status-danger)]">
+          {{ modelError }}
+        </p>
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <label v-if="manual" for="key-model-id" class="text-[var(--text-secondary)]"
+            >模型 ID</label
+          >
+          <span v-else class="text-[var(--text-secondary)]">配置时自动获取模型列表</span>
+          <button
+            type="button"
+            class="cursor-pointer underline underline-offset-2"
+            :disabled="fixed"
+            @click="manual = !manual"
+          >
+            {{ manual ? '改为自动获取' : '手动填写模型 ID' }}
+          </button>
+        </div>
+        <Input
+          v-if="manual"
+          id="key-model-id"
+          v-model="modelId"
+          class="h-10"
+          placeholder="填写服务商提供的模型 ID"
+          autocomplete="off"
+          autocapitalize="off"
+          :spellcheck="false"
+          :disabled="fixed"
+          required
+        />
+      </div>
       <fieldset v-if="choice" class="min-w-0 space-y-2">
         <legend class="text-xs text-[var(--text-secondary)]">应用到</legend>
         <div class="flex flex-wrap gap-2">
@@ -139,7 +219,7 @@ watch(
             </button>
           </template>
         </div>
-        <div class="meta break-all">服务主机 {{ host }}</div>
+        <div v-if="host" class="meta break-all">服务主机 {{ host }}</div>
         <p v-if="provider.startsWith('opencode')" class="meta">
           OpenCode 使用工作区 Key，模型按 Go 或 Zen 标明来源。DeepSeek 使用所选套餐。
         </p>

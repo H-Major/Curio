@@ -35,6 +35,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   TUNNEL_PORT_ENV_OVERRIDE: '当前转发端口由启动参数 CURIO_TUNNEL_PORT 指定，取消该环境变量并重启 Curio 后才能在页面修改。',
   CONNECTION_BUSY: '这个连接正在使用中，请等当前操作完成后再试。',
   CONNECTION_CHECK_TIMEOUT: '检查连接超时，请检查运行 Curio 的电脑网络是否正常。',
+  CUSTOM_MODELS_UNAVAILABLE: '无法获取模型列表，请检查服务地址和 Key，或手动填写模型 ID。',
   CONNECTION_CATALOG_TIMEOUT: '拉取模型列表或检查账号超时，请检查运行电脑的网络和代理。',
   CONNECTION_REFRESH_TIMEOUT: '刷新账号授权超时，请检查运行电脑的网络连接。',
   CONNECTION_PROGRAM_TIMEOUT: '检查程序超时了，请确认电脑上的程序能正常运行后再试。',

@@ -306,9 +306,17 @@ export class MockIdentityServer {
       const targetKey = /^\/connection\/([^/]+)\/api-key$/.exec(route)?.[1];
       if (targetKey && method === 'POST') {
         if (owner.role !== 'admin') return denied();
-        const { key, provider, source, replace_id, remove_id } = payload;
+        const { key, provider, source, replace_id, remove_id, custom } = payload;
         const state = this.keys.harnesses[targetKey];
-        if (!this.keys.providers.some((p) => p.id === provider && p.targets.includes(targetKey)))
+        if (custom) {
+          if (
+            provider !== 'custom' || !key || source || replace_id || remove_id ||
+            !['opencode', 'dsh'].includes(targetKey) ||
+            !['openai_chat', 'anthropic_messages'].includes(custom.protocol) ||
+            (targetKey === 'opencode' && custom.protocol !== 'openai_chat') ||
+            !custom.base_url?.startsWith('https://')
+          ) return denied('VALIDATION_ERROR', 422);
+        } else if (!this.keys.providers.some((p) => p.id === provider && p.targets.includes(targetKey)))
           return absent();
         const old = state.entries.find((e) => e.id === (replace_id || remove_id));
         if ((replace_id || remove_id) && old?.provider !== provider) return absent();
@@ -321,7 +329,8 @@ export class MockIdentityServer {
               (e) => e.id === source.id && e.provider === provider,
             );
           if (!prior && !key) return denied();
-          const group = prior?.group ?? (await fixtureTag(provider + key));
+          const destination = custom ? [provider, custom.protocol, custom.base_url] : [provider];
+          const group = prior?.group ?? (await fixtureTag(JSON.stringify([...destination, key])));
           if (state.entries.some((e) => e.group === group)) return ok(state);
           state.entries.push({
             id: id(),
@@ -329,7 +338,7 @@ export class MockIdentityServer {
             provider,
             revision: 1,
             enabled: true,
-            alias: provider, origin: null, shareable: true,
+            alias: custom ? '自定义服务' : provider, origin: null, shareable: !custom,
             suffix: prior?.suffix ?? (key.length >= 12 ? key.slice(-4) : ''),
           });
         }

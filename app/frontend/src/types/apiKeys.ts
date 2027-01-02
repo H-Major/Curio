@@ -24,7 +24,13 @@ export interface KeyPage {
   providers: KeyProvider[];
   harnesses: Record<string, KeyState>;
 }
+export interface CustomService {
+  base_url: string;
+  protocol: 'openai_chat' | 'anthropic_messages';
+  model_id?: string;
+}
 export interface KeyChange {
+  custom?: CustomService;
   provider: string;
   key?: string;
   replace_id?: string;

@@ -442,9 +442,13 @@ class Connections:
         self.remember(grant, saved, result)
         return saved
 
-    async def connect(self, grant, secret, *, recheck=None):
+    async def connect(self, grant, secret, *, recheck=None, initial_models=None):
         async def work():
             check_duplicate(grant.check(), grant.profile, grant.cid)
+            if initial_models:
+                models = await initial_models(grant.operation())
+                grant.check()
+                grant.profile = grant.profile.model_copy(update={"models": models})
             result = await self.driver.inspect(grant.operation(), secret)
             grant.check()
             first_login = (

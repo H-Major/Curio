@@ -109,6 +109,7 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | Antigravity | [Google 官方图标](https://antigravity.google/favicon.svg) · [全彩素材](https://antigravity.google/press/) | [Google 品牌指南](https://about.google/brand-resource-center/guidance/) |
 | DeepSeek Harness | [DeepSeek 官方源码](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/web/public/favicon.svg) · [官网 Harness 标签图标](https://deepseek.com/harness/favicon.svg) | [仓库 MIT](license/assets/deepseek-harness.txt) |
 | [四款 Harness 单色图标](app/frontend/src/assets/icons/harness/mono) | [LobeHub Icons 1.107.0](https://www.npmjs.com/package/@lobehub/icons-static-svg/v/1.107.0) 的 Codex、OpenCode、Antigravity 和 DeepSeek 原始 SVG | [MIT](license/assets/lobehub-icons.txt) |
+| [南京航空航天大学校徽](app/frontend/src/assets/icons/providers/nuaa.svg) | [南京航空航天大学官方校标素材](https://vi.nuaa.edu.cn/2020/0618/c12488a204768/page.htm)中的「南航VI-04标志及释义」AI 文件。Curio 提取蓝色校徽路径，略加线宽并加白色圆角底 | [南航视觉形象识别系统使用规范](https://vi.nuaa.edu.cn/2020/0619/c12488a205427/page.htm) |
 
 [介绍页页眉](app/frontend/src/components/intro/shared/IntroContent.vue)使用 GitHub, Inc. 的[白色 Invertocat](app/frontend/src/components/intro/github-invertocat-white.svg)链接至项目仓库。原始 SVG 来自 [GitHub 官方品牌包](https://brand.github.com/GitHub_Logos.zip)中的 `GitHub_Invertocat_White.svg`，见 [GitHub 标志使用指南](https://brand.github.com/foundations/logo)。
 
