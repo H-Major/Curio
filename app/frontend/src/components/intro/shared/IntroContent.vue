@@ -264,14 +264,6 @@ function rememberQuestion(title: string, event: Event) {
           <p class="mt-2 px-3 text-center text-sm text-balance text-zinc-400">
             {{ tr('安装包由 GitHub 分发，国内下载可能较慢。如有需要，可尝试使用代理。') }}
           </p>
-          <div class="install-command">
-            <span>{{ tr('Linux 和 macOS 一行安装') }}</span>
-            <code>{{ installCommand }}</code>
-            <button type="button" aria-live="polite" @click="copyInstallCommand">
-              <Copy :size="16" aria-hidden="true" />
-              {{ tr(copyLabel) }}
-            </button>
-          </div>
           <table class="download-table" aria-labelledby="download-title">
             <thead>
               <tr>
@@ -327,6 +319,14 @@ function rememberQuestion(title: string, event: Event) {
               </tr>
             </tbody>
           </table>
+          <div class="install-command">
+            <span>{{ tr('Linux 和 macOS 一行安装') }}</span>
+            <code>{{ installCommand }}</code>
+            <button type="button" aria-live="polite" @click="copyInstallCommand">
+              <Copy :size="16" aria-hidden="true" />
+              {{ tr(copyLabel) }}
+            </button>
+          </div>
           <div class="download-notes">
             <p v-if="!armPackages">
               <Clock3 :size="14" aria-hidden="true" class="inline-block align-[-2px]" />
