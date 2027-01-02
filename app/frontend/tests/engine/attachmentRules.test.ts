@@ -70,7 +70,7 @@ describe('attachmentRules engine (pure TS)', () => {
     );
   });
 
-  it('validates 10 files x 100 MiB without total-size limit, and rejects 11th, >100 MiB, empty, and unsupported types (FE-FP-06)', () => {
+  it('validates 10 files x 100 MiB without total-size limit, and rejects 11th, >100 MiB, empty, and invalid names (FE-FP-06)', () => {
     const tenMaxFiles = Array.from({ length: 10 }, (_, idx) => ({
       name: `paper-${idx + 1}.pdf`,
       size: DEFAULT_MAX_FILE_BYTES, // 恰好 100 MiB
@@ -79,23 +79,23 @@ describe('attachmentRules engine (pure TS)', () => {
     expect(okBatch.accepted).toHaveLength(10);
     expect(okBatch.rejected).toHaveLength(0);
 
-    // 混合批次：第 11 份、100 MiB + 1B、0 字节、.zip
+    // 混合批次：第 11 份、100 MiB + 1B、0 字节、非法名称
     const mixed = validateCandidateFiles(
       [
-        { name: 'ok.txt', size: 128 },
+        { name: 'archive.zip', size: 128 },
         { name: 'too-big.pdf', size: DEFAULT_MAX_FILE_BYTES + 1 },
         { name: 'empty.md', size: 0 },
-        { name: 'archive.zip', size: 1024 },
+        { name: '../name', size: 1024 },
         { name: 'overflow.py', size: 256 },
       ],
       9,
       FULL_CAP,
     );
-    expect(mixed.accepted.map((f) => f.name)).toEqual(['ok.txt']);
+    expect(mixed.accepted.map((f) => f.name)).toEqual(['archive.zip']);
     expect(mixed.rejected.map((r) => [r.name, r.code])).toEqual([
       ['too-big.pdf', 'FILE_TOO_LARGE'],
       ['empty.md', 'EMPTY_FILE'],
-      ['archive.zip', 'UNSUPPORTED_FILE_TYPE'],
+      ['../name', 'INVALID_FILE'],
       ['overflow.py', 'TOO_MANY_FILES'],
     ]);
   });

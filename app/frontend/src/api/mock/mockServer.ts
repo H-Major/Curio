@@ -36,6 +36,7 @@ import type { CurioWsClient, WsEventListener, WsStateListener } from '@/api/ws';
 import {
   DEFAULT_MAX_FILE_BYTES,
   DEFAULT_MAX_NEW_FILES,
+  isValidAttachmentName,
 } from '@/engine/attachmentRules';
 import {
   NORMALIZATION_VERSION,
@@ -3858,11 +3859,10 @@ export class MockCurioServer {
         }
 
         const cleanName = req.name.trim();
-        const hasCtrl = Array.from(cleanName).some((ch) => ch.charCodeAt(0) < 32);
-        if (!cleanName || /[\\/]/.test(cleanName) || hasCtrl) {
+        if (!isValidAttachmentName(cleanName)) {
           throw new ApiError(422, {
             code: 'INVALID_FILE',
-            message: '文件名不合法，不能包含路径分隔符或控制字符。',
+            message: '文件名无效，请更名后重试。',
             retryable: false,
           });
         }
@@ -3881,15 +3881,6 @@ export class MockCurioServer {
             retryable: false,
           });
         }
-        const ext = normalizeMockExtension(cleanName);
-        if (!ext || !filesCap.extensions.includes(ext)) {
-          throw new ApiError(415, {
-            code: 'UNSUPPORTED_FILE_TYPE',
-            message: `当前不支持上传 .${ext || '未知'} 格式文件。`,
-            retryable: false,
-          });
-        }
-
         const maxFiles = filesCap.max_new_files ?? DEFAULT_MAX_NEW_FILES;
         const activeSlots = draft.uploads.filter(
           (u) => u.state === 'reserved' || u.state === 'uploading' || u.state === 'ready',

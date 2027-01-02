@@ -33,6 +33,7 @@ export function resolveMediaAndPreview(ext: string): {
   if (lower === 'png') return { media_type: 'image/png', preview_kind: 'image' };
   if (lower === 'jpg' || lower === 'jpeg') return { media_type: 'image/jpeg', preview_kind: 'image' };
   if (lower === 'webp') return { media_type: 'image/webp', preview_kind: 'image' };
+  if (lower === 'zip') return { media_type: 'application/zip', preview_kind: 'none' };
   if (lower === 'mp4') return { media_type: 'video/mp4', preview_kind: 'none' };
   if (lower === 'mov') return { media_type: 'video/quicktime', preview_kind: 'none' };
   if (lower === 'pdf') return { media_type: 'application/pdf', preview_kind: 'pdf' };

@@ -1010,6 +1010,7 @@ export interface FilesCapability {
   reader_ready: boolean;
   ocr_ready: boolean;
   read_events: boolean;
+  /** Known formats for display. Uploads also accept unlisted and extensionless files. */
   extensions: string[];
   source_extensions: string[];
 }

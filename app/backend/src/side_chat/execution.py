@@ -8,7 +8,7 @@ from contextvars import Context
 from hashlib import blake2s
 
 import answer_files
-from attachments import VIDEO_EXTENSIONS
+from attachments import READER_EXTENSIONS
 from context import format_materials_block
 from db import Fault, require
 from development import host, worker
@@ -166,7 +166,7 @@ class SideRun:
         reader = bool(
             jobs.broker.ready
             and target.read
-            and any(m["extension"] not in VIDEO_EXTENSIONS for m in materials.values())
+            and any(m["extension"] in READER_EXTENSIONS for m in materials.values())
         )
         from commands import MAX_NATIVE_IMAGE_TOTAL_BYTES, MAX_NATIVE_IMAGES_PER_TURN
 
@@ -206,7 +206,7 @@ class SideRun:
                         state=m["blob_state"],
                     )
                     for key, m in materials.items()
-                    if m["extension"] not in VIDEO_EXTENSIONS
+                    if m["extension"] in READER_EXTENSIONS
                 ]
                 jobs.broker.register_run(
                     self.ticket.run, self.chat, 1, grants, session_token=token

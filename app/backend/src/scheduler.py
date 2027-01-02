@@ -15,7 +15,7 @@ import titles
 from acp_proxy import steering
 from acp_proxy.history import CannotResume, History
 from acp_proxy.history import scope as position_scope
-from attachments import VIDEO_EXTENSIONS, BlobStore, ToolEnv
+from attachments import READER_EXTENSIONS, VIDEO_EXTENSIONS, BlobStore, ToolEnv
 from context import BranchHistory, compress, summary_prompt
 from db import (
     Fault,
@@ -994,20 +994,23 @@ class Scheduler:
         }
         attempt.auth = tuple(sorted(auth_sig))
         # Require a real delivery channel, never a prediction about model skills.
-        video_ids = {
+        reader_ids = {
             aid
             for aid, meta in internal_materials.items()
-            if meta["extension"] in VIDEO_EXTENSIONS
+            if meta["extension"] in READER_EXTENSIONS
         }
-        remaining = internal_materials.keys() - native_image_ids - video_ids
-        needs_reader = bool(remaining) and reader_ready
-        video_copies_required = any(
-            internal_materials[aid]["blob_state"] == "available" for aid in video_ids
-        )
-        if video_copies_required or (
-            not needs_reader
-            and any(internal_materials[aid]["blob_state"] == "available" for aid in remaining)
-        ):
+        needs_reader = reader_ready and bool(reader_ids - native_image_ids)
+        copy_ids = internal_materials.keys() - native_image_ids
+        if reader_ready:
+            copy_ids = copy_ids - reader_ids
+        required_copies = [
+            internal_materials[aid] for aid in copy_ids
+            if internal_materials[aid]["blob_state"] == "available"
+        ]
+        if required_copies:
+            video_copies_required = any(
+                m["extension"] in VIDEO_EXTENSIONS for m in required_copies
+            )
             require(
                 workspace
                 and workspace.base
@@ -1136,7 +1139,7 @@ class Scheduler:
                     state=m["blob_state"],
                 )
                 for aid, m in internal_materials.items()
-                if aid not in video_ids
+                if aid in reader_ids
             ]
             self.broker.register_run(
                 r["id"], b, gen_cur, grants, session_token=session_token

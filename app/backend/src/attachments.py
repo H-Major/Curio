@@ -49,7 +49,7 @@ OOXML_EXTENSIONS: tuple[str, ...] = ("docx", "xlsx", "pptx")
 LEGACY_OFFICE_EXTENSIONS: tuple[str, ...] = ("doc", "xls", "ppt")
 PDF_EXTENSIONS: tuple[str, ...] = ("pdf",)
 
-ALL_TARGET_EXTENSIONS: tuple[str, ...] = (
+READER_EXTENSIONS: tuple[str, ...] = (
     *TEXT_EXTENSIONS,
     *OOXML_EXTENSIONS,
     *LEGACY_OFFICE_EXTENSIONS,
@@ -58,9 +58,8 @@ ALL_TARGET_EXTENSIONS: tuple[str, ...] = (
     *SOURCE_EXTENSIONS,
 )
 
-UPLOAD_EXTENSIONS = (*ALL_TARGET_EXTENSIONS, *VIDEO_EXTENSIONS)
-
 MIME_BY_EXT: dict[str, str] = {
+    "zip": "application/zip",
     "txt": "text/plain",
     "md": "text/markdown",
     "json": "application/json",
@@ -85,6 +84,7 @@ MIME_BY_EXT: dict[str, str] = {
     "xls": "application/vnd.ms-excel",
     "ppt": "application/vnd.ms-powerpoint",
 }
+KNOWN_EXTENSIONS = tuple(MIME_BY_EXT)
 
 OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -203,7 +203,7 @@ class ToolEnv:
 
     def reader_extensions(self, *, fake: bool = False) -> list[str]:
         if fake:
-            return list(ALL_TARGET_EXTENSIONS)
+            return list(READER_EXTENSIONS)
         exts: list[str] = [*TEXT_EXTENSIONS, *SOURCE_EXTENSIONS, *IMAGE_EXTENSIONS]
         if self.has_docx:
             exts.append("docx")
@@ -219,7 +219,7 @@ class ToolEnv:
             exts.append("ppt")
         if self.pdf_ready:
             exts.append("pdf")
-        return [e for e in ALL_TARGET_EXTENSIONS if e in set(exts)]
+        return [e for e in READER_EXTENSIONS if e in set(exts)]
 
     def files_capability(self, *, fake: bool = False) -> dict[str, Any]:
         exts = self.reader_extensions(fake=fake)
@@ -230,8 +230,8 @@ class ToolEnv:
             "reader_ready": True if fake else bool(exts),
             "ocr_ready": True if fake else self.ocr_ready,
             "read_events": False,
-            # Upload policy is independent of locally installed parsers.
-            "extensions": list(UPLOAD_EXTENSIONS),
+            # Format hints for clients, independent of upload admission.
+            "extensions": list(KNOWN_EXTENSIONS),
             "source_extensions": [e for e in SOURCE_EXTENSIONS if e in exts],
         }
 
@@ -254,23 +254,24 @@ class ToolEnv:
         }
 
 
-def validate_filename(name: str, allowed_extensions: list[str]) -> tuple[str, str]:
+def validate_filename(name: str) -> tuple[str, str]:
     if not isinstance(name, str):
         raise Fault("INVALID_FILE", 422)
     clean = name.strip()
     if (
         not clean
+        or clean.endswith(".")
+        or len(clean.encode("utf-8")) > 255
         or "/" in clean
         or "\\" in clean
         or any(ord(ch) < 32 or ord(ch) == 127 for ch in clean)
     ):
         raise Fault("INVALID_FILE", 422)
-    if "." not in clean or clean.endswith("."):
-        raise Fault("UNSUPPORTED_FILE_TYPE", 415)
-    ext = clean.rsplit(".", 1)[-1].lower()
-    if not ext or ext not in allowed_extensions:
-        raise Fault("UNSUPPORTED_FILE_TYPE", 415)
-    return clean, ext
+    if os.name == "nt":
+        from windows_files import component
+
+        require(component(clean), "INVALID_FILE", 422)
+    return clean, Path(clean).suffix[1:].lower()
 
 
 def _is_symlink_anywhere(path: Path, stop_at: Path) -> bool:
@@ -346,10 +347,15 @@ def sniff_and_validate(path: Path, ext: str) -> tuple[str, str]:
     if st.st_size > MAX_FILE_BYTES:
         raise Fault("FILE_TOO_LARGE", 413)
 
+    media_type = MIME_BY_EXT.get(ext)
+    if media_type is None:
+        return "application/octet-stream", "none"
+    if ext == "zip":
+        require(zipfile.is_zipfile(path), "INVALID_FILE", 422)
+        return media_type, "none"
+
     with path.open("rb") as fh:
         head = fh.read(min(st.st_size, 65_536))
-
-    media_type = MIME_BY_EXT.get(ext, "application/octet-stream")
 
     if ext in TEXT_EXTENSIONS or ext in SOURCE_EXTENSIONS:
         if b"\x00" in head:
@@ -459,7 +465,7 @@ def sniff_and_validate(path: Path, ext: str) -> tuple[str, str]:
         _validate_ole2_encryption(head, ext)
         return media_type, "none"
 
-    raise Fault("UNSUPPORTED_FILE_TYPE", 415)
+    raise Fault("INVALID_FILE", 422)
 
 
 class ReadLeaseManager:

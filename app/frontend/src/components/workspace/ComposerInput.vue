@@ -24,7 +24,6 @@ const props = defineProps<{
   readonly?: boolean;
   loading?: boolean;
   filesDisabled: boolean;
-  accept?: string;
   dropId: string;
   quotes: readonly { text: string; note?: string }[];
   hasChips: boolean;
@@ -123,12 +122,10 @@ function handlePaste(event: ClipboardEvent) {
       @paste="handlePaste"
     >
       <slot name="before" />
-      <!-- 隐藏的多文件选择器（按服务端开放后缀动态生成 accept） -->
       <input
         ref="fileInputRef"
         type="file"
         multiple
-        :accept="accept || undefined"
         class="hidden"
         data-testid="composer-file-input"
         @change="handleFileInputChange"

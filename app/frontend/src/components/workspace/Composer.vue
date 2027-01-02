@@ -10,10 +10,7 @@ import { useComposerQuota } from '@/composables/useComposerQuota';
 import { useWaitPhase } from '@/composables/useWaitPhase';
 import { useVoiceInput } from '@/composables/useVoiceInput';
 import ComposerInput from './ComposerInput.vue';
-import {
-  buildAcceptAttribute,
-  evaluateSendGate,
-} from '@/engine/attachmentRules';
+import { evaluateSendGate } from '@/engine/attachmentRules';
 import {
   type DraftTarget,
   createEmptyQuestionDraftSlot,
@@ -515,10 +512,9 @@ async function selectCombo(model: string | null, effort: string | null) {
     saving.value = false;
   }
 }
-const uploadExtensions = computed(() => caps.value?.files?.enabled ? caps.value.files.extensions : []);
 const needsTarget = computed(() => (firstQuestion.value || !!question.value?.target) &&
   (!saved.value.harnessId || !saved.value.model || !!pendingModel.value));
-const filesEnabled = computed(() => !needsTarget.value && uploadExtensions.value.length > 0);
+const filesEnabled = computed(() => !needsTarget.value && !!caps.value?.files?.enabled);
 const repairReason = computed(() => {
   if (demo.value) return '请联系分享者检查开放的模型，或在其他可用的 Harness 中开始新对话。';
   const entry = repairTarget.value && settingsStore.registered.get(repairTarget.value);
@@ -562,7 +558,6 @@ const filesLocked = computed(() =>
   accessBlocked.value || waitingForSettings.value ||
   (!home.value && (props.child ? frozen.value : branchStore.questionFilesLocked(props.branchId))),
 );
-const acceptAttr = computed(() => buildAcceptAttribute(uploadExtensions.value));
 const attachHint = computed(() => {
   if (filesLocked.value) return '当前草稿暂时无法添加附件';
   if (needsTarget.value) return '请先选好 Harness、模型和思考强度';
@@ -1108,7 +1103,6 @@ defineExpose({
         :loading="readPhase !== 'idle' && readPhase !== 'immediate' && !isSubmitting"
         :files-disabled="filesLocked || !filesEnabled"
         :drop-id="`composer-drop-zone-${paneRole}`"
-        :accept="acceptAttr"
         :quotes="quotes"
         :has-chips="!!references.length || hasAttachmentsOrFocus"
         :stop="stopId ? { disabled: stopping || !canStop, busy: stopping } : undefined"

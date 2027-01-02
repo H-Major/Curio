@@ -4,12 +4,12 @@ from abc import ABC, abstractmethod
 from typing import Any
 
 from attachments import (
-    ALL_TARGET_EXTENSIONS,
     IMAGE_EXTENSIONS,
+    KNOWN_EXTENSIONS,
     MAX_FILE_BYTES,
     MAX_NEW_FILES,
+    READER_EXTENSIONS,
     SOURCE_EXTENSIONS,
-    UPLOAD_EXTENSIONS,
 )
 from context import summary_prompt
 from db import Fault, now, require, uid
@@ -23,7 +23,7 @@ def default_files_capability(enabled: bool = True) -> dict[str, Any]:
         "reader_ready": enabled,
         "ocr_ready": enabled,
         "read_events": False,
-        "extensions": list(UPLOAD_EXTENSIONS) if enabled else [],
+        "extensions": list(KNOWN_EXTENSIONS) if enabled else [],
         "source_extensions": list(SOURCE_EXTENSIONS) if enabled else [],
     }
 
@@ -41,7 +41,7 @@ def capabilities(
     files_cap = (
         files if files is not None else default_files_capability(state == "connected")
     )
-    exts = list(files_cap.get("extensions", []))
+    exts = [e for e in files_cap.get("extensions", []) if e in READER_EXTENSIONS]
     models_out = []
     for m, opts in matrix.items():
         if model_files and m in model_files:
@@ -227,7 +227,7 @@ class FakeAgentProvider(AgentProvider):
                     "native_image_extensions": list(IMAGE_EXTENSIONS)
                     if m != "fixed"
                     else [],
-                    "readable_extensions": list(ALL_TARGET_EXTENSIONS),
+                    "readable_extensions": list(READER_EXTENSIONS),
                 }
                 for m in self.matrix
             }

@@ -605,6 +605,17 @@ it('附件排队和确认时仅显示文件信息，传输时显示真实进度'
   expect(chip.text()).toContain('上传失败');
 });
 
+it('文件选择器允许任意格式，粘贴网页和无后缀文件可上传', async () => {
+  const view = open();
+  expect(view.get('[data-testid="composer-file-input"]').attributes('accept')).toBeUndefined();
+  const files = [new File(['<html>'], 'effort.html'), new File(['note'], 'README')];
+  await view.get('textarea').trigger('paste', { clipboardData: { files } });
+  await vi.waitFor(() => {
+    const { uploads } = useBranchStore().getQuestionDraft(branchId);
+    expect(uploads.map((item) => item.attachment?.preview_kind)).toEqual(['none', 'none']);
+  });
+});
+
 it('收起时粘贴截图和上传失败均保留文字，显示资料与修复入口', async () => {
   const view = open();
   const input = view.get('textarea');

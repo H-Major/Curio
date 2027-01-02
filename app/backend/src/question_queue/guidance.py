@@ -11,7 +11,7 @@ import commands
 import drafts
 import records
 from acp_proxy.steering import METHOD
-from attachments import VIDEO_EXTENSIONS
+from attachments import READER_EXTENSIONS, VIDEO_EXTENSIONS
 from context import format_materials_block, format_quoted_question
 from db import Fault, now, require
 from reader_broker import AuthorizedBlob
@@ -70,12 +70,19 @@ def prepare(d, window, b, item, rid):
         and window.workspace.base
         and (not window.workspace.private or window.workspace.native_inputs)
     )
-    video_ids = {aid for aid, m in materials.items() if m["extension"] in VIDEO_EXTENSIONS}
-    require(not video_ids or copies_available, "VIDEO_INPUT_UNAVAILABLE", 422)
-    require(
-        materials.keys() <= image_ids | video_ids or window.reader_token or copies_available,
-        "FILE_READER_UNAVAILABLE",
-    )
+    if not copies_available:
+        require(
+            not any(m["extension"] in VIDEO_EXTENSIONS for m in materials.values()),
+            "VIDEO_INPUT_UNAVAILABLE",
+            422,
+        )
+        require(
+            all(
+                aid in image_ids or (window.reader_token and m["extension"] in READER_EXTENSIONS)
+                for aid, m in materials.items()
+            ),
+            "FILE_READER_UNAVAILABLE",
+        )
     display = [
         dict(
             records.attachment_dto(dict(m, id=aid)),
@@ -224,7 +231,7 @@ async def deliver(queue, b, item, request, rid, window):
                     aid, m["blob_id"], m["sha256"], m["extension"], m["blob_state"]
                 )
                 for aid, m in added.items()
-                if m["extension"] not in VIDEO_EXTENSIONS
+                if m["extension"] in READER_EXTENSIONS
             ]
             if grants:
                 stack.callback(jobs.broker.extend_run(rid, window.reader_token, grants))

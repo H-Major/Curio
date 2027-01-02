@@ -292,7 +292,7 @@ def register(router, jobs):
     # File handling §6 routes: drafts, 3-phase uploads, materials & content
     # =========================================================================
 
-    async def _allowed_extensions(draft_id) -> list[str]:
+    async def _require_upload_enabled(draft_id) -> None:
         def owner(d):
             draft = d.get("drafts", draft_id)
             h = d.get("branches", draft["branch_id"])["harness_id"]
@@ -302,7 +302,6 @@ def register(router, jobs):
         files_cap = jobs.resolve(await db.read(owner)).caps.get("files") or {}
         if not files_cap.get("enabled"):
             raise Fault("UNSUPPORTED_FILE_TYPE", 415)
-        return list(files_cap.get("extensions") or [])
 
     @router.get("/trees/{id}/child-drafts", response_model=list[c.ChildDraftSummary])
     async def list_child_drafts(id: str):
@@ -346,14 +345,13 @@ def register(router, jobs):
         body: c.ReserveUploadRequest,
         response: Response,
     ):
-        allowed = await _allowed_extensions(draft_id)
+        await _require_upload_enabled(draft_id)
         upload_dto, draft_rev, created = await db.call(
             drafts.reserve_upload,
             draft_id,
             upload_id,
             body.name,
             body.size_bytes,
-            allowed,
         )
         response.status_code = 201 if created else 200
         response.headers["X-Draft-Revision"] = str(draft_rev)
@@ -369,9 +367,9 @@ def register(router, jobs):
         req: Request,
         response: Response,
     ):
-        allowed = await _allowed_extensions(draft_id)
+        await _require_upload_enabled(draft_id)
         declared_size, ext, clean_name = await db.call(
-            drafts.begin_upload_content, draft_id, upload_id, allowed
+            drafts.begin_upload_content, draft_id, upload_id
         )
         cancel_ev = store.register_upload_cancel(upload_id)
         tmp_path = None
