@@ -14,7 +14,7 @@ const ready = ref(false);
 watch(mobile, () => (ready.value = false));
 const stage = ref<HTMLElement>();
 const device = ref<HTMLElement>();
-const zoom = ref(1);
+const scale = ref(1);
 const { scene, pointer, place } = usePreviewTour(
   stage,
   () => props.sceneActive && ready.value,
@@ -24,7 +24,8 @@ let observer: ResizeObserver | undefined;
 onMounted(() => {
   if (!device.value || typeof ResizeObserver === 'undefined') return;
   observer = new ResizeObserver(([entry]) => {
-    zoom.value = entry.contentRect.width / (mobile.value ? 390 : 1280);
+    if (!entry.contentRect.width) return;
+    scale.value = entry.contentRect.width / (mobile.value ? 390 : 1280);
     place();
   });
   observer.observe(device.value);
@@ -53,7 +54,7 @@ onBeforeUnmount(() => observer?.disconnect());
       "
     >
       <div ref="device" class="device" :class="mobile ? 'handset' : 'computer'" inert>
-        <div :key="String(mobile)" class="display" :style="{ zoom }">
+        <div :key="String(mobile)" class="display" :style="{ '--preview-scale': scale }">
           <PhoneStatus v-if="mobile" class="phone-status" />
           <DemoWorkspace :scene="scene" :mobile="mobile" @ready="ready = true" />
           <div v-if="mobile" class="home" />
@@ -95,7 +96,10 @@ onBeforeUnmount(() => observer?.disconnect());
   position: relative;
   display: flex;
   flex-direction: column;
-  height: 100%;
+  width: calc(100% / var(--preview-scale));
+  height: calc(100% / var(--preview-scale));
+  transform-origin: top left;
+  scale: var(--preview-scale);
 }
 .computer {
   aspect-ratio: 1.62;

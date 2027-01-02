@@ -86,6 +86,8 @@ watch(
 }
 .computer,
 .handset {
+  --preview-scale: 1;
+  scale: var(--preview-scale);
   position: absolute;
   display: flex;
   flex-direction: column;
@@ -94,7 +96,8 @@ watch(
   height: 760px;
 }
 .computer {
-  top: 22px;
+  transform-origin: top left;
+  top: calc(22px * var(--preview-scale));
   left: 8%;
   width: 1024px;
   min-width: 0;
@@ -103,7 +106,8 @@ watch(
   box-shadow: var(--brand-screen-shadow);
 }
 .handset {
-  top: 74px;
+  transform-origin: top right;
+  top: calc(74px * var(--preview-scale));
   right: 8%;
   width: 331px;
   border-radius: 49px;
@@ -121,7 +125,7 @@ watch(
   }
   .handset {
     right: 5%;
-    zoom: 0.87;
+    --preview-scale: 0.87;
   }
 }
 @container (width < 640px) {
@@ -135,13 +139,13 @@ watch(
     mask-image: linear-gradient(to right, black 66%, transparent);
   }
   .computer {
-    zoom: 0.8;
+    --preview-scale: 0.8;
     left: 4%;
   }
   .handset {
-    top: 164px;
+    top: calc(164px * var(--preview-scale));
     right: -10%;
-    zoom: 0.83;
+    --preview-scale: 0.83;
   }
   .focus .handset {
     right: 4%;
@@ -149,8 +153,8 @@ watch(
 }
 @container (width < 460px) {
   .handset {
-    right: calc(64cqi - 331px);
-    zoom: 0.78;
+    --preview-scale: 0.78;
+    right: calc(64cqi - 331px * var(--preview-scale));
   }
 }
 </style>

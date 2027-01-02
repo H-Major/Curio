@@ -23,7 +23,7 @@ const chat = computed(() => ({
 }));
 const stage = ref<HTMLElement>();
 const width = useCameraWidth(stage);
-const zoom = computed(() => Math.min(1, (width.value * 0.92) / 660));
+const scale = computed(() => Math.min(1, (width.value * 0.92) / 660));
 const { pointer, click } = useTourPointer(stage);
 const tab = ref<'files' | 'terminal' | 'git' | 'materials'>('files');
 const opened = ref(false);
@@ -87,8 +87,8 @@ watch(
 </script>
 
 <template>
-  <div ref="stage" class="stage" :style="{ maxHeight: 670 * zoom + 'px' }">
-    <div class="computer" :style="{ zoom }">
+  <div ref="stage" class="stage" :style="{ maxHeight: 670 * scale + 'px' }">
+    <div class="computer" :style="{ scale, top: 18 * scale + 'px' }">
       <DemoWorkspace
         :scene="chat"
         paging
@@ -112,7 +112,7 @@ watch(
 .computer {
   display: flex;
   position: absolute;
-  top: 18px;
+  transform-origin: top right;
   right: 4%;
   width: 1480px;
   height: 690px;

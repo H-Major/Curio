@@ -131,7 +131,7 @@ def render(browser):
         #preview .stage {width:100%; margin:0}
         #preview .computer {width:1060px; height:660px; border-radius:26px;
             border:3px solid #b4d7ffac; box-shadow:0 12px 25px #03143970}
-        #preview .display {zoom:1!important}
+        #preview .display {--preview-scale:1!important}
         #preview {width:1120px; height:720px; padding:30px}
         /* Keep the intro sky and paths. Shift the right-hand glow toward blue
            and leave the upper half dark enough for small installer text. */
