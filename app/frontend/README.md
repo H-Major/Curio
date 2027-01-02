@@ -1,6 +1,6 @@
 # Curio 前端
 
-[PyWebView 桌面入口](../desktop/README.md)复用 `/app` 和现有身份守卫。`App.vue` 通过 `data-curio-page` 区分已挂载和可用，原生窗口在挂载后显示，避免隐藏状态暂停账号核验。`Workspace.vue` 处理 `curio-check-close` 事件，检查未保存内容。Windows 和 macOS 桌面窗口在设置侧栏底部提供「在浏览器中打开」，网页版隐藏。官方发行包的本机管理员可在该入口下方进入「检查更新」。独立页和本机浏览器的「本地访问密码」页复用 [ClientUpdateCard](src/components/settings/ClientUpdateCard.vue)，仅独立页进入时主动检查。`data-curio-chrome` 标记一体化窗口布局，演示只模拟留白和圆点。`data-curio-desktop` 仅影响交互，不参与鉴权。外部授权仍通过当前连接面板校验链接。见[平台交互边界](../../docs/系统设计/专题设计/PyWebView桌面客户端.md#页面与系统交互)。
+[PyWebView 桌面入口](../desktop/README.md)复用 `/app` 和现有身份守卫。`App.vue` 通过 `data-curio-page` 区分已挂载和可用，原生窗口在挂载后显示，避免隐藏状态暂停账号核验。`Workspace.vue` 处理 `curio-check-close` 事件，检查未保存内容。Windows 和 macOS 桌面窗口在设置侧栏底部提供「在浏览器中打开」，网页版隐藏。官方发行包的本机管理员可在该入口下方进入「检查更新」。独立页和本机浏览器的「本地访问密码」页复用 [ClientUpdateCard](src/components/settings/ClientUpdateCard.vue)，仅独立页进入时主动检查。`data-curio-chrome` 标记一体化窗口布局，桌面多机共用 [MachineStrip](src/remote/MachineStrip.vue)，介绍页模拟系统圆点，设备标签跟随内存目录。`data-curio-desktop` 仅影响交互，不参与鉴权。外部授权仍通过当前连接面板校验链接。见[平台交互边界](../../docs/系统设计/专题设计/PyWebView桌面客户端.md#页面与系统交互)。
 
 > [个人 AI 工作台](../../docs/产品设计/个人AI工作台PRD.md)内部保留唯一所有者身份与共享体验用户。两类工作区各自保存对话和草稿。公网访问仍使用配置好的站点认证。
 
