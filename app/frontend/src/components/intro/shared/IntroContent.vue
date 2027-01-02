@@ -282,8 +282,7 @@ function rememberQuestion(title: string, event: Event) {
             </li>
           </ul>
           <p class="subtitle text-sm">
-            <span>{{ tr('在 API Key 管理中配置供应商或聚合平台') }}</span>
-            <span>{{ tr('可选模型取决于连接目录和账户权限') }}</span>
+            {{ tr('在 API Key 管理中配置供应商或聚合平台') }}
           </p>
         </section>
       </template>
@@ -616,8 +615,7 @@ h1 {
 #harnesses .subtitle {
   font-size: clamp(0.875rem, 3.95cqi, 1rem);
 }
-#harnesses .subtitle > span,
-#models .subtitle > span {
+#harnesses .subtitle > span {
   display: block;
 }
 .harness-list {

@@ -42,7 +42,6 @@ export async function mountDemo(frame: DemoFrame) {
   const root = document.createElement('div');
   root.id = 'root';
   root.style.height = '100dvh';
-  document.documentElement.classList.add('dark');
   document.body.append(root);
   app.mount(root);
   frame.disposeDemo = () => {

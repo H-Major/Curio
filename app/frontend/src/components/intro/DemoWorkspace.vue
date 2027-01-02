@@ -7,6 +7,7 @@ const props = defineProps<DemoState>();
 const emit = defineEmits<{ ready: [] }>();
 const english = useIntroEnglish();
 const frame = ref<DemoFrame>();
+const ready = ref(false);
 let observer: IntersectionObserver | undefined;
 
 function render() {
@@ -18,7 +19,9 @@ watch([props, english], render, { deep: true });
 function start() {
   render();
   requestAnimationFrame(() => {
-    if (frame.value) emit('ready');
+    if (!frame.value) return;
+    ready.value = true;
+    emit('ready');
   });
 }
 async function load() {
@@ -65,12 +68,13 @@ onBeforeUnmount(() => {
 <template>
   <iframe
     ref="frame"
-    srcdoc="<!doctype html><html><head></head><body inert></body></html>"
+    srcdoc="<!doctype html><html class='dark' style='color-scheme:dark;background:var(--bg-canvas,#212121)'><head></head><body inert></body></html>"
     data-curio-preview
     inert
     tabindex="-1"
     aria-hidden="true"
     class="workspace"
+    :class="{ loading: !ready }"
     @demo-ready="start"
   />
 </template>
@@ -84,5 +88,9 @@ onBeforeUnmount(() => {
   min-height: 0;
   border: none;
   pointer-events: none;
+}
+/* Keep the dark device backdrop visible through the initial blank document. */
+.loading {
+  opacity: 0;
 }
 </style>
