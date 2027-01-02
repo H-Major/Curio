@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.5.15] - 2027-01-02
+
+Stop Curio and back up your instance before upgrading. Upgrading from v0.5.14 requires no database migration or relay upgrade. For earlier versions, follow the upgrade notes below.
+
+### Changed
+
+- Updated the website copy and first-use demo, including the desktop framing. The download section now identifies Intel Macs as unsupported and uses consistent labels for both Windows architectures.
+
+### Fixed
+
+- On Windows, update checks and downloads read the current proxy settings for each request, including the current user's manual system proxy. When the proxy connection or transfer fails, the updater tries a direct connection and resumes from the saved download progress.
+
 ## [0.5.14] - 2027-01-02
 
 Stop Curio and back up your instance before upgrading. Back up and upgrade self-hosted relays first to enable QR sign-in and the new download list. Upgrading from v0.5.13 requires no new database migration. If you are running an earlier version, follow the v0.5.13 upgrade notes below.
@@ -470,3 +482,6 @@ Upgrade self-hosted relays separately. Stop the relay and back up its configurat
 - Fixed temporary failures to locate the matching executable and models after moving the Microsoft Store version of Codex to another drive.
 - Fixed a Windows issue where an interrupted connection during setup could stop the site listener.
 - Improved compatibility with local agy login detection, renewal of existing authorization and startup delays in Antigravity.
+
+[Unreleased]: https://github.com/H-Major/Curio/compare/v0.5.15...main
+[0.5.15]: https://github.com/H-Major/Curio/compare/v0.5.14...v0.5.15
