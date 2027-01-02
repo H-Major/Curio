@@ -71,18 +71,13 @@ flowchart TD
 
 这些是源码和[合成回放](../../技术验证/Harness统一原生执行与对话时间线验证方案.md#基线回放)揭示的故障路径。缺少用户现场事件序列，不能将某一个样本认定为该次卡顿的唯一原因。
 
-## ORCA 方案取舍
+## 执行与展示原则
 
-对照 [stablyai/orca 固定提交](https://github.com/stablyai/orca/tree/77e0b32125d0b4b7bcf8f26bc143f91ed29987da)。以下链接均固定到该次调查的源码。沿用 Curio 的 Python、Vue、个人库和授权体系，按行为复用设计。
-
-| ORCA 实现 | Curio 采用方式 |
-| --- | --- |
-| [启动权限与握手](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/acp/launch/acp-launch-permission-modes.ts)、[ACP 方言](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/acp/acp-dialects/acp-dialect.ts) | 将设置、映射、原生证据分开。统一约定权限、文本更新、任务回执和交互能力，允许专用传输 |
-| [公共事件](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/native-chat/agent-session-timeline/provider-timeline-event.ts)、[Journal 条目](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/shared/agent-session/journal/agent-session-journal-types.ts#L339-L400) | 有序写入，按稳定 ID 修订。保留所属轮次、生产者和父调用。Curio 另外维护回答版本、正文位置和分支锚点 |
-| [前台与后台状态](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/shared/agent-status/lifecycle/agent-lead-status-fold.ts#L44-L100)、[回收前核实](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/acp/session/acp-child-relay-open-work.ts) | 仅后台监控时停止累计回答时间，允许新输入。进程能否回收另判。Curio 额外等待确属本轮的成品和续答 |
-| [自动唤醒](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/acp/timeline/acp-agent-turns.ts)、[静默结束推断](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/acp/journal/acp-agent-turn-quiet.ts) | 记录后续工作的来源。ORCA 的静默规则用于 Agent 自发轮次，不能移植为用户提问成功条件 |
-| [相邻步骤分组](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/shared/native-chat/transcript/folding/native-chat-work-run.ts)、[折叠时保留图片](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/renderer/src/components/native-chat/tools/runs/NativeChatToolRun.tsx#L294-L302) | 分组只改变展示，保留原位置。工具收起后仍显示图片。Curio 默认保留各段正文之间的摘要 |
-| [命名路径](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/shared/source-control/ai/generation/chat-agent-naming-path.ts)、[无工具调用](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/acp/session/acp-tool-free-run.ts) | ORCA 会跳过部分命名或限制特定文本任务。Curio 按已确认需求给标题和摘要同等原生工具权限，另行追踪其操作和输出 |
+- 沿用 Curio 的 Python、Vue、个人库和授权体系。分开维护启动设置、协议映射和原生证据，统一表达权限、文本更新、任务回执和交互能力，允许使用专用传输。
+- 事件按顺序写入，按稳定 ID 修订，保留所属轮次、生产者和父调用。时间线还要关联回答版本、正文位置和分支锚点。
+- 仅剩独立后台监控时停止累计回答时间，允许新输入。根据进程所有权和未完成依赖决定能否回收，继续等待属于本轮的成品和必要续答。记录后续工作的来源，静默时长不能作为用户提问成功的依据。
+- 相邻步骤分组只影响展示，保留原始位置。工具折叠后仍显示图片，默认保留各段正文之间的摘要。
+- 标题和摘要使用同等原生工具权限，分别追踪操作和输出。
 
 ## 统一执行入口
 
@@ -120,17 +115,17 @@ flowchart TD
 
 **统一接入标准**　每款都验证启动权限、正文顺序、工具结果、图片、交互、取消、续答、收尾和恢复。插件可以组合已有入口。若某一版本只在工具结束时交付输出，先展示状态，收到结果后补全。准确标出上游未提供、Curio 未接入和未实测三种情况。
 
-| Harness 与 Curio 入口 | ORCA 方案与上游证据 | 落地要点 |
-| --- | --- | --- |
-| [Codex](../../../app/backend/src/harness_plugins/codex/development.py) | [原生权限](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/shared/agent-launch/permissions/codex-permission-policy.ts)、[轮次结束](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/codex/structured/journal/codex-structured-journal-translation-turn-boundaries.ts#L208-L264)、[终端核对](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/codex/structured/background-work/codex-background-terminals.ts#L232-L291) | 优先验证在插件内接 App Server，映射 `item/started`、增量、`item/completed` 和 `turn/completed`。同时核对执行范围与审批，区分 `imageView`、`imageGeneration`、MCP 结果。兼容路径保留 ACP 的 `terminal_output_delta`、`terminal_exit` 和明确状态。有效退出码与冲突信号按同一规则更新步骤、依赖和计时 |
-| [OpenCode](../../../app/backend/src/harness_plugins/opencode/development.py) | [启动与逐次许可](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/agent-acp/acp-launch-registry.ts#L116-L145)、[后台命令](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/acp/acp-dialects/opencode-background-shells.ts#L91-L141)、[子会话](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/acp/acp-dialects/opencode-child-sessions.ts) | 保留 ACP 配置及实际 Agent 选择，`build/plan` 属于工作模式。完整权限下处理明确的一次性许可。工具外层 `completed` 可仅表示作业已提交。按 `toolCallId` 连接 `jobID/shellID`，合并同一作业的查询和结束通知。对必需结果复用[限定会话查询](../../../app/backend/src/harness_plugins/opencode/delivery.py)，核对 synthetic、对应续答和后续 idle |
-| [Antigravity](../../../app/backend/src/harness_plugins/antigravity/development.py) | [启动和剩余许可](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/antigravity/acp/antigravity-acp-launch-spec.ts#L193-L204)、[后台与引导](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/acp/acp-dialects/antigravity-dialect.ts#L230-L254) | 版本支持时组合启动选项和许可响应。处理 `in_progress → pending → 许可 → in_progress`，相同 args 与 rawInput 只记一次。映射 `update_steps`、表单和子任务。`IsDaemon=true` 不进入前台依赖。普通异步命令保持接收后续事件。并发 prompt 引导时，旧请求提前结束不能截断新回应 |
-| [DeepSeek Harness](../../../app/backend/src/harness_plugins/dsh/development.py) | [启动权限和旧会话](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/dsh/dsh-acp-launch-spec.ts#L132-L216)、[完整消息与唤醒](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/acp/acp-dialects/dsh-dialect.ts#L126-L151) | 按本次进程装配权限并核对历史覆盖值，避免改写用户永久设置。保留 [Cordis 作业通知](../../../app/backend/src/harness_plugins/dsh/delivery.mjs)和同轮引导，作业成功、失败、取消均结清相应等待。区分已提交消息与可撤回预览。按实际工具映射 `todo_write`、`apply_patch`、图片及退出结果，解析出的文本提示不能单独证明交付 |
+| Harness 与 Curio 入口 | 落地要点 |
+| --- | --- |
+| [Codex](../../../app/backend/src/harness_plugins/codex/development.py) | 优先验证在插件内接 App Server，映射 `item/started`、增量、`item/completed` 和 `turn/completed`。同时核对执行范围与审批，区分 `imageView`、`imageGeneration`、MCP 结果。兼容路径保留 ACP 的 `terminal_output_delta`、`terminal_exit` 和明确状态。有效退出码与冲突信号按同一规则更新步骤、依赖和计时 |
+| [OpenCode](../../../app/backend/src/harness_plugins/opencode/development.py) | 保留 ACP 配置及实际 Agent 选择，`build/plan` 属于工作模式。完整权限下处理明确的一次性许可。工具外层 `completed` 可仅表示作业已提交。按 `toolCallId` 连接 `jobID/shellID`，合并同一作业的查询和结束通知。对必需结果复用[限定会话查询](../../../app/backend/src/harness_plugins/opencode/delivery.py)，核对 synthetic、对应续答和后续 idle |
+| [Antigravity](../../../app/backend/src/harness_plugins/antigravity/development.py) | 版本支持时组合启动选项和许可响应。处理 `in_progress → pending → 许可 → in_progress`，相同 args 与 rawInput 只记一次。映射 `update_steps`、表单和子任务。`IsDaemon=true` 不进入前台依赖。普通异步命令保持接收后续事件。并发 prompt 引导时，旧请求提前结束不能截断新回应 |
+| [DeepSeek Harness](../../../app/backend/src/harness_plugins/dsh/development.py) | 按本次进程装配权限并核对历史覆盖值，避免改写用户永久设置。保留 [Cordis 作业通知](../../../app/backend/src/harness_plugins/dsh/delivery.mjs)和同轮引导，作业成功、失败、取消均结清相应等待。区分已提交消息与可撤回预览。按实际工具映射 `todo_write`、`apply_patch`、图片及退出结果，解析出的文本提示不能单独证明交付 |
 
 ### 最容易误判的边界
 
-- **Codex**　[上游漏报案例](https://github.com/openai/codex/issues/53488)与 [ORCA 修复](https://github.com/stablyai/orca/pull/63639)给出一种复现路径。在同一已授权原生实例读完整后台清单，只核对发起查询时的候选命令。排除仍在等待许可的操作，按线程、调用和进程匹配。缺页、超时、无此能力不等于清单为空。确认进程已消失但缺少退出码时标记结果未确认。Curio 当前[客户端](../../../app/backend/src/acp_proxy/client.py)使用 ACP v1，不能直接发 App Server 方法。若评估 [ACP v2 后台快照](https://github.com/agentclientprotocol/codex-acp/blob/558cc0e297894c536bd3fac80122b25a6bcb5d6e/docs/background-work.md)，区分 `null` 和 `[]`，同时适配受理、前台结束、取消和恢复。保留 macOS 本机订阅的身份路由核对。
-- **OpenCode**　[2.6.7](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/cli/src/acp/translate.ts#L323-L338) 与 [2.7.0](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/cli/src/acp/translate.ts#L218-L248) 文本分段 ID 不同。显示保留段 ID，交付核对用原生消息与所属分段映射，按顺序比对各段及完整性。仅在该版本格式与原生记录相符时归并，不能全局截去 ID 后缀。现有引导确认也须按逻辑消息去重。后台命令未获明确结果时参考 [ORCA 的保留与过期](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/acp/timeline/acp-background-task-timeline.ts#L87-L135)，仅在执行主机及对应进程空间内核实已观察到的进程。过期只能得到未确认。
+- **Codex**　[上游漏报案例](https://github.com/openai/codex/issues/53488)记录了后台命令结束信号漏报。在同一已授权原生实例读完整后台清单，只核对发起查询时的候选命令。排除仍在等待许可的操作，按线程、调用和进程匹配。缺页、超时、无此能力不等于清单为空。确认进程已消失但缺少退出码时标记结果未确认。Curio 当前[客户端](../../../app/backend/src/acp_proxy/client.py)使用 ACP v1，不能直接发 App Server 方法。若评估 [ACP v2 后台快照](https://github.com/agentclientprotocol/codex-acp/blob/558cc0e297894c536bd3fac80122b25a6bcb5d6e/docs/background-work.md)，区分 `null` 和 `[]`，同时适配受理、前台结束、取消和恢复。保留 macOS 本机订阅的身份路由核对。
+- **OpenCode**　[2.6.7](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/cli/src/acp/translate.ts#L323-L338) 与 [2.7.0](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/cli/src/acp/translate.ts#L218-L248) 文本分段 ID 不同。显示保留段 ID，交付核对用原生消息与所属分段映射，按顺序比对各段及完整性。仅在该版本格式与原生记录相符时归并，不能全局截去 ID 后缀。现有引导确认也须按逻辑消息去重。后台命令未获明确结果时，仅在执行主机及对应进程空间内核实已观察到的进程。过期只能得到未确认。
 - **Antigravity 与 OpenCode**　支持时协商子会话通知。用根会话、父子关系和发起调用建立映射，不能放宽现有接收条件去接收所有会话。子任务的正文和结束只更新所属卡片。补充信息按[原生表单](https://antigravity.google/docs/ide/extensions/acp/)或原生问题处理。
 - **DSH**　[已提交的消息与工具结果](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.3/packages/acp/acp/src/updates.ts#L16-L85)可含图片，思考与正文可共用 `messageId`。消息键必须含内容通道。复用[流式修正](../../../app/backend/src/dsh_cli/client.py)的撤回语义，按尝试和片段序号去重。只移除未提交尝试的文本，保留已发生的操作。
 
@@ -164,7 +159,7 @@ flowchart TD
 
 ### 位置与内容
 
-下表为建议的内部事件语义，外部协议只发布经过校验的展示字段。参考 [ACP 的部分更新](https://agentclientprotocol.com/protocol/v1/tool-calls)和 [ORCA 的消息归属](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/acp/timeline/acp-turn-messages.ts#L136-L209)。
+下表为建议的内部事件语义，外部协议只发布经过校验的展示字段。参考 [ACP 的部分更新](https://agentclientprotocol.com/protocol/v1/tool-calls)。
 
 | 事件 | 归并规则 |
 | --- | --- |
@@ -215,7 +210,7 @@ flowchart TD
 
 **图片处理顺序**
 
-1. 识别标准工具图片、助手图片、明确的读图或生成图结果。参考 [ORCA ACP 图片存储](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/acp/timeline/acp-tool-images.ts)、[Codex 图片映射](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/codex/structured/items/codex-image-item-translation.ts)和 [OpenCode 工具内容](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/cli/src/acp/tool.ts#L100-L156)。输入支持声明不能用来过滤输出图片。
+1. 识别标准工具图片、助手图片、明确的读图或生成图结果。参考 [OpenCode 工具内容](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/cli/src/acp/tool.ts#L100-L156)。输入支持声明不能用来过滤输出图片。
 2. 优先复用已授权副本。仅给路径时，在执行设备核实来源、目录身份、文件归属和访问权限，尽早捕获当时版本。正文中的路径或 URL 不触发主机读盘、下载或访问其他设备。不能核实就保留文字说明。
 3. 复用[文件读取与校验](../../../app/backend/src/answer_files.py)及[格式识别](../../../app/backend/src/attachments.py)，约束单帧、单图、像素、总量与存储。只渲染校验通过的位图。重复内容复用对象，展示位置独立。时间线只传引用和尺寸。静态图按需加载缩略图，点击后通过当前权限取原图。GIF 在内嵌展示时按当前权限取原件，放大时复用已加载的动图。
 4. 过程图和成品独立判定。预览失败不使正文失败，不能把一张过程图算作必需成品。失效、过期、已删除和无法读取有局部状态。历史图片不能重新读取可能已变更的同名路径来冒充原图。
