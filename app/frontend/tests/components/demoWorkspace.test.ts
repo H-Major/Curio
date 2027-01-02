@@ -301,6 +301,9 @@ it('中转站页眉和十一个下载入口共用服务端确认的正式版，�
     expect(page.get('#download .subtitle').text()).toMatch(/v8\.1\.10\s*Stable/);
     const links = page.findAll('#download a');
     expect(links).toHaveLength(11);
+    const intel = page.get('#download tbody tr:last-child td:first-of-type');
+    expect(intel.text()).toBe('Intel-based Macs are unsupported');
+    expect(intel.find('a, button').exists()).toBe(false);
     expect(
       links.filter((link) => link.find('.download-recommendation').exists())
         .map((link) => link.attributes('href')),
@@ -319,6 +322,7 @@ it('中转站页眉和十一个下载入口共用服务端确认的正式版，�
     const targets = links.map((link) => link.attributes('href'));
     await toggle.trigger('click');
     expect(page.attributes('lang')).toBe('zh-CN');
+    expect(intel.text()).toBe('不支持 Intel 芯片的 Mac');
     expect(page.get('#download .subtitle').text()).toContain('正式版');
     expect(page.findAll('#download a').map((link) => link.attributes('href'))).toEqual(targets);
     expect(page.get('details').element).toBe(faq);

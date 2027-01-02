@@ -308,10 +308,7 @@ function rememberQuestion(title: string, event: Event) {
                       </button>
                     </template>
                   </div>
-                  <span v-else class="text-zinc-500">
-                    <span aria-hidden="true">—</span>
-                    <span class="sr-only">{{ tr('不支持') }}</span>
-                  </span>
+                  <p v-else class="download-unsupported">{{ tr('不支持 Intel 芯片的 Mac') }}</p>
                   <p v-if="platform.name === 'macOS' && arch.key === 'arm64'" class="download-requirement">
                     {{ tr('Apple 芯片 · macOS 14+') }}
                   </p>
@@ -877,12 +874,14 @@ a.download-option:is(:hover, :focus-visible) {
   font-size: 0.75rem;
   line-height: 1.25rem;
 }
-.download-requirement, .download-notes {
+.download-requirement, .download-unsupported, .download-notes {
   color: var(--brand-note);
   font-size: 0.875rem;
 }
 .download-requirement {
   margin-top: 0.5rem;
+}
+.download-requirement, .download-unsupported {
   text-wrap: balance;
 }
 .download-notes {
@@ -926,7 +925,7 @@ a.download-option:is(:hover, :focus-visible) {
     padding-inline: 0.125rem;
     font-size: clamp(0.75rem, 3.3vw, 0.875rem);
   }
-  .download-requirement {
+  .download-requirement, .download-unsupported {
     font-size: 0.75rem;
   }
 }

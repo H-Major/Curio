@@ -163,6 +163,7 @@
   ".exe 安装版": ".exe installer",
   "ZIP 便携版": "Portable ZIP",
   "Apple 芯片 · macOS 14+": "Apple silicon · macOS 14+",
+  "不支持 Intel 芯片的 Mac": "Intel-based Macs are unsupported",
   "需要安装所有 Harness 吗？": "Do I need to install every harness?",
   "不用，接入一款就能开始。Curio 会自动查找电脑上已有的 AI 工具，也可以在欢迎页一键安装。": "One is enough. Curio looks for AI tools already installed on your computer. You can also install one from the welcome screen.",
   "订阅 ChatGPT 还要 API Key 吗？": "Do I need an API key if I already subscribe to ChatGPT?",
