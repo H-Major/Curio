@@ -9,7 +9,8 @@ import {
   sidebarWidthKey,
   useDevicePreferences,
 } from '@/lib/devicePreferences';
-import { useProjectStore, useSettingsStore } from '@/stores';
+import { useTimelineStore } from '@/stores/timeline';
+import { useBranchStore, useProjectStore, useSettingsStore } from '@/stores';
 import { readLocalPrefs } from '@/stores/settings';
 import { touch } from '../touch';
 import { deferred, workspaceFixture } from '../workspaceFixture';
@@ -211,6 +212,13 @@ it('shares the materials and directory shortcuts and keeps unsaved edits scoped 
   const projects = useProjectStore();
   const shortcut = '[title="打开开发工具"]';
   expect(app.find(shortcut).exists()).toBe(false);
+  const branch = useBranchStore().currentBranchId!;
+  useTimelineStore().workspaces[branch] = {
+    id: 'auto', project_id: projects.currentId, environment: 'Curio', path: '/work',
+  };
+  await nextTick();
+  expect(app.find(shortcut).exists()).toBe(false);
+  delete useTimelineStore().workspaces[branch];
   await bindDirectory(projects.current!, '/workspace/sample');
   await flushPromises();
   const request = vi.spyOn(mock.api, 'development');

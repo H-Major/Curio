@@ -1205,7 +1205,6 @@ defineExpose({
             :materials-count="inheritedMaterials.length ? currentMaterialsResp?.available_count : undefined"
             :show-quota="hasQuota"
             :sessions="!demo && !filesLocked && !isSubmitting"
-            :sessions-in-menu="isMobile"
             :manage-sessions="!demo && !child && !!branchId && !isSubmitting"
             @sessions="picker?.show($event ? 'manage' : 'pick')"
             @attach="handleOpenFilePicker"

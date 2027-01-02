@@ -30,11 +30,22 @@ function createSidebar(
   const expanded = ref(false);
   const pendingFile = ref<{ path: string; seq: number; view?: string; tab: number } | null>(null);
   let fileSeq = 0;
-  const project = computed(() => {
-    if (auth.view?.state !== 'authenticated' || auth.view.user.role !== 'admin') return;
+  const currentProject = computed(() => {
     const id = branches.activeSession?.project ?? projects.currentId;
-    const item = projects.projects.find((p) => p.id === id);
+    return projects.projects.find((p) => p.id === id);
+  });
+  const canUseDirectory = computed(
+    () => auth.view?.state === 'authenticated' && auth.view.user.role === 'admin',
+  );
+  const boundProject = computed(() => {
+    if (!canUseDirectory.value) return;
+    const item = currentProject.value;
     if (item?.development && item.state === 'active') return item;
+  });
+  const project = computed(() => {
+    if (!canUseDirectory.value) return;
+    if (boundProject.value) return boundProject.value;
+    const item = currentProject.value;
     const folder = timelines.workspaces[branches.currentBranchId ?? ''];
     if (!folder || (item && item.id !== folder.project_id)) return;
     return {
@@ -164,6 +175,7 @@ function createSidebar(
     expanded,
     coversConversation,
     project,
+    boundProject,
     worktrees,
     showProjectFiles,
     pendingFile,

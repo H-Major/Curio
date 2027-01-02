@@ -334,7 +334,7 @@ watch(
         :disabled="!projects.libraryId"
         @click="all ? all.choose($event, 'project') : actions?.project('create')"
       >
-        <SquarePen :size="18" :stroke-width="1.7" aria-hidden="true" />
+        <Plus :size="18" aria-hidden="true" />
       </button>
     </div>
     <div
@@ -414,7 +414,7 @@ watch(
               title="新建会话"
               @click="create(p, owner)"
             >
-              <Plus :size="17" />
+              <SquarePen :size="18" :stroke-width="1.7" aria-hidden="true" />
             </button>
           </div>
           <p
