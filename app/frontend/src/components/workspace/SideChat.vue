@@ -258,7 +258,11 @@ onBeforeUnmount(() => chat.save());
             :key="file.id"
             >{{ file.name }}</small
           >
-          <span class="whitespace-pre-wrap">{{ row.input.question }}</span>
+          <span
+            class="whitespace-pre-wrap"
+            style="font-size: var(--reading-font-size); line-height: var(--reading-line-height)"
+            >{{ row.input.question }}</span
+          >
         </div>
         <details v-if="row.steps.length" class="text-xs text-[var(--text-secondary)]">
           <summary class="cursor-pointer">执行步骤 · {{ row.steps.length }}</summary>
@@ -408,9 +412,6 @@ onBeforeUnmount(() => chat.save());
 </template>
 
 <style scoped>
-.side-chat :deep(.curio-prose) {
-  font-size: inherit;
-}
 .side-chat article {
   grid-template-columns: minmax(0, 1fr);
 }
