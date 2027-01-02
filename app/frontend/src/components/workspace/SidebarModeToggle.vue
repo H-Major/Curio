@@ -7,7 +7,6 @@ import WorkspaceModeToggle from './WorkspaceModeToggle.vue';
 const tr = useDisplayText();
 
 const workspace = inject<{
-  isMobile: Readonly<Ref<boolean>>;
   treeMode: Readonly<Ref<boolean>>;
   toggleTreeMode: () => void;
 } | null>('workspaceActions', null);
@@ -21,7 +20,7 @@ const hint = computed(() =>
 
 <template>
   <WorkspaceModeToggle
-    v-if="workspace && !workspace.isMobile.value && treeMode !== undefined"
+    v-if="workspace && treeMode !== undefined"
     :icon="treeMode ? ListTree : List"
     role="switch"
     :aria-label="tr('树形排列')"

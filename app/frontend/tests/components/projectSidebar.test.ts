@@ -237,7 +237,9 @@ it('MOB-06 keeps the mobile header action in the current group', async ({ onTest
   await seedChats(1);
   const { app, router, mock } = await workspace.open('/trees/tree-recursion/branches/b-tco');
   const projects = useProjectStore();
-  expect(app.find(treeMode).exists()).toBe(false);
+  await app.get(treeMode).trigger('click');
+  await flushPromises();
+  expect(app.get(treeMode).attributes('aria-checked')).toBe('true');
   const projectButton = app.get('header [aria-label="在当前项目中新建会话"]');
   const panorama = 'header [aria-label="全景图"]';
   expect(app.get(panorama).element.nextElementSibling).toBe(projectButton.element);
@@ -262,7 +264,9 @@ it('MOB-06 keeps the mobile header action in the current group', async ({ onTest
   window.dispatchEvent(new Event('resize'));
   await nextTick();
   expect(app.find(newChat).exists()).toBe(false);
-  await app.get(treeMode).trigger('click');
+  expect(app.find(treeMode).exists()).toBe(false);
+  await router.push('/trees/tree-recursion/branches/b-tco');
+  await flushPromises();
   expect(app.get(treeMode).attributes('aria-checked')).toBe('true');
 });
 
@@ -686,6 +690,12 @@ it('TAB-01/02/06 starts flat, reveals the active path on toggle and preserves th
   expect(app.get('textarea').element).toBe(input.element);
   expect(input.element.value).toBe('继续写');
   expect(read).not.toHaveBeenCalled();
+  await router.push('/trees/tree-recursion/branches/b-root');
+  await flushPromises();
+  expect(app.find(treeMode).exists()).toBe(false);
+  await router.push('/app');
+  await flushPromises();
+  expect(app.find(treeMode).exists()).toBe(false);
 });
 
 it('TAB-03/05 resolves a flat branch from its menu and navigates without reading other trees', async () => {
@@ -734,7 +744,7 @@ it('TAB-04 promotes a draft only, keeps reads stable and supports a cold child d
 });
 
 it('TAB-06 keeps the latest choice when paging finishes after a switch and restores device preferences', async () => {
-  const { app, mock } = await workspace.open('/app');
+  const { app, mock } = await workspace.open('/trees/tree-recursion/branches/b-linear');
   const projects = useProjectStore();
   const read = mock.api.listTrees;
   const gate = deferred<void>();
@@ -748,6 +758,7 @@ it('TAB-06 keeps the latest choice when paging finishes after a switch and resto
   gate.resolve();
   await flushPromises();
   expect(app.get(treeMode).attributes('aria-checked')).toBe('true');
+  await app.get('#branch-row-b-root [aria-label="折叠下级分支"]').trigger('click');
   expect(app.findAll('[id^="branch-row-"]')).toHaveLength(2);
   const prefs = useSidebarLists(ref(projects.libraryId));
   prefs.restore();
@@ -866,7 +877,7 @@ it('shows blue/red unread dots on tabs and collapsed containers, and clears on v
 
   // Create a child branch that fails in background -> collapsed root in tree mode shows red dot.
   const tip = mock.state.branches[root.id].turns.at(-1)!.active_answer_version_id!;
-  await app.get('#branch-row-b-root').trigger('click');
+  await app.get('#branch-row-b-linear').trigger('click');
   await flushPromises();
   await app.get(treeMode).trigger('click');
   await flushPromises();

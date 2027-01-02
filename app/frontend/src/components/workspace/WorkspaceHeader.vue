@@ -144,7 +144,7 @@ function toggleViewMode() {
         :aria-label="tr(viewModeToggleLabel)"
         @click="toggleViewMode"
       />
-      <SidebarModeToggle />
+      <SidebarModeToggle v-if="hasParent" />
       <Button
         v-if="showPanorama"
         variant="ghost"
