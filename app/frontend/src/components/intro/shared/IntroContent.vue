@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { provideIntroLanguage } from '@/components/intro/language';
 
-import { inject, onMounted, reactive, ref, watch } from 'vue';
+import { inject, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import type { Component } from 'vue';
 import { useIntroMotion } from './useIntroMotion';
 import { highlights, introQuestions, introRelease, modelIcons } from './content';
-import { ArrowDown, ArrowRight, ArrowUp, Clock3, Download, Github, Monitor, Plus, Sparkles } from 'lucide-vue-next';
+import { ArrowDown, ArrowRight, ArrowUp, Clock3, Copy, Download, Github, Monitor, Plus, Sparkles } from 'lucide-vue-next';
 import githubMark from '@/components/intro/github-invertocat-white.svg';
 import IntroCopy from './IntroCopy.vue';
 import IntroSky from '@/components/intro/IntroSky.vue';
@@ -16,7 +16,8 @@ import { harnesses } from '@/components/intro/harnesses';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import DeploymentLink from '@/components/intro/DeploymentLink.vue';
-import { portalLinks, repository } from '@/lib/projectLinks';
+import { copyToClipboard } from '@/lib/utils';
+import { defaultRelayOrigin, portalLinks, repository } from '@/lib/projectLinks';
 import { experienceKey } from '@/lib/experience';
 import { modelIconAsset } from '@/lib/modelIcon';
 
@@ -30,6 +31,17 @@ const architectures = [
   { key: 'x64', label: 'x86_64' },
   { key: 'arm64', label: 'ARM64' },
 ] as const;
+const installCommand = `curl -fsSL ${defaultRelayOrigin}/install.sh | bash`;
+const copyLabel = ref('复制命令');
+let resetCopy: number | undefined;
+async function copyInstallCommand() {
+  const copied = await copyToClipboard(installCommand).catch(() => false);
+  copyLabel.value = copied ? '已复制' : '请手动复制';
+  window.clearTimeout(resetCopy);
+  resetCopy = window.setTimeout(() => { copyLabel.value = '复制命令'; }, 2500);
+}
+onUnmounted(() => window.clearTimeout(resetCopy));
+
 const questions = introQuestions(!!demo);
 const { header, topMarker, compact, playingScenes } = useIntroMotion(() => props.layout);
 const previewMobile = ref(props.initialMobile);
@@ -252,6 +264,14 @@ function rememberQuestion(title: string, event: Event) {
           <p class="mt-2 px-3 text-center text-sm text-balance text-zinc-400">
             {{ tr('安装包由 GitHub 分发，国内下载可能较慢。如有需要，可尝试使用代理。') }}
           </p>
+          <div class="install-command">
+            <span>{{ tr('Linux 和 macOS 一行安装') }}</span>
+            <code>{{ installCommand }}</code>
+            <button type="button" aria-live="polite" @click="copyInstallCommand">
+              <Copy :size="16" aria-hidden="true" />
+              {{ tr(copyLabel) }}
+            </button>
+          </div>
           <table class="download-table" aria-labelledby="download-title">
             <thead>
               <tr>
@@ -755,6 +775,36 @@ h1 {
   height: auto;
   aspect-ratio: 1;
   object-fit: contain;
+}
+.install-command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem 1rem;
+  width: fit-content;
+  margin: 1.5rem auto 0;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--brand-panel-border);
+  border-radius: 1rem;
+  background: var(--brand-panel);
+  font-size: 0.875rem;
+  color: var(--brand-note);
+}
+.install-command code {
+  color: white;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+.install-command button {
+  display: flex;
+  gap: 0.375rem;
+  align-items: center;
+  min-height: 44px;
+  color: var(--brand-link);
+}
+.install-command button:is(:hover, :focus-visible) {
+  color: white;
 }
 .download-table {
   width: 100%;

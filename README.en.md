@@ -76,6 +76,14 @@ Download the [v0.5.13 stable release](https://github.com/H-Major/Curio/releases/
 | macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.13/Curio-0.5.13-macos-arm64.dmg) | |
 | Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.13/Curio-0.5.13-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.13/Curio-0.5.13-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.13/Curio-0.5.13-linux-x86_64.tar.gz) |
 
+**One-line install for Linux and macOS**　For a fresh install, run this in a terminal as your regular user.
+
+```bash
+curl -fsSL https://link.curio.net.cn/install.sh | bash
+```
+
+The [installer](scripts/install.sh) selects the stable release shown on the website. On Linux, open Curio from the applications menu or run `~/.local/bin/curio`. On macOS 14+ with Apple silicon, open Curio from Applications. For an existing installation, check for updates in Curio settings.
+
 ## Quick start
 
 ### Prerequisites

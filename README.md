@@ -76,6 +76,14 @@ Curio 会自动识别本机已安装的 **Codex**、**OpenCode**、**Antigravity
 | macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.13/Curio-0.5.13-macos-arm64.dmg) | |
 | Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.13/Curio-0.5.13-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.13/Curio-0.5.13-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.13/Curio-0.5.13-linux-x86_64.tar.gz) |
 
+**Linux 和 macOS 一行安装**　首次安装时，以普通用户在终端执行以下命令。
+
+```bash
+curl -fsSL https://link.curio.net.cn/install.sh | bash
+```
+
+[安装脚本](scripts/install.sh)自动选择官网当前正式版。Linux 从应用菜单打开 Curio，或运行 `~/.local/bin/curio`。macOS 14+（Apple 芯片）从「应用程序」打开 Curio。已安装的用户请在 Curio 设置中检查更新。
+
 ## 快速开始
 
 ### 准备工作
