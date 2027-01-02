@@ -228,7 +228,6 @@ defineExpose({
             >
               <Pin :size="18" :stroke-width="1.75" aria-hidden="true" />
             </Button>
-            <BrandBadge class="sidebar-brand" :class="{ 'translate-x-9': visible, 'mr-11': !remote }" />
             <button
               v-if="remote"
               ref="machineButton"
@@ -236,13 +235,15 @@ defineExpose({
               aria-label="切换电脑"
               title="切换电脑"
               :aria-expanded="remote.pickerOpen?.(machineButton) ?? false"
-              class="inline-flex h-9 shrink-0 items-center gap-0.5 rounded-[var(--workspace-control-radius)] pr-1.5 pl-2.5 hover:bg-[var(--bg-subtle)]"
-              :class="{ 'translate-x-9': visible }"
+              class="sidebar-brand -ml-2 inline-flex h-9 shrink-0 items-center gap-0.5 rounded-[var(--workspace-control-radius)] px-2 hover:bg-[var(--bg-subtle)] pointer-coarse:h-10"
+              :class="{ 'translate-x-13': visible }"
               @click.stop="remote.picker($event)"
             >
+              <BrandBadge class="mr-1.5" aria-hidden="true" />
               <Monitor class="machine-picker-icon" :size="16" aria-hidden="true" />
               <ChevronDown :size="13" aria-hidden="true" />
             </button>
+            <BrandBadge v-else class="sidebar-brand" :class="{ 'translate-x-9': visible }" />
             <button
               v-if="!visible"
               type="button"

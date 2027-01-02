@@ -678,7 +678,7 @@ it.each([false, true])('切换电脑的添加连接打开本机远程连接设�
   await vi.waitFor(() => expect(shell.find('article').exists()).toBe(true));
   const switcher = shell.get('button[aria-label="切换电脑"]');
   expect(switcher.attributes('aria-expanded')).toBe('false');
-  await switcher.trigger('click');
+  await switcher.get('[data-testid="brand-name"]').trigger('click');
   expect(switcher.attributes('aria-expanded')).toBe('true');
   const choices = () => shell.findAll('section[aria-label="切换电脑"] button');
   if (signedIn) {
