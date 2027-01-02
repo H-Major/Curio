@@ -3,7 +3,9 @@
 import asyncio
 import contextlib
 import os
+import shutil
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call
 
@@ -388,6 +390,68 @@ def test_sources_use_content_and_preflight_without_executing(sources, tmp_path, 
     assert sources.inspect()
     sources.running = sources.seen
     path.unlink()
+    assert sources.inspect()
+
+
+@pytest.fixture
+def link_source(tmp_path, monkeypatch):
+    backend = tmp_path / "backend"
+    (backend / "src").mkdir(parents=True)
+    monkeypatch.setattr(development, "ROOT", backend)
+    front = tmp_path / "frontend"
+    front.mkdir()
+    (front / "package.json").write_text('{"version":"1.0.0"}')
+    remote = tmp_path / "remote"
+    (remote / "protocol").mkdir(parents=True)
+    (remote / "internal/direct").mkdir(parents=True)
+    shutil.copy(ROOT.parent / "remote/build_remote.py", remote)
+    for name in ("go.mod", "go.sum", "protocol/projection.json"):
+        (remote / name).touch()
+    return remote / "internal/direct/ice.go"
+
+
+async def test_link_reload_stages_only_current_build(link_source, monkeypatch):
+    sources = development.Sources()
+    session = Mock(stopping=lambda: False)
+    stop = asyncio.Event()
+    binary = link_source.parents[2] / "bin" / (
+        "curio-link.exe" if os.name == "nt" else "curio-link"
+    )
+    binary.parent.mkdir()
+    binary.write_bytes(b"active")
+    link_source.with_name("ice_test.go").touch()
+    assert not sources.inspect()
+    link_source.write_text("broken")
+    assert sources.inspect()
+    build = AsyncMock(return_value=False)
+    monkeypatch.setattr(development, "prepare_link", build)
+    assert not await sources.prepare(session, stop)
+    assert binary.read_bytes() == b"active" and not sources.inspect()
+
+    async def compile_link(builder, stage, session, stop):
+        (Path(stage) / binary.name).write_bytes(link_source.read_bytes())
+        (Path(stage) / (binary.name + ".stamp")).touch()
+        if link_source.read_text() == "intermediate":
+            link_source.write_text("final")
+        return True
+
+    build.side_effect = compile_link
+    link_source.write_text("intermediate")
+    assert sources.inspect() and not await sources.prepare(session, stop)
+    assert sources.inspect() and await sources.prepare(session, stop)
+    assert binary.read_bytes() == b"active"
+    assert await sources.prepare(session, stop) and build.await_count == 3
+    sources.install()
+    assert binary.read_bytes() == b"final"
+
+
+@pytest.mark.parametrize("setting", ["CURIO_LINK_PATH", "CURIO_BUILD_REMOTE"])
+def test_unmanaged_link_keeps_python_reloads(link_source, monkeypatch, setting):
+    monkeypatch.setenv(setting, "0" if setting == "CURIO_BUILD_REMOTE" else "/custom")
+    sources = development.Sources()
+    link_source.touch()
+    assert not sources.inspect()
+    (sources.source / "service.py").touch()
     assert sources.inspect()
 
 

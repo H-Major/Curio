@@ -10,14 +10,16 @@
 
 以下命令从仓库根目录执行。需要 Go 1.26 以上、Node 22、项目指定的 pnpm 和 uv。安装包自行携带代理，使用安装包无需另装 Go。源码模式下，三个平台的 dev 脚本启动时自动检查 curio-link，停止时跳过。首次缺少代理或构建记录、代理源码、嵌入协议、Go 依赖清单、构建脚本、平台架构或应用版本变化时重新编译，未变则复用。自动检查不构建前端兼容包。
 
-未安装 Go 且没有代理时可继续使用本地功能。已有代理需要更新却缺 Go 时会提示安装并停止启动。设置 `CURIO_LINK_PATH` 自管代理或 `CURIO_BUILD_REMOTE=0` 可跳过检查。
+开发联调时，[监护进程](../backend/src/development_supervisor.py)在每次后端重载前执行同样的增量检查。单改 `cmd/curio-link`、`internal/node`、`internal/direct`、`internal/wire`、`protocol` 内的非测试 Go 文件、`protocol/projection.json`、`go.mod`、`go.sum`、构建脚本或应用版本也会触发检查。普通 Python 修改可复用已有代理。新代理先在独立目录编译，旧服务空闲退出后再替换。检查或编译失败时查看开发终端，修正后保存即可重试。中转站单独部署，跨设备连接还需站点和对端支持相应协议。
+
+未安装 Go 且没有代理时可继续使用本地功能。已有代理需要更新却缺 Go 时会提示安装并停止启动。设置 `CURIO_LINK_PATH` 自管代理或 `CURIO_BUILD_REMOTE=0` 可跳过启动和重载时的代理检查。
 
 ```sh
 pnpm --dir app/frontend install --frozen-lockfile
 uv run --project app/backend --frozen python app/remote/build_remote.py all
 ```
 
-修改远程接口或新增自动注册的接口后，从仓库根目录执行 `uv run --project app/backend --frozen python app/remote/build_remote.py sync-projection`，复核 [清单](protocol/projection.json) 中的方法、路径、参数、请求头和权限范围，与接口改动一同提交。标准开发启动在复用代理前、客户端构建及三端组包在生成代理前，都会比较后端导出结果和清单。若不一致，构建停止并给出同步命令。仅建站不依赖后端环境。
+修改远程接口或新增自动注册的接口后，从仓库根目录执行 `uv run --project app/backend --frozen python app/remote/build_remote.py sync-projection`，复核 [清单](protocol/projection.json) 中的方法、路径、参数、请求头和权限范围，与接口改动一同提交。标准开发启动和重载在复用代理前、客户端构建及三端组包在生成代理前，都会比较后端导出结果和清单。若不一致，构建停止并给出同步命令。仅建站不依赖后端环境。
 
 仅准备安装端将 ``all`` 改为 ``client``，仅建站改为 ``site``。也可在平台 dev 脚本执行前设置 ``CURIO_BUILD_REMOTE=1`` 重新生成代理和兼容包。源码模式的开发与生产入口使用相同的 ``app/remote/bin/curio-link[.exe]``。代理由 FastAPI 拉起和回收，不手工运行。``curio-relay[.exe]`` 在独立目录嵌入门户，单独交付。直接 go build 未准备门户时只适合协议测试。
 

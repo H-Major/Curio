@@ -6,6 +6,7 @@ import hashlib
 import ipaddress
 import json
 import os
+import runpy
 import secrets
 import shutil
 import signal
@@ -78,33 +79,137 @@ def migrations():
     return snapshot(ROOT / "migrations") | snapshot(ROOT / "system_migrations")
 
 
+async def prepare_link(
+    builder: Path, stage: str, session: "Session", stop: asyncio.Event
+) -> bool:
+    """Keep the active agent in place while checking its replacement."""
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-B",
+        str(builder),
+        "auto",
+        "--stage-link",
+        stage,
+        start_new_session=os.name != "nt",
+    )
+    try:
+        while process.returncode is None:
+            if stop.is_set() or session.stopping():
+                return False
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(process.wait(), 0.2)
+    finally:
+        if process.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                if os.name == "nt":
+                    process.terminate()
+                else:
+                    os.killpg(process.pid, signal.SIGTERM)
+            await process.wait()
+    return process.returncode == 0
+
+
 class Sources:
     def __init__(self):
         self.source = ROOT / "src"
-        self.running = self.seen = snapshot(self.source, "*.py")
+        self.builder = ROOT.parent / "remote/build_remote.py"
+        self.link_digest = None
+        if (
+            self.builder.is_file()
+            and not os.getenv("CURIO_LINK_PATH")
+            and os.getenv("CURIO_BUILD_REMOTE") != "0"
+        ):
+            # Load only at startup. The build itself always runs in a fresh process.
+            self.link_digest = runpy.run_path(str(self.builder))["link_digest"]
+        self.stage: tempfile.TemporaryDirectory[str] | None = None
+        self.prepared: dict[Path, bytes] | None = None
+        self.running = self.seen = self.read()
         self.schema = migrations()
         self.blocked = False
+
+    def read(self) -> dict[Path, bytes]:
+        files = snapshot(self.source, "*.py")
+        if self.link_digest:
+            try:
+                files[self.builder] = self.link_digest().encode()
+            except (OSError, ValueError, KeyError, TypeError):
+                # A deleted input must cancel an already pending handoff.
+                files[self.builder] = b""
+        return files
+
+    def discard(self):
+        self.prepared = None
+        if self.stage:
+            self.stage.cleanup()
+            self.stage = None
+
+    def install(self):
+        # The previous worker has released its executable, including on Windows.
+        if self.stage:
+            folder = Path(self.stage.name)
+            binary = folder / ("curio-link.exe" if os.name == "nt" else "curio-link")
+            if binary.exists():
+                stamp = binary.with_name(binary.name + ".stamp")
+                try:
+                    binary.replace(folder.parent / binary.name)
+                except OSError as exc:
+                    raise LaunchError("无法替换远程代理，请检查文件占用并重启开发服务。") from exc
+                try:
+                    stamp.replace(folder.parent / stamp.name)
+                except OSError:
+                    print("远程代理已更新，构建记录写入失败。下次将重新检查。", flush=True)
+            self.discard()
+
+    async def prepare(self, session: "Session", stop: asyncio.Event) -> bool:
+        if not self.link_digest or self.prepared == self.seen:
+            return True
+        self.discard()
+        folder = self.builder.parent / "bin"
+        try:
+            folder.mkdir(exist_ok=True)
+            self.stage = tempfile.TemporaryDirectory(dir=folder, prefix="reload-")
+            if not await prepare_link(self.builder, self.stage.name, session, stop):
+                if not stop.is_set() and not session.stopping():
+                    print("远程代理检查或构建失败，修正并保存后再重载。", flush=True)
+                return False
+            if await asyncio.to_thread(self.read) != self.seen:
+                return False
+            if not await asyncio.to_thread(self.schema_unchanged):
+                return False
+            self.prepared = self.seen
+            return True
+        except OSError as exc:
+            print(f"无法准备远程代理：{exc.strerror}", flush=True)
+        finally:
+            if self.prepared is None:
+                self.discard()
+        return False
+
+    def schema_unchanged(self) -> bool:
+        if migrations() == self.schema:
+            return True
+        self.blocked = True
+        print("数据库迁移已变更，自动重载已暂停。请停服并按升级流程处理。", flush=True)
+        return False
 
     def inspect(self, *, force: bool = False) -> bool:
         """Preflight changed files and refuse live migration changes."""
         if self.blocked:
             return False
         try:
-            now = snapshot(self.source, "*.py")
+            now = self.read()
             if now == self.seen and not force:
                 return False
             self.seen = now
-            if migrations() != self.schema:
-                self.blocked = True
-                print(
-                    "数据库迁移已变更，自动重载已暂停。请停服并按升级流程处理。",
-                    flush=True,
-                )
+            if not self.schema_unchanged():
                 return False
             if now == self.running and not force:
                 return False
+            if now.get(self.builder) == b"":
+                print("远程代理构建输入缺失或无法读取，修正后再重载。", flush=True)
+                return False
             for file, digest in now.items():
-                if self.running.get(file) != digest:
+                if file != self.builder and self.running.get(file) != digest:
                     compile(
                         file.read_bytes(),
                         str(file.relative_to(self.source)),
@@ -128,21 +233,28 @@ class Sources:
             if self.blocked or changed.is_set():
                 return
             try:
-                if await asyncio.to_thread(snapshot, self.source, "*.py") != self.seen:
+                if await asyncio.to_thread(self.read) != self.seen:
                     changed.set()
             except OSError:
                 pass  # Atomic editor replacement in progress. Recheck next time.
 
         try:
+            roots = [self.source]
+            if self.link_digest:
+                roots.extend(
+                    [self.builder.parent, ROOT.parent / "frontend/package.json"]
+                )
             async for events in awatch(
-                self.source,
+                *roots,
                 debounce=600,
                 step=200,
                 rust_timeout=2000,
                 yield_on_timeout=True,
                 debug=False,
                 watch_filter=lambda _, path: (
-                    path.endswith(".py") and "__pycache__" not in Path(path).parts
+                    path.endswith((".py", ".go", ".mod", ".sum", ".json"))
+                    and not path.endswith("_test.go")
+                    and "__pycache__" not in Path(path).parts
                 ),
             ):
                 if events:
@@ -389,10 +501,12 @@ async def generation(
                         sources.inspect, force=pending or bool(staged and staged.child)
                     )
                     and sources.seen != sources.running
+                    and await sources.prepare(session, stop)
                 ):
                     pending = True
                     await send(child, b"P")
                 elif pending or (staged and staged.child):
+                    sources.discard()
                     if staged:
                         await staged.discard()
                     pending = False
@@ -422,6 +536,7 @@ async def generation(
                 if (
                     await asyncio.to_thread(sources.inspect, force=True)
                     and sources.seen != sources.running
+                    and await sources.prepare(session, stop)
                 ):
                     if staged:
                         if staged.snapshot != sources.seen:
@@ -440,6 +555,7 @@ async def generation(
                     print("后端源码已保存，准备重启后端…", flush=True)
                     await send(child, b"R")
                 else:
+                    sources.discard()
                     if staged:
                         await staged.discard()
                     await send(child, b"C")
@@ -473,7 +589,8 @@ async def monitor(
     watcher = asyncio.create_task(sources.watch(changed))
     # Windows can transfer listening handles *after* import. POSIX must
     # inherit pass_fds at spawn and retains its original single-worker path.
-    staged = Preload() if sys.platform == "win32" else None
+    windows = sys.platform == "win32"
+    staged = Preload() if windows else None
     try:
         async with vite(
             settings.port, env, https=settings.https, public=tunnel is not None
@@ -495,11 +612,13 @@ async def monitor(
                     if not session.opened or (
                         await asyncio.to_thread(sources.inspect, force=True)
                         and (retry or sources.seen != before)
+                        and await sources.prepare(session, stop)
                     ):
                         if staged and staged.snapshot != sources.seen:
                             await staged.discard()
                         if stop.is_set() or session.stopping():
                             break
+                        sources.install()
                         sources.running = sources.seen
                         async with backend(
                             settings, local, tunnel, upstream, staged
@@ -513,6 +632,7 @@ async def monitor(
                     retry = False
                 await asyncio.sleep(0.2)
     finally:
+        sources.discard()
         watcher.cancel()
         await asyncio.gather(watcher, return_exceptions=True)
         if staged:

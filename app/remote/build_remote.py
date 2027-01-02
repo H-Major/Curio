@@ -5,11 +5,11 @@ import hashlib
 import json
 import os
 import platform
-from pathlib import Path
 import shutil
-import sys
 import subprocess
+import sys
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 FRONT = ROOT.parent / "frontend"
@@ -88,8 +88,10 @@ def check_projection(python, *, update=False):
             "-I",
             "-B",
             "-c",
-            "import sys; sys.path.insert(0, sys.argv[1]); "
-            "from remote.projection import manifest; sys.stdout.buffer.write(manifest())",
+            (
+                "import sys; sys.path.insert(0, sys.argv[1]); "
+                "from remote.projection import manifest; sys.stdout.buffer.write(manifest())"
+            ),
             ROOT.parent / "backend/src",
         ]
     )
@@ -104,10 +106,16 @@ def check_projection(python, *, update=False):
         )
 
 
-def build_link(binary, go, env, *, automatic):
+def link_digest():
     # Include the embedded projection and linker inputs, but not relay or test sources.
     inputs = [ROOT / name for name in ("go.mod", "go.sum", "protocol/projection.json")]
-    for folder in ("cmd/curio-link", "internal/node", "internal/direct", "internal/wire", "protocol"):
+    for folder in (
+        "cmd/curio-link",
+        "internal/node",
+        "internal/direct",
+        "internal/wire",
+        "protocol",
+    ):
         inputs.extend(
             path
             for path in sorted((ROOT / folder).glob("*.go"))
@@ -119,14 +127,23 @@ def build_link(binary, go, env, *, automatic):
     for path in inputs:
         digest.update(path.relative_to(ROOT).as_posix().encode())
         digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def link_signature(binary, digest):
+    stat = binary.stat()
+    return f"{digest}:{stat.st_size}:{stat.st_mtime_ns}".encode()
+
+
+def build_link(binary, go, env, *, automatic, stage=None):
+    digest = link_digest()
     stamp = binary.with_name(binary.name + ".stamp")
-
-    def signature():
-        stat = binary.stat()
-        return f"{digest.hexdigest()}:{stat.st_size}:{stat.st_mtime_ns}".encode()
-
     if automatic:
-        if binary.is_file() and stamp.is_file() and stamp.read_bytes() == signature():
+        if (
+            binary.is_file()
+            and stamp.is_file()
+            and stamp.read_bytes() == link_signature(binary, digest)
+        ):
             return
         if not Path(go).is_file():
             if binary.exists():
@@ -137,8 +154,13 @@ def build_link(binary, go, env, *, automatic):
             )
             return
         print("Building curio-link...", flush=True)
+    if stage is not None:
+        binary = stage / binary.name
+        stamp = stage / stamp.name
     compile_go(ROOT, "curio-link", binary, go, env)
-    stamp.write_bytes(signature())
+    if digest != link_digest():
+        raise SystemExit("curio-link inputs changed during compilation.")
+    stamp.write_bytes(link_signature(binary, digest))
 
 
 def main():
@@ -149,13 +171,20 @@ def main():
         default="all",
         nargs="?",
     )
+    parser.add_argument(
+        "--stage-link",
+        type=Path,
+        help="Stage a development reload before the old agent exits.",
+    )
     args = parser.parse_args()
+    if args.stage_link and args.target != "auto":
+        parser.error("--stage-link requires auto")
     target = args.target
     if target == "sync-projection":
         check_projection(sys.executable, update=True)
         return
     if target == "auto":
-        if os.environ.get("CURIO_BUILD_REMOTE") == "1":
+        if args.stage_link is None and os.environ.get("CURIO_BUILD_REMOTE") == "1":
             target = "client"
         elif (
             os.environ.get("CURIO_LINK_PATH")
@@ -174,7 +203,11 @@ def main():
         subprocess.run([pnpm, "build:mount"], cwd=FRONT, env=env, check=True)
     if target != "site":
         build_link(
-            ROOT / "bin" / ("curio-link" + suffix), go, env, automatic=target == "auto"
+            ROOT / "bin" / ("curio-link" + suffix),
+            go,
+            env,
+            automatic=target == "auto",
+            stage=args.stage_link,
         )
     if target in ("site", "all"):
         subprocess.run([pnpm, "build:portal"], cwd=FRONT, env=env, check=True)
@@ -194,4 +227,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except subprocess.CalledProcessError as exc:
+        # The compiler or projection exporter already printed the cause.
+        raise SystemExit(exc.returncode) from None

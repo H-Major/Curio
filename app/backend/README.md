@@ -117,7 +117,7 @@ export CURIO_TLS_CA=/absolute/path/to/issuer.pem
 按[三种运行模式设计](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)，开发联调与生产运行共用 `CURIO_DATA`、同一套系统库和个人工作区、程序及凭据主密钥。一个实例只允许一个后端持库，切换时先停后启。HTTPS 开发站沿用原本地访问密码。开发期间可选用下方的专用隧道。FastAPI 只将前端资源与热更新转给 Vite。验收见 [RM-01～12](../../docs/技术验证/运行模式验证方案.md)。
 
 - 本机浏览器默认打开 `http://curio-dev.localhost:8100/`，开启 HTTPS 时打开 `https://curio-dev.localhost:8100/`，开发窗口打开同站 `/app`。可调整 `CURIO_DEV_PORT`，端口被占用时提示换端口。手动证书变量为 `CURIO_DEV_TLS_CERT`、`CURIO_DEV_TLS_KEY` 和可选的 `CURIO_DEV_TLS_CA`，SAN 仅含开发主机名。需要自动管理时，请取消设置这三个变量。探针可用 `uv run --frozen python src/smoke.py --mode development`。
-- [开发监护](src/development_supervisor.py)通过私有管道启动内部 Vite 和单个[后端进程](src/development_worker.py)。后端自动重载只看 `src/**/*.py` 的内容。出现语法错误时旧服务继续运行，导入失败时修复并保存后再试。修改迁移文件时暂停重载，按升级流程停服核对。修改配置、依赖、证书或启动脚本后需完整重启。
+- [开发监护](src/development_supervisor.py)通过私有管道启动内部 Vite 和单个[后端进程](src/development_worker.py)。后端自动重载监视 `src/**/*.py` 和 [curio-link 构建输入](../remote/README.md#本地构建)。重载前校验远程接口清单，按需编译代理。语法、清单校验或编译失败时旧服务继续运行，修正并保存后重试。后端导入失败后也可保存源码重试。修改迁移文件时暂停重载，按升级流程停服核对。修改配置、Python 或前端依赖、证书或启动脚本后需完整重启。
 - Windows 开发模式重载时复用原监听端口。旧服务空闲后，新进程先加载模块，期间旧服务仍能响应。预加载失败会提示并保留旧服务，修正并再次保存后重试。只有旧服务退出后，新进程才接管监听和实例。详见[进程管理](../../docs/系统设计/专题设计/三种运行模式.md#进程管理)。
 - [资源提供器](src/frontend.py)在本机开发入口转发应用源码中的 JPEG 和 Vue 外部 CSS 模块，且不接收账号材料。Vite 退出时撤销资源通道，等待在途操作完成后停服。请重新运行开发启动命令。业务登录和 WS 仍由后端验证。`--provider fake` 仅模拟模型，所有业务写入仍然持久化。
 
@@ -230,7 +230,7 @@ Codex 提示无法通过代理连接时，检查后端所在环境能否访问�
 [实施计划](../../docs/docs-for-agents/远程连接一期实施计划.md) · [代理与主机授权](../../docs/系统设计/后端架构设计.md#远程连接与中转服务) · [协议](../../docs/系统设计/接口设计.md#代理私有管道)
 
 - 在本机「远程连接」中确认站点地址，提交注册或登录时自动启用。默认站点用邀请码注册，再用用户名与密码登录。单独开启允许连入后才发布本机。停用保留加密登录并断开连接，退出清除登录。默认关闭时不启动后台代理，测试地址仅运行一个短命进程。旧单机公网域名和转发端口相互独立。
-- [代理管理](src/remote/supervisor.py)从源码目录的 `app/remote/bin/curio-link[.exe]` 或安装目录的 `runtime/remote/curio-link[.exe]` 拉起子进程。平台 dev 脚本启动时[按需重建本机代理](../remote/README.md)。仅源码模式可用 `CURIO_LINK_PATH` 指定开发二进制绝对路径。凭据只经继承的管道交付。实例 `remote.json` 保存非敏感配置和私密记录引用，密文在平台用户配置目录的 Curio/remote 下。勿将此引用与密钥复制到新实例。
+- [代理管理](src/remote/supervisor.py)从源码目录的 `app/remote/bin/curio-link[.exe]` 或安装目录的 `runtime/remote/curio-link[.exe]` 拉起子进程。平台 dev 脚本启动时和开发后端重载前[按需重建本机代理](../remote/README.md)。仅源码模式可用 `CURIO_LINK_PATH` 指定开发二进制绝对路径。凭据只经继承的管道交付。实例 `remote.json` 保存非敏感配置和私密记录引用，密文在平台用户配置目录的 Curio/remote 下。勿将此引用与密钥复制到新实例。
 - 二期安装端使用 [Go 代理](../remote/README.md#公网直连)承载 ICE、QUIC 和中转，站点和安装端同步升级。换路由 `ipc.path` 冻结写入、核对原授权、更新流的路径代次并恢复。WS、上传和原业务任务继续使用同一个工作区。仅直连也约束入站、浏览器交接和后台跨机消息。
 - [本机入口](src/remote/routes.py)仅对已认证本机管理员开放。入站业务经[私有 ASGI 分派](src/remote/host.py)进入目标工作区。修改 [route_access.py](src/route_access.py) 的远程标注或参数后，按[本地构建](../remote/README.md#本地构建)运行 `sync-projection` 或用 [schema.py](src/schema.py) 在临时目录导出 `projection.json`，复核方法、参数、请求头和能力，更新 [Go 共用清单](../remote/protocol/projection.json)后重新构建代理、站点与兼容包。新增路由默认不开放。
 - 在本目录用 `uv run --frozen pytest -q tests/test_remote.py::test_remote_contract` 检查共享样例。联调先构建 Go 程序，设置 `CURIO_TEST_RELAY` 和 `CURIO_LINK_PATH` 为站点与代理的绝对路径，选跑 `test_link` 或 `test_portal`。测试使用临时数据和回环站点。显式设置 `CURIO_TEST_LAN=1` 才运行需要组播的 `test_offline_lan`。显式设置 `CURIO_TEST_LONG_UPLOAD=1` 才运行超过 300 秒的 `test_long_upload`。自动化只验证受控链路，物理网络和平台结果另见[分期验收](../../docs/技术验证/远程连接与中转服务验证方案.md#分期记录)。
