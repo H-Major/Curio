@@ -37,12 +37,19 @@ const expanded = reactive(new Set<string>());
 // Resolve direct links after that layout, unless the visitor has already navigated away.
 onMounted(() => {
   const id = location.hash.slice(1);
-  if (id !== 'first-use' && id !== 'harnesses') return;
+  if (id !== 'first-use' && id !== 'harnesses' && id !== 'agents') return;
   const target = document.getElementById(id);
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       if (!target?.isConnected || location.hash !== '#' + id) return;
-      target.scrollIntoView({ block: id === 'first-use' ? 'center' : 'start', behavior: 'instant' });
+      // Keep the whole animation below the fixed header, even on short screens.
+      const short =
+        id === 'agents' &&
+        target.offsetHeight + (header.value?.offsetHeight ?? 0) + 12 > window.innerHeight;
+      target.scrollIntoView({
+        block: id === 'first-use' ? 'center' : short ? 'end' : 'start',
+        behavior: 'instant',
+      });
     });
   });
 });
@@ -631,6 +638,9 @@ h1 {
 #devices .subtitle {
   color: var(--brand-hero-copy);
   text-shadow: 0 1px 6px #00132f88;
+}
+#agents {
+  scroll-margin-bottom: 8px;
 }
 #agents figure {
   /* Pull the demo's transparent top into the gap below the copy. */

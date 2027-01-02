@@ -39,25 +39,81 @@ export const exchange = [
 const deepseek = 'DeepSeek V4.1 Flash';
 const documentation = { title: '整理接口文档', model: deepseek };
 
-export const agentScript = {
-  title: '月球短剧',
-  model: frontend.model,
-  effort: frontend.effort,
-  question: '给天文馆的登月短剧写个开场。',
-  answer: '一颗陨石砸进月面，轰的一声，宇航员猛地回头。',
-  followUp: '问问音效师，月球上真能听见吗？再改一版。',
-  result: '陨石落下，月尘腾起。头盔里，只有他自己的心跳。咚，咚。',
-};
-const sound = {
-  title: '音效设计',
-  model: backend.model,
-  effort: backend.effort,
-  question: '和科学顾问一起把关登月这场戏的声音。',
-  answer: '我会逐个核对宇航员能听到的声音。',
-};
-const advisor = { title: '科学顾问', model: deepseek };
+const moonShow = project('moon-show', uiProject.host, '#96aaff');
+const soundLab = project('sound-lab', apiProject.host, '#ed9ed7');
 
-export type Session = { title: string; model: string };
+export const agentChats = {
+  client: {
+    project: moonShow,
+    title: '月球短剧',
+    model: frontend.model,
+    effort: frontend.effort,
+    question: '给天文馆的登月短剧写个开场。',
+    answer: '远处，陨石砸进月面。轰！宇航员猛地回头。',
+    followUp: '问问音效师，月球上真能听见吗？再改一版。',
+    result: '白光一闪，月尘无声扬起。\n\n切进头盔。咚，咚。是他的心跳。',
+  },
+  source: {
+    project: soundLab,
+    title: '音效设计',
+    model: backend.model,
+    effort: backend.effort,
+    question: '这是短剧的科学顾问。',
+    answer: '上次出舱那场戏，我们一起做过音效。',
+    contact: 'advisor',
+  },
+  advisor: {
+    project: soundLab,
+    title: '科学顾问',
+    model: 'DeepSeek V4.1',
+    effort: 'high',
+    question: '这是负责环幕的分镜师。',
+    answer: '我们刚对过第一幕的机位。',
+    contact: 'artist',
+  },
+  artist: {
+    project: moonShow,
+    title: '环幕分镜',
+    model: 'Claude Opus 5.5',
+    effort: 'medium',
+    question: '开场怎么让观众身临其境？',
+    answer: '让观众透过宇航员的面罩看月球。',
+  },
+} as const;
+
+export type AgentId = keyof typeof agentChats;
+
+// Only the message text crosses chats. The lead-in stays with the sender.
+type AgentMessage = { from: AgentId; to: AgentId; lead?: string; text: string };
+export const agentMessages: readonly AgentMessage[] = [
+  {
+    from: 'client',
+    to: 'source',
+    lead: '我去问问音效师。',
+    text: '远处陨石撞上月面，他能听见吗？',
+  },
+  {
+    from: 'source',
+    to: agentChats.source.contact,
+    lead: '我再找上次的科学顾问确认。',
+    text: '撞击声能传进头盔吗？该留什么声音？',
+  },
+  {
+    from: 'advisor',
+    to: agentChats.advisor.contact,
+    lead: '得看视角。我去问分镜师。',
+    text: '陨石撞上月面时，镜头怎么切？',
+  },
+  { from: 'artist', to: 'advisor', text: '先拍月面远景，白光一闪就切进头盔。' },
+  { from: 'advisor', to: 'source', text: '月面近乎真空，远景无声。切进头盔后能听见心跳。' },
+  { from: 'source', to: 'client', text: '去掉轰鸣。白光一闪，切进头盔，留两声心跳。' },
+];
+
+function participant(agent: AgentId) {
+  return { ...agentChats[agent], agent };
+}
+
+export type Session = { title: string; model: string; agent?: AgentId };
 type Chat = Session & { effort: string; question: string; answer: string; followUp?: string };
 type DemoProject<T extends Session = Session> = ReturnType<typeof project> & {
   sessions: [T, ...Session[]];
@@ -68,7 +124,6 @@ export type Story = {
   remote: DemoProject<Chat>;
   extra?: DemoProject;
   exchange?: string[];
-  review?: { advisor: Session; question: string; reply: string };
 };
 
 export const stories = {
@@ -132,27 +187,8 @@ export const stories = {
     },
   },
   agents: {
-    local: {
-      ...project('moon-show', uiProject.host, '#96aaff'),
-      sessions: [
-        agentScript,
-        { title: '环幕分镜', model: deepseek },
-        { title: '小观众提问', model: frontend.model },
-      ],
-    },
-    remote: {
-      ...project('sound-lab', apiProject.host, '#ed9ed7'),
-      sessions: [sound, { title: '舱内无线电', model: backend.model }, advisor],
-    },
-    exchange: [
-      '陨石在远处砸中月面，宇航员能听到轰鸣吗？',
-      '听不到。让撞击无声，留一阵头盔里的心跳吧。',
-    ],
-    review: {
-      advisor,
-      question: '隔着几百米，撞击声能传到头盔里吗？',
-      reply: '月面近乎真空，传不过去。他倒是能听到自己的心跳。',
-    },
+    local: { ...moonShow, sessions: [participant('client'), participant('artist')] },
+    remote: { ...soundLab, sessions: [participant('source'), participant('advisor')] },
   },
   tools: {
     local: {

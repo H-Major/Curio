@@ -6,7 +6,15 @@ import type {
   SessionMessage,
   TreeSummary,
 } from '@/types/api';
-import { frontend, requests, type Session, type Story } from '@/components/intro/conversation';
+import {
+  agentChats,
+  agentMessages,
+  frontend,
+  requests,
+  type AgentId,
+  type Session,
+  type Story,
+} from '@/components/intro/conversation';
 import { importProjects, photoHistory, photoSession } from './firstUse';
 import { demoHarnesses } from '@/components/intro/harnesses';
 import { sharedSessionMessage } from '@/lib/sessionMessages';
@@ -57,6 +65,7 @@ export function directoryRows(story: Story, scene: Scene, tr: Translate, firstUs
   const projects = firstUse
     ? importProjects(tr).map((item) => ({ ...item, host: story.local.host }))
     : [story.local, story.remote, ...(story.extra ? [story.extra] : [])];
+  const responding = scene.messageCount ? agentMessages[scene.messageCount - 1].to : 'client';
   return projects.map((p) => {
     const count = p.sessions.length;
     const project: Project = {
@@ -77,8 +86,14 @@ export function directoryRows(story: Story, scene: Scene, tr: Translate, firstUs
     const trees = p.sessions.map((session, index): TreeSummary => {
       const main = !firstUse && index === 0 && p !== story.extra;
       const sessionId = 'session_id' in session ? session.session_id : p.name + index;
-      const id = main ? (p === story.local ? 'client' : 'source') : sessionId;
-      const light = main && activity(scene, p.host);
+      const agent = 'agent' in session && session.agent;
+      const id = agent || (main ? (p === story.local ? 'client' : 'source') : sessionId);
+      const light = agent
+        ? {
+            generating: scene.asked && !scene.done && responding === agent,
+            unread_completed: false,
+          }
+        : main && activity(scene, p.host);
       const title = tr(session.title);
       return {
         ...dates,
@@ -115,10 +130,15 @@ export function directoryRows(story: Story, scene: Scene, tr: Translate, firstUs
   });
 }
 
-function label(chat: Session, project: Story['local'], tr: Translate) {
+function label(
+  chat: Session,
+  project: Omit<Story['local'], 'sessions'>,
+  tr: Translate,
+  host?: string,
+) {
   return {
     name: tr(chat.title),
-    remote_device: project.host,
+    remote_device: project.host === host ? undefined : project.host,
     project: project.name,
     icon_color: project.icon_color,
     model: { native_id: chat.model },
@@ -203,7 +223,17 @@ function newConversation(
       ],
     });
   }
-  return { branch, turn };
+  const note = (
+    peer: SessionLabel,
+    direction: 'sent' | 'received',
+    content: string,
+  ): SessionMessage => ({
+    ...peer,
+    direction,
+    content: tr(content),
+    references: [],
+  });
+  return { branch, turn, note };
 }
 
 export function importedConversation(tr: Translate) {
@@ -218,35 +248,59 @@ export function importedConversation(tr: Translate) {
   return branch;
 }
 
+export function agentConversation(scene: Scene, tr: Translate) {
+  const id = scene.agent;
+  const chat = agentChats[id];
+  const { branch, turn, note } = newConversation(
+    id,
+    chat,
+    id === 'source' ? 'codex' : 'opencode',
+    tr,
+  );
+  const peer = (other: AgentId) =>
+    label(agentChats[other], agentChats[other].project, tr, chat.project.host);
+  const messages = agentMessages.slice(0, scene.messageCount);
+
+  // Each received message starts one turn. Restore earlier turns when revisiting a chat.
+  function exchange(index: number, received: SessionMessage | undefined, question = '') {
+    if (index === agentMessages.length) return turn(question, scene.result, received);
+    const sent = messages[index];
+    turn(
+      question,
+      sent ? tr(sent.lead ?? '') : scene.acknowledgment,
+      received,
+      sent ? [note(peer(sent.to), 'sent', sent.text)] : [],
+    );
+  }
+
+  turn(
+    tr(chat.question),
+    tr(chat.answer),
+    'contact' in chat ? sharedSessionMessage([peer(chat.contact)]) : undefined,
+  );
+  if (id === 'client' && scene.asked) {
+    exchange(0, sharedSessionMessage([peer('source')]), tr(agentChats.client.followUp));
+  }
+  messages.forEach((message, index) => {
+    if (message.to === id) exchange(index + 1, note(peer(message.from), 'received', message.text));
+  });
+  return branch;
+}
+
 export function conversation(
   scene: Scene,
   linux: boolean,
   story: Story,
   tr: Translate,
 ): BranchDetail {
-  const { local, remote, review } = story;
+  const { local, remote } = story;
   const id = linux ? 'source' : 'client';
   const chat = (linux ? remote : local).sessions[0];
-  const { branch, turn } = newConversation(id, chat, linux ? 'codex' : 'opencode', tr);
+  const { branch, turn, note } = newConversation(id, chat, linux ? 'codex' : 'opencode', tr);
   const client = label(local.sessions[0], local, tr);
   const server = label(remote.sessions[0], remote, tr);
-  const advisor = review && { ...label(review.advisor, remote, tr), remote_device: undefined };
-  const note = (
-    peer: SessionLabel,
-    direction: 'sent' | 'received',
-    content: string,
-  ): SessionMessage => ({
-    ...peer,
-    direction,
-    content: tr(content),
-    references: [],
-  });
   const [question, reply] = story.exchange ?? [];
-  turn(
-    tr(chat.question),
-    tr(chat.answer),
-    advisor && linux ? sharedSessionMessage([advisor]) : undefined,
-  );
+  turn(tr(chat.question), tr(chat.answer));
   if (!linux && scene.asked && chat.followUp) {
     turn(
       tr(chat.followUp),
@@ -267,14 +321,7 @@ export function conversation(
           '**',
       );
     const sent = scene.replied ? [note(client, 'sent', reply)] : [];
-    turn(
-      '',
-      [scene.check, ...lines].join('\n\n'),
-      note(client, 'received', question),
-      advisor && review ? (scene.reviewSent ? [note(advisor, 'sent', review.question)] : []) : sent,
-    );
-    if (scene.reviewReceived && advisor && review)
-      turn('', '', note(advisor, 'received', review.reply), sent);
+    turn('', [scene.check, ...lines].join('\n\n'), note(client, 'received', question), sent);
   }
   return branch;
 }

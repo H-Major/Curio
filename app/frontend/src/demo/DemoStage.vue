@@ -21,7 +21,7 @@ import { compactWidth } from '@/lib/workspaceLayout';
 import { createEmptyQuestionDraftSlot } from '@/lib/attachmentHelpers';
 import { fileSlideMs } from '@/components/intro/previewTour';
 import { stories } from '@/components/intro/conversation';
-import { catalog, conversation, reference } from './fixtures';
+import { agentConversation, catalog, conversation, reference } from './fixtures';
 import { provideDemoDirectory } from './directory';
 import type { DemoState } from './frame';
 
@@ -67,7 +67,7 @@ const layout = provideSidebarLayout({
 });
 if (props.snapshot.firstUse) layout.resize(240);
 const right = provideRightSidebar(mobile);
-const id = computed(() => (linux.value ? 'source' : 'client'));
+const id = computed(() => (agents ? scene.value.agent : linux.value ? 'source' : 'client'));
 const machines = computed(() => [
   { id: 'linux', name: story.remote.host, status: tr('已连接'), light: '已连接' as const },
 ]);
@@ -76,7 +76,9 @@ watch(
   () => props.snapshot,
   (snapshot) => {
     if (snapshot.model || snapshot.firstUse) return;
-    const branch = conversation(snapshot.scene, linux.value, story, tr);
+    const branch = agents
+      ? agentConversation(snapshot.scene, tr)
+      : conversation(snapshot.scene, linux.value, story, tr);
     projects.currentId = linux.value ? story.remote.name : story.local.name;
     branches.currentBranchId = branch.id;
     branches.branchesById[branch.id] = branch;
@@ -198,6 +200,13 @@ watch(
 }
 .agents :deep([data-answer-card]) {
   margin-top: 12px;
+}
+
+/* Keep the exchange and the rewrite in view together in shorter desktop frames. */
+@media (height < 600px) {
+  .agents :deep(article:not(:last-of-type) > [data-testid='answer-actions']) {
+    display: none;
+  }
 }
 
 /* 放慢演示中的开合，沿用工作区的滑动和对话区让位。 */

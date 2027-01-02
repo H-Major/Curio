@@ -6,7 +6,7 @@ import { useProjectStore, useTreeStore } from '@/stores';
 import { setIsolatedTransport, getApiClient, getWsClient } from '@/api/transport';
 import { disableDevicePersistence } from '@/lib/devicePreferences';
 import { useDisplayText } from '@/lib/displayText';
-import type { Story } from '@/components/intro/conversation';
+import { agentChats, type Story } from '@/components/intro/conversation';
 import type { DemoState } from './frame';
 import { directoryRows } from './fixtures';
 
@@ -38,6 +38,8 @@ export function provideDemoDirectory(snapshot: () => DemoState, story: Story) {
   const linux = computed(() => {
     const state = snapshot();
     if (state.localOnly) return false;
+    if (state.story === 'agents')
+      return agentChats[state.scene.agent].project.host === story.remote.host;
     return state.host === undefined ? state.scene.linux : state.host === story.remote.host;
   });
   const current = computed(() => (linux.value ? 'linux' : ''));
@@ -54,8 +56,8 @@ export function provideDemoDirectory(snapshot: () => DemoState, story: Story) {
   );
   // Typing and terminal output don't affect the sidebar.
   const activityKey = computed(() => {
-    const { sent, replied, read, done } = snapshot().scene;
-    return [sent, replied, read, done].join();
+    const { asked, sent, replied, read, done, messageCount } = snapshot().scene;
+    return [asked, sent, replied, read, done, messageCount].join();
   });
   const readRows = () => directoryRows(story, snapshot().scene, tr, !!snapshot().firstUse);
   const rows = ref(readRows());

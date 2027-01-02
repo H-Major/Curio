@@ -2,7 +2,14 @@ import { ref, watch, type Ref } from 'vue';
 import { useDisplayText } from '@/lib/displayText';
 import { useIntroEnglish } from './language';
 import { playSteps, useTourPointer } from './tour';
-import { agentScript, frontend, requests, routeCheck } from './conversation';
+import {
+  agentChats,
+  agentMessages,
+  frontend,
+  requests,
+  routeCheck,
+  type AgentId,
+} from './conversation';
 
 const stepMs = 1500;
 const desktopPreviewSpeed = 1.5;
@@ -22,8 +29,8 @@ export function initialScene() {
     acknowledgment: '',
     sent: false,
     selectingChat: false,
-    reviewSent: false,
-    reviewReceived: false,
+    agent: 'client' as AgentId,
+    messageCount: 0,
     drawer: false,
     closingDrawer: false,
     menu: false,
@@ -77,16 +84,17 @@ export function usePreviewTour(
     pointer.pressing = false;
   }
 
-  function* switchChat(toBackend: boolean, mobile: boolean) {
+  function* switchChat(target: AgentId, mobile: boolean) {
     const frame = scene.value;
-    const target = toBackend ? 'source' : 'client';
+    const toBackend = target === 'source';
     // Only the narrow Agent showcase pans away from the session list.
-    const slideMs = mode() === 'agents' && stage.value
-      ? Number(getComputedStyle(stage.value).getPropertyValue('--rail-slide-ms'))
-      : 0;
+    const slideMs =
+      mode() === 'agents' && stage.value
+        ? Number(getComputedStyle(stage.value).getPropertyValue('--rail-slide-ms'))
+        : 0;
     if (slideMs) {
       frame.selectingChat = true;
-      yield slideMs + 100;
+      yield slideMs + 40;
     }
     if (mobile) {
       // Let the drawer and menu settle before measuring the next tap target.
@@ -102,13 +110,16 @@ export function usePreviewTour(
       yield drawerStepMs;
       yield* tap(target);
     } else {
-      yield* click(target);
+      yield* click(target, false, slideMs ? 310 : undefined);
     }
     pointer.target = '';
-    frame.linux = toBackend;
-    if (toBackend) frame.read = true;
+    if (mode() === 'agents') frame.agent = target;
+    else {
+      frame.linux = toBackend;
+      if (toBackend) frame.read = true;
+    }
     if (slideMs) {
-      yield 300;
+      yield 160;
       frame.selectingChat = false;
       yield slideMs;
     }
@@ -167,36 +178,46 @@ export function usePreviewTour(
     if (agents) pointer.target = '';
   }
 
+  function* collaborate() {
+    const frame = scene.value;
+    yield* compose(agentChats.client.followUp, true);
+    frame.asked = true;
+    for (const message of agentMessages) {
+      if (message.lead) {
+        yield 450;
+        yield* type('acknowledgment', tr(message.lead), 1.5);
+        yield 630;
+      } else yield 1000;
+      frame.messageCount++;
+      frame.acknowledgment = '';
+      yield 1450;
+      yield* switchChat(message.to, false);
+    }
+    yield 1150;
+    yield* type('result', tr(agentChats.client.result));
+    frame.done = true;
+  }
+
   function* play(view: 'desktop' | 'mobile' | 'agents') {
+    if (view === 'agents') return yield* collaborate();
     const frame = scene.value;
     const mobile = view === 'mobile';
-    const agents = view === 'agents';
-    const task = agents ? agentScript : frontend;
-    if (!mobile) yield* compose(task.followUp, agents);
+    if (!mobile) yield* compose(frontend.followUp, false);
     frame.asked = true;
-    if (view !== 'desktop') yield agents ? 650 : stepMs;
-    const acknowledgment = tr('好的，我来确认一下。');
-    if (agents) yield* type('acknowledgment', acknowledgment);
-    else frame.acknowledgment = acknowledgment;
-    if (view !== 'desktop') yield agents ? 1600 : stepMs;
+    if (mobile) yield stepMs;
+    frame.acknowledgment = tr('好的，我来确认一下。');
+    if (mobile) yield stepMs;
     frame.sent = true;
-    if (view !== 'desktop') yield agents ? 1250 : stepMs;
-    yield* switchChat(true, mobile);
-    if (agents) {
-      yield 1700;
-      frame.reviewSent = true;
-      yield 2100;
-      frame.reviewReceived = true;
-      yield 2200;
-    } else yield* checkRoute();
+    if (mobile) yield stepMs;
+    yield* switchChat('source', mobile);
+    yield* checkRoute();
     frame.replied = true;
-    yield agents ? 3100 : stepMs;
-    yield* switchChat(false, mobile);
-    yield agents ? 1650 : stepMs;
-    if (agents) yield* type('result', tr(task.result));
-    else frame.result = tr(task.result);
+    yield stepMs;
+    yield* switchChat('client', mobile);
+    yield stepMs;
+    frame.result = tr(frontend.result);
     frame.done = true;
-    if (agents || mobile) return;
+    if (mobile) return;
     yield stepMs;
     yield* click('tools');
     frame.files = true;
@@ -223,7 +244,8 @@ export function usePreviewTour(
           sent: true,
           replied: true,
           read: true,
-          result: tr(agents ? agentScript.result : frontend.result),
+          messageCount: agents ? agentMessages.length : 0,
+          result: tr(agents ? agentChats.client.result : frontend.result),
           done: true,
         });
         return;

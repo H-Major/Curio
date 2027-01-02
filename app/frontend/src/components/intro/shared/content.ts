@@ -38,7 +38,7 @@ export const highlights = [
     id: 'agents',
     title: '多 Agent 跨设备协作',
     subtitle: '帮 Agent 互留「联系方式」，剩下的就让它们自己聊。',
-    description: '编剧向音效师询问月球上的撞击声，音效师请科学顾问核实，编剧据此改写开场。',
+    description: '编剧问音效师能否听见月面撞击声。音效师找科学顾问，顾问再联系熟悉的分镜师。四个 Agent 跨设备接力，把轰鸣改成了头盔里的心跳。',
     component: AgentShowcase,
   },
   {

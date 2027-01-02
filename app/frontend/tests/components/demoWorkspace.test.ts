@@ -2,7 +2,9 @@
 import { mobileViewport } from '../mobileViewport';
 import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
-import { initialScene } from '@/components/intro/previewTour';
+import { initialScene, type Scene } from '@/components/intro/previewTour';
+import AgentShowcase from '@/components/intro/AgentShowcase.vue';
+import { agentConversation } from '@/demo/fixtures';
 import { mountDemo } from '@/demo/mount';
 import type { DemoFrame, DemoState } from '@/demo/frame';
 import { expect, it, vi } from 'vitest';
@@ -67,6 +69,58 @@ it('工作区演示切换设备后等新画框就绪再播放，离开后可重�
     expect(snapshot!.scene.done).toBe(true);
     await preview.setProps({ sceneActive: true });
     expect(snapshot!.scene.done).toBe(false);
+  } finally {
+    preview.unmount();
+    vi.useRealTimers();
+  }
+});
+
+it('跨设备协作只拖入一次，四个会话沿已有引用发问并逐一回信', async () => {
+  vi.useFakeTimers();
+  const preview = mount(AgentShowcase, { props: { playing: true } });
+  const visits: Scene[] = [];
+  let drags = 0;
+  try {
+    const frame = preview.get('iframe');
+    (frame.element as DemoFrame).renderDemo = ({ scene }) => {
+      const last = visits.at(-1);
+      if (scene.dragging && !last?.dragging) drags++;
+      if (last?.agent === scene.agent) visits.pop();
+      visits.push(scene);
+    };
+    await frame.trigger('demo-ready');
+    await vi.runAllTimersAsync();
+
+    expect(drags).toBe(1);
+    const chats = visits.map((scene) => agentConversation(scene, (text) => text));
+    expect(chats.map((chat) => chat.id)).toEqual([
+      'client',
+      'source',
+      'advisor',
+      'artist',
+      'advisor',
+      'source',
+      'client',
+    ]);
+    for (const [i, chat] of chats.slice(0, -1).entries()) {
+      const next = chats[i + 1];
+      const sent = chat.turns.at(-1)?.answer_versions[0].sent_messages?.[0];
+      const received = next.turns.at(-1)?.question_files?.session_message;
+      expect(sent).toMatchObject({ direction: 'sent', name: next.title });
+      expect(received).toMatchObject({
+        direction: 'received',
+        name: chat.title,
+        content: sent?.content,
+      });
+      if (i < 3) {
+        const shared = chat.turns.find(
+          (t) => t.question_files?.session_message?.direction === 'shared',
+        );
+        expect(shared?.question_files?.session_message?.references).toEqual([next.title]);
+      }
+    }
+    expect(visits.at(-1)?.done).toBe(true);
+    expect(chats.at(-1)?.turns.at(-1)?.answer_versions[0].raw_text).toBeTruthy();
   } finally {
     preview.unmount();
     vi.useRealTimers();

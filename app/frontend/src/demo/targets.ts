@@ -16,6 +16,8 @@ const selectors: Record<string, string> = {
   importBatch: '.project-list ~ div:last-of-type button:last-child',
   source: '.sidebar-row[data-branch-id="source"]',
   client: '.sidebar-row[data-branch-id="client"]',
+  advisor: '.sidebar-row[data-branch-id="advisor"]',
+  artist: '.sidebar-row[data-branch-id="artist"]',
   drawer: '[data-sidebar-trigger]',
   picker: 'button:has(.machine-picker-icon)',
   drop: '[data-testid="composer-box"]',
