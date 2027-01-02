@@ -6,6 +6,7 @@ export interface KeyProvider {
 }
 export interface KeyEntry {
   alias: string;
+  base_url?: string;
   origin: string | null;
   shareable: boolean;
   id: string;

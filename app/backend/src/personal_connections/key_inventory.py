@@ -23,6 +23,7 @@ class Entry(dto.Empty):
     group: Identifier
     suffix: str = Field(max_length=4)
     alias: str
+    base_url: str | None = Field(default=None, exclude_if=lambda v: v is None)
     origin: str | None = None
     shareable: bool = False
 
@@ -86,6 +87,7 @@ def describe(action, item, value=None):
         group=tag,
         suffix=suffix,
         alias=item.alias,
+        base_url=item.base_url if provider == "custom" else None,
         shareable=bool(
             item.enabled and provider in PRODUCTS and (item.managed_key or value)
         ),

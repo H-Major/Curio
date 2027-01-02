@@ -2270,6 +2270,7 @@ async def test_custom_api_key_discovery_and_fallback(tmp_path, monkeypatch):
         assert not calls
         oc = await create("opencode", chat)
         assert secret not in str(oc)
+        assert oc["entries"][0]["base_url"] == base + "/v1"
         assert await create("opencode", chat) == oc
         assert calls == [(base + "/v1/models", {"authorization": "Bearer " + secret})]
         (item,) = vault(owner).list("opencode").connections

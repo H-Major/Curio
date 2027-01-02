@@ -60,7 +60,7 @@ function showDetails(h: string) {
   detail.value = h;
   void nextTick(() => details.value?.scrollIntoView?.({ block: 'nearest' }));
 }
-const host = computed(() => choice.value?.url && new URL(choice.value.url).hostname);
+const host = computed(() => !custom.value && choice.value?.url && new URL(choice.value.url).hostname);
 const form = ref<HTMLFormElement>();
 const fixed = computed(() => actions.busy || !!retry.value.length);
 const title = computed(
@@ -283,7 +283,11 @@ watch(
         :key="Object.values(g.entries)[0].group"
         class="flex items-center gap-3 border-t border-[var(--border-default)] py-3"
       >
-        <ProviderIcon :provider="g.provider" :name="name(g.provider)" />
+        <ProviderIcon
+          :provider="g.provider"
+          :name="name(g.provider)"
+          :base-url="g.all[0].row.base_url"
+        />
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap gap-x-2">
             {{ g.provider === 'custom' ? g.all[0].row.alias : name(g.provider) }}
