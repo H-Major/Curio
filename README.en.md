@@ -231,7 +231,7 @@ Deployment targets are x86_64 Linux, WSL2 and Windows, plus ARM64 macOS. All Win
 
 See the [Windows release record](docs/docs-for-agents/开发日志/2026-12-27-39-Windows原生放行.md) for the verified combinations and remaining coverage.
 
-**[Desktop window](app/desktop/README.md)** opens by default on Windows x64 and falls back to the browser if unavailable. Use `.\scripts\windows\dev.ps1 -Open browser` to open the browser directly. On macOS 14 or later with Apple Silicon, double-click the installed app to open the native window. When running from source, use `./scripts/macos/dev.sh --open desktop`. Closing the window keeps the service running.
+**[Desktop window](app/desktop/README.md)** opens by default on Windows x64 and falls back to the browser if unavailable. Use `.\scripts\windows\dev.ps1 -Open browser` to open the browser directly. On macOS 14 or later with Apple Silicon, double-click the installed app to open the native window. When running from source, use `./scripts/macos/dev.sh --open desktop`. Closing the window keeps the service running. New Windows installations start silently at sign-in by default. To turn this off, right-click the tray icon and uncheck “开机自启动”.
 
 ## Documentation
 

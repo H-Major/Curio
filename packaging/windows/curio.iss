@@ -148,6 +148,14 @@ type
     Process, Thread, Pid, Tid: Cardinal;
   end;
 
+var
+  FreshInstall: Boolean;
+
+function StartupCommand: String;
+begin
+  Result := '"' + ExpandConstant('{app}\Curio.exe') + '" --open none';
+end;
+
 function CreateProcess(App, Command: String; ProcessAttr, ThreadAttr: Cardinal;
   InheritHandles: Boolean; Flags, Env: Cardinal; CurrentDir: String;
   var Startup: TStartupInfo; var Proc: TProcessInfo): Boolean;
@@ -213,12 +221,17 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
+  FreshInstall := False;
   if UpdateId <> '' then begin
     if (Length(UpdateId) <> 36) or
        not FileExists(ExpandConstant('{app}\.curio-update-') + UpdateId) then
       Result := CustomMessage('StopFailed');
     Exit;
   end;
+  { A missing Run value on upgrade may be a deliberate opt-out. }
+  FreshInstall := not FileExists(ExpandConstant('{app}\Curio.exe')) and
+    not RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\' +
+      ExpandConstant('{#SetupSetting("AppId")}_is1'));
   if not StopInstalledCurio then
     Result := CustomMessage('StopFailed');
 end;
@@ -262,7 +275,12 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
 begin
-  if (CurStep <> ssPostInstall) or not InstallWebView or WebViewInstalled then
+  if CurStep <> ssPostInstall then
+    Exit;
+  if FreshInstall and not RegValueExists(HKCU, RunKey, 'Curio') then
+    if not RegWriteStringValue(HKCU, RunKey, 'Curio', StartupCommand) then
+      Log('Could not enable Curio at sign-in.');
+  if not InstallWebView or WebViewInstalled then
     Exit;
   try
     ExtractTemporaryFile('MicrosoftEdgeWebview2Setup.exe');
@@ -280,6 +298,6 @@ var
   Value: String;
 begin
   if (CurUninstallStep = usPostUninstall) and RegQueryStringValue(HKCU, RunKey, 'Curio', Value) and
-      (CompareText(Value, '"' + ExpandConstant('{app}\Curio.exe') + '" --open none') = 0) then
+      (CompareText(Value, StartupCommand) = 0) then
     RegDeleteValue(HKCU, RunKey, 'Curio');
 end;
