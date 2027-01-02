@@ -2,10 +2,10 @@ import { computed, inject, onBeforeUnmount, onMounted, provide, ref, type Inject
 import {
   rightSidebarWidthKey,
   sidebarCollapsedKey,
-  sidebarWidthKey,
   useDevicePreferences,
 } from '@/lib/devicePreferences';
 import { compactWidth, mobileLayout } from '@/lib/workspaceLayout';
+import { isDesktopWindow } from '@/lib/desktopWindow';
 import { clamp } from '@/lib/utils';
 
 export const sidebarMin = 240;
@@ -25,14 +25,56 @@ export function useWorkspaceViewport() {
   return { viewportWidth, isMobile };
 }
 
-function createLayout(viewport = useWorkspaceViewport()) {
+const desktopWidthKey = 'curio.desktop.sidebar.width';
+
+// 各设备工作区可能使用不同的 Vue 运行时，共用当前文档上的宽度。
+function useLeftSidebarWidth(isolated: boolean) {
+  const root = document.documentElement;
+  const width = ref(260);
+  if (isolated) return { sidebarWidth: width, resize };
+  function sync() {
+    let raw = root.dataset.curioSidebarWidth;
+    if (raw === undefined && isDesktopWindow()) {
+      try {
+        raw = localStorage.getItem(desktopWidthKey) ?? undefined;
+      } catch {
+        // 本机存储不可用时仍可在当前窗口调宽。
+      }
+    }
+    width.value = raw?.trim() && Number.isFinite(Number(raw))
+      ? clamp(Math.round(Number(raw)), sidebarMin, sidebarMax)
+      : 260;
+  }
+  sync();
+  // 桌面壳可能在工作区挂载后才标记窗口。
+  const observer = new MutationObserver(sync);
+  observer.observe(root, {
+    attributeFilter: ['data-curio-desktop', 'data-curio-sidebar-width'],
+  });
+  onBeforeUnmount(() => observer.disconnect());
+  function resize(value: number, persist = false) {
+    width.value = clamp(Math.round(value), sidebarMin, sidebarMax);
+    if (isolated) return;
+    root.dataset.curioSidebarWidth = String(width.value);
+    if (persist && isDesktopWindow()) {
+      try {
+        localStorage.setItem(desktopWidthKey, String(width.value));
+      } catch {
+        // 保留当前窗口的宽度。
+      }
+    }
+  }
+  return { sidebarWidth: width, resize };
+}
+
+function createLayout(viewport = useWorkspaceViewport(), isolated = false) {
   const device = useDevicePreferences();
   function storedWidth(key: string) {
     const stored = device.preference(key);
     return stored?.trim() && Number.isFinite(Number(stored)) ? Number(stored) : undefined;
   }
   const preferredCollapsed = ref(device.preference(sidebarCollapsedKey) === 'true');
-  const sidebarWidth = ref(clamp(storedWidth(sidebarWidthKey) ?? 260, sidebarMin, sidebarMax));
+  const { sidebarWidth, resize } = useLeftSidebarWidth(isolated);
   const preferredRight = ref(storedWidth(rightSidebarWidthKey));
   const { viewportWidth, isMobile } = viewport;
   const compactDesktop = computed(() => !isMobile.value && viewportWidth.value < compactWidth);
@@ -58,10 +100,6 @@ function createLayout(viewport = useWorkspaceViewport()) {
     const fade = Math.round(clamp(w * 0.04, 12, 32));
     return { width, fade, travel: width + fade };
   });
-  function resize(value: number, persist = false) {
-    sidebarWidth.value = clamp(Math.round(value), sidebarMin, sidebarMax);
-    if (persist) device.write(sidebarWidthKey, String(sidebarWidth.value));
-  }
   return {
     sidebarWidth,
     isCollapsed,
@@ -78,8 +116,8 @@ function createLayout(viewport = useWorkspaceViewport()) {
   };
 }
 
-export function provideSidebarLayout(viewport?: ReturnType<typeof useWorkspaceViewport>) {
-  const layout = createLayout(viewport);
+export function provideSidebarLayout(viewport?: ReturnType<typeof useWorkspaceViewport>, isolated = false) {
+  const layout = createLayout(viewport, isolated);
   provide(key, layout);
   return layout;
 }

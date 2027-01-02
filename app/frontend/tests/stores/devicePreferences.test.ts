@@ -11,8 +11,8 @@ import {
   bindDevice,
   useDevicePreferences,
   uiKey,
-  sidebarWidthKey,
   sidebarCollapsedKey,
+  rightSidebarWidthKey,
   splitKey,
 } from '@/lib/devicePreferences';
 import { loadPanoramaTreeState, savePanoramaTreeState } from '@/lib/panoramaStorage';
@@ -76,14 +76,14 @@ it('keeps portable keys private and rejects writes from switched or retired page
   localStorage.setItem(uiKey, old());
   expect(a.preference(uiKey)).toBeNull();
   const owner = current;
-  for (const k of [uiKey, sidebarCollapsedKey, sidebarWidthKey, splitKey])
+  for (const k of [uiKey, sidebarCollapsedKey, rightSidebarWidthKey, splitKey])
     expect(a.write(k, 'owner only')).toBe(true);
   current = { ...current, csrf_token: id() };
   expect(a.read(uiKey)).toBe('owner only');
   current = accountB;
   expect(a.read(uiKey)).toBeNull();
   expect(a.write(uiKey, 'late')).toBe(false);
-  for (const k of [uiKey, sidebarCollapsedKey, sidebarWidthKey, splitKey])
+  for (const k of [uiKey, sidebarCollapsedKey, rightSidebarWidthKey, splitKey])
     expect(b.read(k)).toBeNull();
   current = { ...owner, session: { ...owner.session, id: id() } };
   expect(a.live()).toBe(false);

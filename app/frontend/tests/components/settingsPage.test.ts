@@ -21,7 +21,6 @@ import { useSettingsNavigation } from '@/composables/useSettingsNavigation';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
 import { useBranchStore, useProjectStore, useRunStore, useSettingsStore } from '@/stores';
-import { useDevicePreferences, sidebarWidthKey } from '@/lib/devicePreferences';
 import { mockHarness } from '@/api/mock/accountHarness';
 
 const page = '[data-testid="settings-page"]';
@@ -82,6 +81,7 @@ beforeEach(async () => {
   await useSettingsStore().confirmChoice('codex','gpt-6-luna','low');
 });
 afterEach(() => {
+  delete document.documentElement.dataset.curioSidebarWidth;
   useRunStore().disposeWs();
   mock.clearAllTimers();
   setTransportForTest(null);
@@ -127,7 +127,7 @@ it('SET-03 设置模块尚未加载时先显示可返回的设置页', async () 
 });
 
 it('SET-01、04 共享栏宽、隔离工作区，连续换页只后退一次并保留原对话', async () => {
-  useDevicePreferences().write(sidebarWidthKey,'310');
+  document.documentElement.dataset.curioSidebarWidth = '310';
   const { app, router, article } = await openFromApp();
   expect(app.get(account).text()).toBe('设置');
   expect(app.get(account).find('[aria-haspopup="menu"]').exists()).toBe(false);
@@ -148,7 +148,7 @@ it('SET-01、04 共享栏宽、隔离工作区，连续换页只后退一次并�
   window.dispatchEvent(new MouseEvent('pointermove', { clientX: 320 }));
   window.dispatchEvent(new Event('blur'));
   window.dispatchEvent(new MouseEvent('pointermove', { clientX: 412 }));
-  expect(useDevicePreferences().read(sidebarWidthKey)).toBe('320');
+  expect(document.documentElement.dataset.curioSidebarWidth).toBe('320');
   await button('输入与语音').trigger('click');
   await button('模型与搜索').trigger('click');
   router.back();

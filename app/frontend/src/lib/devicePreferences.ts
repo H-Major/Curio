@@ -4,7 +4,6 @@ import { useAuthStore } from '@/stores/auth';
 import type { SessionView } from '@/types/auth';
 
 export const uiKey = 'curio.ui.prefs.v1';
-export const sidebarWidthKey = 'curio.sidebar.width';
 export const rightSidebarWidthKey = 'curio.sidebar.rightWidth';
 export const fileTreeWidthKey = 'curio.development.fileTreeWidth';
 export const sidebarCollapsedKey = 'curio.sidebar.collapsed';

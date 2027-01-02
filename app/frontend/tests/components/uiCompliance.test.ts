@@ -1,4 +1,3 @@
-import { useDevicePreferences } from '@/lib/devicePreferences';
 import { workspacePinia } from '../workspaceAccount';
 import { openChild } from '../openChild';
 import { nextTick } from 'vue';
@@ -483,30 +482,44 @@ it('悬停路径节点仅列出其直接分支，当前分支和祖先均可跳�
 });
 
 describe('sidebar minimum width and floating tooltip', () => {
-  it('defaults desktop sidebar to 260px and enforces 240px minimum width on drag and stored value', async () => {
+  it('工作区共享左栏宽度，网页刷新恢复默认，桌面端读取并保存本机宽度', async () => {
     Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
 
+    const root = document.documentElement;
+    delete root.dataset.curioSidebarWidth;
+    localStorage.setItem('curio.desktop.sidebar.width', '180');
     // 首次无缓存时默认为 260px，而非被 Number(null) 误压到最小值
-    const wrapper1 = mount(AppShell);
+    const wrapper1 = mount(AppShell, { global: { plugins: [workspacePinia()] } });
     const aside1 = wrapper1.get('[data-testid="desktop-sidebar"]');
     expect(aside1.attributes('style')).toContain('width: 260px');
 
+    const other = mount(AppShell, { global: { plugins: [workspacePinia()] } });
     // 向左拖拽到小于最小宽度时，夹紧至 240px
     await wrapper1.get('[data-testid="sidebar-resizer"]').trigger('pointerdown', { button: 0 });
     window.dispatchEvent(new MouseEvent('pointermove', { clientX: 100 }));
     await flushPromises();
     expect(aside1.attributes('style')).toContain('width: 240px');
     window.dispatchEvent(new MouseEvent('pointerup'));
-    expect(useDevicePreferences().read('curio.sidebar.width')).toBe('240');
+    expect(other.get('[data-testid="desktop-sidebar"]').attributes('style')).toContain('width: 240px');
+    expect(localStorage.getItem('curio.desktop.sidebar.width')).toBe('180');
+    other.unmount();
     wrapper1.unmount();
 
     // 旧缓存小于 240px 时加载后自动提升到 240px
-    useDevicePreferences().write('curio.sidebar.width', '180');
-    const wrapper2 = mount(AppShell);
+    delete root.dataset.curioSidebarWidth;
+    const wrapper2 = mount(AppShell, { global: { plugins: [workspacePinia()] } });
+    expect(wrapper2.get('[data-testid="desktop-sidebar"]').attributes('style')).toContain('260px');
+    root.dataset.curioDesktop = '';
+    await flushPromises();
     expect(wrapper2.get('[data-testid="desktop-sidebar"]').attributes('style')).toContain(
       'width: 240px',
     );
+    await wrapper2.get('[data-testid="sidebar-resizer"]').trigger('keydown', { key: 'End' });
+    expect(localStorage.getItem('curio.desktop.sidebar.width')).toBe('420');
     wrapper2.unmount();
+    delete root.dataset.curioDesktop;
+    delete root.dataset.curioSidebarWidth;
+    localStorage.removeItem('curio.desktop.sidebar.width');
   });
 
   it('keeps project actions independent of expansion and the confirmed selection', async () => {

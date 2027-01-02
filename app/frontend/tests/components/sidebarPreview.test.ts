@@ -24,10 +24,11 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('innerWidth', 1280);
   useDevicePreferences().write(preference, 'true');
-  useDevicePreferences().write('curio.sidebar.width', '348');
+  document.documentElement.dataset.curioSidebarWidth = '348';
 });
 
 afterEach(() => {
+  delete document.documentElement.dataset.curioSidebarWidth;
   vi.useRealTimers();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -150,7 +151,7 @@ it('MOB-09 分屏调宽时中断旧拖动，按新宽度判定慢拖距离', asy
   touch(layer, 'touchend', 555, 100, 600);
   await nextTick();
   expect(drawer()).toBe(layer);
-  expect(useDevicePreferences().read('curio.sidebar.width')).toBe('348');
+  expect(document.documentElement.dataset.curioSidebarWidth).toBe('348');
 });
 
 it('宽屏从正文右半边甩出临时抽屉，关闭不改固定偏好，固定后忽略侧滑', async () => {
@@ -302,7 +303,7 @@ it('鼠标悬停临时展开，触摸、按住鼠标和仅聚焦均不触发', a
   expect(button.attributes('tabindex')).toBeUndefined();
   expect(button.attributes('aria-expanded')).toBe('false');
   expect(useDevicePreferences().read(preference)).toBe('true');
-  expect(useDevicePreferences().read('curio.sidebar.width')).toBe('348');
+  expect(document.documentElement.dataset.curioSidebarWidth).toBe('348');
 });
 
 it('返回面板取消收起，滑回途中可折返，点击栏内图钉后仅保留收起按钮', async () => {

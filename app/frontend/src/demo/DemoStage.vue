@@ -64,7 +64,7 @@ const layout = provideSidebarLayout({
     ? computed(() => Math.max(compactWidth, viewportWidth.value))
     : viewportWidth,
   isMobile: mobile,
-});
+}, true);
 if (props.snapshot.firstUse) layout.resize(240);
 const right = provideRightSidebar(mobile);
 const id = computed(() => (agents ? scene.value.agent : linux.value ? 'source' : 'client'));

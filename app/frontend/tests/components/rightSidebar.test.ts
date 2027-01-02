@@ -6,7 +6,6 @@ import { tabView, terminalCommand, useSidebarTabs, type RightTab } from '@/compo
 import { bindDirectory } from '@/lib/development';
 import {
   rightSidebarWidthKey,
-  sidebarWidthKey,
   useDevicePreferences,
 } from '@/lib/devicePreferences';
 import { useTimelineStore } from '@/stores/timeline';
@@ -410,10 +409,11 @@ it('resizes the right sidebar independently and only limits the visible width on
 }) => {
   vi.stubGlobal('innerWidth', 1360);
   onTestFinished(() => {
+    delete document.documentElement.dataset.curioSidebarWidth;
     vi.unstubAllGlobals();
   });
   const device = useDevicePreferences();
-  device.write(sidebarWidthKey, '280');
+  document.documentElement.dataset.curioSidebarWidth = '280';
   device.write(rightSidebarWidthKey, '450');
   const { app, mock, router } = await workspace.open('/app');
   const read = vi.spyOn(mock.api, 'getBranchAttachments');
@@ -432,7 +432,7 @@ it('resizes the right sidebar independently and only limits the visible width on
   expect(device.read(rightSidebarWidthKey)).toBe('460');
   window.dispatchEvent(new MouseEvent('pointerup'));
   expect(device.read(rightSidebarWidthKey)).toBe('560');
-  expect(device.read(sidebarWidthKey)).toBe('280');
+  expect(document.documentElement.dataset.curioSidebarWidth).toBe('280');
   const resize = async (width: number) => {
     vi.stubGlobal('innerWidth', width);
     window.dispatchEvent(new Event('resize'));
@@ -453,10 +453,11 @@ it('expands the desktop right sidebar across the middle pane without changing th
 }) => {
   vi.stubGlobal('innerWidth', 1360);
   onTestFinished(() => {
+    delete document.documentElement.dataset.curioSidebarWidth;
     vi.unstubAllGlobals();
   });
   const device = useDevicePreferences();
-  device.write(sidebarWidthKey, '260');
+  document.documentElement.dataset.curioSidebarWidth = '260';
   device.write(rightSidebarWidthKey, '450');
   const { app } = await workspace.open();
   const body = new DOMWrapper(document.body);
