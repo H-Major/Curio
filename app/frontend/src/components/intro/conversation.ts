@@ -74,8 +74,8 @@ export const agentChats = {
   artist: {
     project: moonShow,
     title: '环幕分镜',
-    model: 'Claude Opus 5.5',
-    effort: 'medium',
+    model: deepseek,
+    effort: 'high',
     question: '开场怎么让观众身临其境？',
     answer: '让观众透过宇航员的面罩看月球。',
   },
@@ -144,7 +144,7 @@ export const stories = {
       ...project('design-system', uiProject.host, '#c39aff'),
       sessions: [
         { title: '暗色主题配色', model: frontend.model },
-        { title: '组件评审', model: 'Claude Opus 5.5' },
+        { title: '组件评审', model: deepseek },
       ],
     },
     exchange,
@@ -182,7 +182,7 @@ export const stories = {
       ...project('field-notes', uiProject.host, '#95cc71'),
       sessions: [
         { title: '乌鸫观察日记', model: frontend.model },
-        { title: '周末观鸟手册', model: 'Claude Opus 5.5' },
+        { title: '周末观鸟手册', model: deepseek },
       ],
     },
   },

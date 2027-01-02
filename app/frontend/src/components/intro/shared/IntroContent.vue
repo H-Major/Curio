@@ -349,6 +349,7 @@ function rememberQuestion(title: string, event: Event) {
               <img
                 :src="modelIconAsset(model, 'dark')"
                 :alt="model"
+                :class="{ 'model-icon-monochrome': model === 'claude' }"
                 width="32"
                 height="32"
                 loading="lazy"
@@ -775,6 +776,9 @@ h1 {
   height: auto;
   aspect-ratio: 1;
   object-fit: contain;
+}
+.model-icons .model-icon-monochrome {
+  filter: brightness(0) invert(1);
 }
 .install-command {
   display: flex;
