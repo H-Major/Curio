@@ -917,7 +917,9 @@ describe('sidebar minimum width and floating tooltip', () => {
       const row = () => wrapper.get('[data-execution-status-row]');
       expect(status().text()).toBe('正在思考');
       expect(row().find('.curio-status-pulse').exists()).toBe(false);
-      const dot = status().get('.wave-part').element;
+      const spinner = status().get('svg').element;
+      expect(spinner.parentElement?.classList).toContain('motion-safe:animate-spin');
+      expect(spinner.closest('.wave-part')).toBeNull();
       const movingText = () => row().findAll('.wave-part').map((part) => part.text()).join('');
       expect(movingText()).toBe('正在思考·0s');
       expect(row().html()).not.toContain('--accent-primary');
@@ -925,7 +927,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       expect(row().text()).toContain('0s');
       await vi.advanceTimersByTimeAsync(12000);
       expect(movingText()).toBe('正在思考·12s');
-      expect(status().get('.wave-part').element).toBe(dot);
+      expect(status().get('svg').element).toBe(spinner);
       const run = wrapper.props('activeRun')!;
       await wrapper.setProps({ activeRun: { ...run, tool_activity: 'search' } });
       expect(status().text()).toBe('网页搜索中');

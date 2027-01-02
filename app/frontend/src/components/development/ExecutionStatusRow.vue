@@ -86,7 +86,8 @@ const iconBoxClass = computed(() => [
   toneClass.value,
   {
     'curio-status-pulse': props.motion === 'pulse',
-    'motion-safe:animate-spin': props.motion === 'spin',
+    'motion-safe:animate-spin':
+      props.motion === 'spin' || (props.icon === 'spinner' && props.motion === 'wave'),
   },
 ]);
 
@@ -108,7 +109,7 @@ const vWavePhase = {
 
 const wave = computed(() => {
   if (props.motion !== 'wave') return null;
-  let index = 1; // 圆点占第 0 位，空格只留宽度。
+  let index = 0; // 从标题首字开始，空格只留宽度。
   function letters(text: string) {
     return Array.from(text, (char) => ({ char, index: char === ' ' ? null : index++ }));
   }
@@ -116,7 +117,7 @@ const wave = computed(() => {
   const arrow = props.expandable ? index++ : null;
   const meta = props.meta.map((item) => ({ separator: index++, letters: letters(item) }));
   // 较长的状态行压缩间隔，为每轮末尾保留停顿。
-  return { label, arrow, meta, stagger: Math.min(98, 1650 / (index - 1)) };
+  return { label, arrow, meta, stagger: Math.min(98, 1650 / Math.max(1, index - 1)) };
 });
 </script>
 
@@ -144,11 +145,7 @@ const wave = computed(() => {
       >
         <span :role="live ? 'status' : undefined" class="inline-flex items-center gap-1.5">
           <span aria-hidden="true" :class="iconBoxClass">
-            <span
-              v-if="icon === 'dot'"
-              class="rounded-full bg-current"
-              :class="wave ? 'size-[9px] wave-part' : 'size-1.5'"
-            />
+            <span v-if="icon === 'dot'" class="size-1.5 rounded-full bg-current" />
             <component
               :is="iconComponent"
               v-else

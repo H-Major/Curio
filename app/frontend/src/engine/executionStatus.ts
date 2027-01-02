@@ -142,7 +142,7 @@ export function resolveTurnStatus(input: TurnStatusInput): ResolvedTurnStatus {
   }
   if (isStreamingRun) {
     return {
-      icon: 'dot',
+      icon: 'spinner',
       label: '正在思考',
       tone: 'muted',
       motion: 'wave',
