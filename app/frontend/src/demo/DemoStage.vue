@@ -95,7 +95,7 @@ watch(
   [() => scene.value.files, () => tools.value?.tab, () => tools.value?.narrow, id],
   ([files, tab, narrow]) => {
     if (!files && !tab) return right.change(false);
-    layout.resizeRight(narrow ? 358 : tab === 'materials' ? 390 : 650);
+    layout.resizeRight(narrow ? 418 : tab === 'materials' ? 390 : 650);
     if (tab) {
       for (const kind of ['files', 'terminal', 'git', 'materials'] as const) right.tabs.open(kind);
     }

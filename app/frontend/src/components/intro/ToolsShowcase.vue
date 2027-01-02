@@ -16,7 +16,7 @@ const width = useCameraWidth(stage);
 // and editor in sequence instead of shrinking both into a phone-width shot.
 const narrow = computed(() => width.value < 690);
 const scale = computed(() =>
-  narrow.value ? Math.min(1.12, width.value / 370) : Math.min(1, (width.value * 0.92) / 660),
+  narrow.value ? Math.min(1, width.value / 432) : Math.min(1, (width.value * 0.92) / 660),
 );
 const { pointer, click } = useTourPointer(stage);
 const tab = ref<'files' | 'terminal' | 'git' | 'materials'>('files');
