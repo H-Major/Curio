@@ -123,7 +123,7 @@ async function copy() {
             v-if="code || !loginId || failed"
             role="img"
             :aria-label="code ? '一次性免密登录二维码' : 'Curio 远程连接网址二维码'"
-            class="relative grid size-[216px] place-items-center overflow-hidden rounded-xl bg-white"
+            class="relative grid size-[216px] place-items-center overflow-hidden bg-white"
           >
             <QrcodeSvg
               :value="code ? connectUrl + '#handoff=' + code : connectUrl"
@@ -136,7 +136,7 @@ async function copy() {
           </div>
           <div
             v-else
-            class="grid size-[216px] place-items-center rounded-xl bg-[var(--bg-subtle)] text-sm"
+            class="grid size-[216px] place-items-center bg-[var(--bg-subtle)] text-sm"
             role="status"
           >
             正在生成登录码…
