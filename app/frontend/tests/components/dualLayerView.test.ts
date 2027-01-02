@@ -24,13 +24,16 @@ async function waitFor(predicate: () => boolean, timeoutMs = 5000): Promise<void
 
 describe('single and dual-layer workspace view', () => {
   let mock: MockCurioServer;
+  let pinia: ReturnType<typeof workspacePinia>;
 
   beforeEach(() => {
     localStorage.clear();
     Element.prototype.scrollIntoView = () => undefined;
     Element.prototype.scrollTo = () => undefined;
-    setActivePinia(workspacePinia());
-    mock = new MockCurioServer({ persist: false, chunkIntervalMs: 1 });
+    pinia = workspacePinia();
+    setActivePinia(pinia);
+    // 双栏交互只依赖生成事件的顺序，跳过模拟服务的准备延迟。
+    mock = new MockCurioServer({ persist: false, prepareDelayMs: 0, chunkIntervalMs: 1 });
     setTransportForTest({ api: mock.api, ws: mock.ws });
   });
 
@@ -45,6 +48,7 @@ describe('single and dual-layer workspace view', () => {
     const root = tree.branches.find((node) => node.id === tree.root_branch_id)!;
     const child = tree.branches.find((node) => node.parent_branch_id === root.id)!;
     const wrapper = mount(WorkspaceHeader, {
+      global: { plugins: [pinia] },
       props: {
         ancestorPath: [root, child],
         isMobile: false,
@@ -137,7 +141,8 @@ describe('single and dual-layer workspace view', () => {
     store1.setWorkspaceViewMode('dual');
     expect(store1.localPrefs.workspaceViewMode).toBe('dual');
 
-    setActivePinia(workspacePinia());
+    pinia = workspacePinia();
+    setActivePinia(pinia);
     const store2 = useSettingsStore();
     expect(store2.localPrefs.workspaceViewMode).toBe('dual');
 
@@ -180,8 +185,8 @@ describe('single and dual-layer workspace view', () => {
 
     const wrapper = mount(App, {
       global: {
-        plugins: [router],
-        stubs: { Teleport: true, PopoverPortal: { template: '<slot />' } },
+        plugins: [pinia, router],
+        stubs: { Teleport: true, PopoverPortal: { props: ['to'], template: '<slot />' } },
       },
     });
 
@@ -365,7 +370,7 @@ describe('single and dual-layer workspace view', () => {
         branchId: childBranch.id,
       },
       global: {
-        plugins: [router],
+        plugins: [pinia, router],
         stubs: {
           Teleport: { template: '<div><slot /></div>' },
         },
@@ -508,7 +513,7 @@ describe('single and dual-layer workspace view', () => {
         branchId: childBranch.id,
       },
       global: {
-        plugins: [router],
+        plugins: [pinia, router],
         stubs: {
           Teleport: { template: '<div><slot /></div>' },
         },
