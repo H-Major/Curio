@@ -103,7 +103,7 @@ class Host:
             and data["host_epoch"] == self.agent.host_epoch
             and data.get("machine_id") == cfg.machine_id
             and data.get("projection_id") == projection_id()
-            and data["mode"] in ("lan", "relay")
+            and data["mode"] in ("lan", "p2p", "relay")
             and getattr(cfg.policy, data["mode"])
             and self.agent.account,
             "ACCESS_REVOKED",

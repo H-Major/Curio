@@ -9,6 +9,7 @@ import {
   shallowRef,
   watch,
 } from 'vue';
+import { formatFileSize } from '@/engine/attachmentRules';
 import { CHATS } from '@/engine/catalog';
 import { useWorkspaceViewport } from '@/composables/useSidebarLayout';
 import { platformName } from '@/lib/platformName';
@@ -20,7 +21,7 @@ import { useRunStore } from '@/stores/run';
 import ConnectionDot from './ConnectionDot.vue';
 import OfflineNotice from './OfflineNotice.vue';
 import { type ConnectionLight, controlsKey, layerKey, type Controls } from './controller';
-import { version, type Machine, type Login, type Link, idPath, reason } from './protocol';
+import { pathLabels, version, type Machine, type Login, type Link, idPath, reason } from './protocol';
 import { useMachines, type Tab } from './connection';
 import WorkspaceHost from './WorkspaceHost.vue';
 import { generateUuid } from '@/lib/utils';
@@ -309,7 +310,7 @@ function target(tab: Tab): Controls {
 }
 provide(controlsKey, controls);
 provide(layerKey, overlay);
-const modes = { relay: '加密中转', lan: '局域网直连', p2p: '公网直连' };
+const directStats = computed(() => detail.value?.link?.direct_stats);
 const labels = {
   connecting: '连接中',
   reconnecting: '正在恢复',
@@ -328,14 +329,21 @@ function light(tab: Tab): ConnectionLight {
   if (phase === 'ready' && !tab.endpoint?.available.value) return '连接中';
   return labels[phase];
 }
-function status(link?: Link, { hideRelayMode = false } = {}) {
+function status(link?: Link) {
   if (!link) return '连接中';
+  if (link.error === 'NO_COMMON_PATH') return '两端没有共同允许的连接方式。';
+  if (link.error === 'DIRECT_UNAVAILABLE') return '当前网络未能直连，已禁止中转。';
+  if (link.probe_state === 'recovering') return '正在恢复连接';
   if (link.state === 'ready' && link.mode) {
     const latency = link.rtt_ms == null ? '' : Math.round(link.rtt_ms) + ' ms';
-    if (hideRelayMode && link.mode === 'relay') return latency;
-    return modes[link.mode] + (latency ? ' · ' + latency : '');
+    return pathLabels[link.mode] + (latency ? ' · ' + latency : '');
   }
   return (labels[link.state] ?? '连接中') + (link.position ? ' · 第 ' + link.position + ' 位' : '');
+}
+function pickerStatus(machine: Machine) {
+  const tab = tabs.find((t) => t.id === machine.machine_id);
+  if (tab?.link) return status(tab.link);
+  return platformName(machine.platform);
 }
 function machineTab(t: Tab, picker = false) {
   const message = picker && (t.error ||
@@ -347,7 +355,8 @@ function machineTab(t: Tab, picker = false) {
     alias: t.alias,
     light: light(t),
     activity: t.activity.value,
-    status: message || status(t.link, { hideRelayMode: picker }),
+    status: message || status(t.link),
+    route: t.link?.state === 'ready' && t.link.probe_state !== 'recovering' ? t.link.mode : undefined,
   };
 }
 function drop(at: number) {
@@ -576,7 +585,7 @@ onBeforeUnmount(end);
           {{ username }}
         </p>
         <button v-for="m in machines" :key="m.machine_id" class="pick" @click="choose(m)">
-          <Monitor :size="17" />{{ m.name }}<small>{{ platformName(m.platform) }}</small
+          <Monitor :size="17" />{{ m.name }}<small>{{ pickerStatus(m) }}</small
           ><ArrowRight class="ml-auto" :size="16" />
         </button>
         <p v-if="!machines.length" class="text-sm leading-6 text-[var(--text-secondary)]">
@@ -623,7 +632,9 @@ onBeforeUnmount(end);
                 ? '请升级目标电脑上的 Curio。'
                 : '请升级本机 Curio。' }}
             </p>
-            <button v-if="!portal" class="underline" @click="browser(t)">
+            <button v-if="!portal && t.link.relay_allowed !== false && state?.policy?.relay !== false"
+              class="underline"
+              @click="browser(t)">
               在浏览器中打开远程页面
             </button>
           </template>
@@ -702,7 +713,7 @@ onBeforeUnmount(end);
               <ConnectionDot v-if="isMobile" state="未连接" />
               <Monitor class="shrink-0" :size="16" /><span class="truncate">{{ m.name }}</span
               ><small
-                >{{ platformName(m.platform) }}
+                >{{ pickerStatus(m) }}
                 {{
                   machines.filter((item) => item.name === m.name).length > 1
                     ? m.machine_id.slice(-5)
@@ -738,6 +749,24 @@ onBeforeUnmount(end);
         <button class="float-right p-1" aria-label="关闭" @click="dismiss"><X :size="16" /></button>
         <h3 class="font-medium">远端电脑 · {{ detail.name }}</h3>
         <p>{{ status(detail.link) }}</p>
+        <div v-if="!portal && detail.link" class="space-y-1 text-xs text-[var(--text-muted)]">
+          <p>
+            首次直连成功率
+            <template v-if="directStats?.attempts">
+              {{ Math.round(100 * directStats.first_direct / directStats.attempts) }}%
+              （{{ directStats.first_direct }}/{{ directStats.attempts }}）
+            </template>
+            <template v-else>暂无样本</template>
+          </p>
+          <p v-if="directStats?.tx_bytes != null">
+            本次估算节省中转流量 {{ formatFileSize(directStats.tx_bytes + (directStats.peer_tx_bytes ?? 0)) }}
+            <span v-if="directStats.peer_tx_bytes == null">（仅本端）</span>
+            <span v-else-if="detail.link.mode === 'relay' || detail.link.probe_state === 'recovering'">（对端截至上次同步）</span>
+          </p>
+          <p v-if="detail.link.relay_release && detail.link.mode !== 'relay'">
+            {{ detail.link.relay_release === 'confirmed' ? '已释放中转连接' : '中转释放待确认' }}
+          </p>
+        </div>
         <form
           class="flex items-center gap-2"
           @submit.prevent="
@@ -767,11 +796,14 @@ onBeforeUnmount(end);
           /><button>修改主机名</button>
         </form>
         <button
-          v-if="!portal && detail.link?.mode === 'relay'"
+          v-if="!portal && (detail.link?.mode === 'relay' || detail.link?.mode === 'p2p')
+            && detail.link.probe_state !== 'disabled'"
+          :disabled="detail.link.probe_state === 'probing'"
           class="pick"
           @click="action(detail, 'probe')"
         >
-          立即尝试直连
+          {{ detail.link.probe_state === 'probing' ? '正在尝试直连…'
+            : detail.link.mode === 'p2p' ? '尝试局域网直连' : '立即尝试直连' }}
         </button>
         <button class="pick" @click="action(detail, 'reconnect')">重新连接</button>
         <button

@@ -327,6 +327,7 @@ export function useMachines(
     )
       return;
     if (tab.link && tab.link.link_id !== link.link_id) return;
+    if ((link.path_epoch ?? 1) < (tab.link?.path_epoch ?? 1)) return;
     if (link.state === 'closed') {
       close(tab, true);
       return;
@@ -624,6 +625,8 @@ export function useMachines(
         }
         if (kind === 'account.closed') retired(g);
         if (kind === 'link.changed') update(raw as Link);
+        if (kind === 'inbound.changed' && !portal && state.value && Array.isArray(raw))
+          state.value = { ...state.value, inbound: raw as NodeState['inbound'] };
         if (kind === 'usage.changed') {
           usage.value = raw as Usage;
           warning.value = '';
@@ -804,8 +807,21 @@ export function useMachines(
           },
         }).catch(() => {});
   }
+  function resumeDirect() {
+    if (portal || document.hidden || !state.value?.policy?.auto_upgrade) return;
+    const g = gate.value;
+    if (!g) return;
+    for (const { link } of tabs) {
+      if (link?.state === 'ready' && link.mode !== 'lan' && link.probe_state === 'idle')
+        void g.call('/links/' + idPath(link.link_id) + '/actions', 'POST', {
+          action: 'foreground',
+        }).catch(() => {});
+    }
+  }
+  document.addEventListener('visibilitychange', resumeDirect);
   window.addEventListener('pagehide', pageHidden);
   onBeforeUnmount(() => {
+    document.removeEventListener('visibilitychange', resumeDirect);
     window.removeEventListener('pagehide', pageHidden);
     dead = true;
     stop(false);

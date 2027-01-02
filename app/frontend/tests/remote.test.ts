@@ -513,7 +513,10 @@ it('远程连接预填默认站点，保留草稿并在登录时绑定所选站�
   const { mount, flushPromises } = await import('@vue/test-utils');
   const { controlsKey } = await import('@/remote/controller');
   const { default: RemoteSettings } = await import('@/remote/RemoteSettings.vue');
-  const state = ref({ origin: '', revision: 1, enabled: false, allow_inbound: false });
+  const state = ref({
+    origin: '', revision: 1, enabled: false, allow_inbound: false,
+    policy: { lan: true, p2p: true, relay: true, auto_upgrade: true },
+  });
   const request = vi.fn(async (path: string, method: string, body: object) => {
     if (path === '/meta') return { password_login: true, auth_mode: 'invite_code' };
     if (path === '/login') return { ...state.value, allow_inbound: true, account: { username: 'Alice' } };
@@ -577,6 +580,11 @@ it('远程连接预填默认站点，保留草稿并在登录时绑定所选站�
   for (const label of ['启用远程连接', '允许其他设备连接本机']) {
     expect(page.get(`[aria-label="${label}"]`).attributes('aria-checked')).toBe('true');
   }
+  const relay = page.findAll('label').find((item) => item.text().includes('允许加密中转'))!;
+  await relay.get('input').setValue(false);
+  await flushPromises();
+  expect(state.value.policy).toEqual({ lan: true, p2p: true, relay: false, auto_upgrade: true });
+  expect(page.text()).toContain('仅直连');
   await page.get('[aria-label="启用远程连接"]').trigger('click');
   await flushPromises();
   expect(page.text()).toContain('Alice');
@@ -921,10 +929,12 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
     await picker('A').trigger('click');
     const menu = shell.get('[aria-label="切换电脑"]');
     expect(menu.text()).toContain('42 ms');
-    expect(menu.text()).not.toContain('加密中转');
+    expect(menu.text()).toContain('加密中转');
     await menu.get('[aria-label="连接详情 Host A"]').trigger('click');
     const connectionDetails = shell.get('[role="dialog"][aria-label="连接详情"]');
     expect(connectionDetails.text()).toContain('加密中转 · 42 ms');
+    expect(connectionDetails.text()).not.toContain('首次直连成功率');
+    expect(connectionDetails.text()).not.toContain('立即尝试直连');
     await connectionDetails.get('[aria-label="关闭"]').trigger('click');
     await picker('A').trigger('click');
     await shell.get('[aria-expanded="false"].pick').trigger('click');

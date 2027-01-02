@@ -4,6 +4,7 @@ package node
 
 import (
 	"context"
+	"curio/remote/internal/direct"
 	. "curio/remote/internal/wire"
 	"io"
 	"net/http"
@@ -32,7 +33,7 @@ func Run(in io.Reader, out io.Writer) {
 	}
 	msg := Parse(f.Body)
 	d := Map(msg["data"])
-	if S(msg, "type") != "ipc.hello" || !Compatible(Map(d["version"])) {
+	if S(msg, "type") != "ipc.hello" || !Installed(Map(d["version"])) {
 		return
 	}
 	a.gen = S(d, "agent_generation")
@@ -68,7 +69,7 @@ func Run(in io.Reader, out io.Writer) {
 			a.respond(m, 204, nil)
 			return
 		case "ipc.configure":
-			if S(d, "projection_id") != Local.ID || N(Map(d["version"]), "api_protocol_major") != Local.Major {
+			if !Installed(Map(d["version"])) || S(d, "projection_id") != Local.ID || N(Map(d["version"]), "api_protocol_major") != Local.Major {
 				a.respond(m, 426, Failure("PROJECTION_INCOMPATIBLE"))
 				continue
 			}
@@ -211,7 +212,7 @@ func (a *agent) request(d M) (int, any) {
 		if status != 200 {
 			return status, meta
 		}
-		return 200, M{"meta": meta, "rtt_ms": time.Since(start).Milliseconds(), "stun_status": "not_advertised"}
+		return 200, M{"meta": meta, "rtt_ms": time.Since(start).Milliseconds(), "stun_status": direct.Probe(a.ctx, direct.Servers(meta["stun"]))}
 	}
 	// Explicit logout is also available to a disabled one-shot agent.
 	if p == "/session" && m == http.MethodDelete && S(Map(cfg["material"]), "token") != "" {
@@ -243,7 +244,7 @@ func (a *agent) request(d M) (int, any) {
 		}
 		changes := M{"token": acct["token"]}
 		delete(acct, "token")
-		if Map(cfg["policy"])["lan"] == true {
+		if Map(cfg["policy"])["lan"] == true || Map(cfg["policy"])["p2p"] == true {
 			tmp := Copy(cfg)
 			tmp["account"] = acct
 			tmp["material"] = changes

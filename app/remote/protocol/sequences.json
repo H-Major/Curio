@@ -5,6 +5,10 @@
   {"case":"stale-generation","steps":["parent:ipc.stop","EOF","parent:ipc.hello(new generation)","old-node:ipc.persist"],"result":"reject"},
   {"case":"premature-open","steps":["node:ipc.register","node:OPEN"],"result":"no dispatch before parent confirms grant"},
   {"case":"grant","steps":["node:ipc.register","parent:ipc.response","node:OPEN","parent:HEADERS","parent:DATA","node:ACK","parent:FIN","node:ipc.renew","parent:ipc.response","parent:ipc.revoke","node:ipc.response"],"result":"old link closed"},
+  {"case":"direct-only","steps":["client:p2p.prepare","host:p2p.accept","both:candidate","ICE","QUIC","client:hello","host:accept","client:ping","host:pong","client:ipc.register","client:OPEN","host:ipc.register","host:OPEN"],"tickets":0,"relay_bytes":0},
+  {"case":"upgrade","steps":["relay:workspace","direct:resume","both:ipc.path(prepare)","client:switch.prepare","host:switch.ready","client:switch.commit","host:ipc.path(commit)","host:switch.committed","client:ipc.path(commit)","client:stream.bind","both:ipc.path(activate)","relay:release","relay:released"],"next_epoch":2},
+  {"case":"lost-commit-reply","steps":["client:switch.commit","host:committed","disconnect","client:switch.status","host:switch.status","client:ipc.path(commit)"],"result":"no second OPEN"},
+  {"case":"fallback","steps":["client:prepare","host:accept","client:activate","site:admit","client:resume","client:switch.prepare","host:switch.ready","client:resume.stream","client:resume.end","site:resume.bound","client:switch.commit","host:switch.committed"],"next_epoch":3},
   {"case":"wait","steps":["client:activate","site:waiting","standby closed","site:relay.ready(new ticket)","both connected","site:admit","client:OPEN"],"reservation_ms":10000},
   {"case":"revocation-gap","steps":["site:revocations.snapshot(part 0)","site:revocations.snapshot(part 2)","node:revocations.sync","site:revocations.snapshot"],"result":"apply known revocations immediately, advance only complete revision"}
 ]

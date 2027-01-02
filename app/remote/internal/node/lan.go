@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -131,7 +130,7 @@ func (s *session) startLAN() {
 	n := s.certificate(Map(s.cfg["material"]))
 	for s.ctx.Err() == nil {
 		s.mu.Lock()
-		want := Map(s.profile["policy"])["lan"] == true
+		want := Map(s.profile["policy"])["lan"] == true || Map(s.profile["policy"])["p2p"] == true
 		s.mu.Unlock()
 		if want && (n == nil || time.Until(n.cert.Leaf.NotAfter) < 7*24*time.Hour) {
 			if next := s.issue(); next != nil {
@@ -139,6 +138,13 @@ func (s *session) startLAN() {
 			}
 		}
 		s.mu.Lock()
+		if n != nil && s.lan != n {
+			for _, l := range s.links {
+				if !l.incoming {
+					l.nextProbe = time.Now()
+				}
+			}
+		}
 		s.lan = n
 		enabled := n != nil && time.Now().Before(n.cert.Leaf.NotAfter) && Map(s.profile["policy"])["lan"] == true
 		inbound := s.profile["allow_inbound"] == true
@@ -151,7 +157,7 @@ func (s *session) startLAN() {
 			}
 		}
 		delay := time.Hour * 6
-		if !enabled {
+		if n == nil || time.Now().After(n.cert.Leaf.NotAfter) {
 			delay = time.Minute
 		} else if time.Until(n.cert.Leaf.NotAfter) < delay {
 			delay = time.Until(n.cert.Leaf.NotAfter)
@@ -317,7 +323,7 @@ func (n *localNetwork) discover(parent context.Context, addr string) {
 	defer c.CloseWithError(0, "")
 	login, id, e := n.s.identity(c.ConnectionState().TLS.PeerCertificates[0])
 	m := Map(evt["data"])
-	if e != nil || S(m, "machine_id") != id || !Compatible(Map(m["version"])) || uuid.Validate(S(m, "host_epoch")) != nil {
+	if e != nil || S(m, "machine_id") != id || !Installed(Map(m["version"])) || uuid.Validate(S(m, "host_epoch")) != nil {
 		return
 	}
 	n.s.mu.Lock()
@@ -375,9 +381,8 @@ func (n *localNetwork) accept(parent context.Context, c *quic.Conn) {
 		return
 	}
 	event := Parse(f.Body)
-	d := Map(event["data"])
 	cert := c.ConnectionState().TLS.PeerCertificates[0]
-	peer, machine, e := n.s.identity(cert)
+	peer, _, e := n.s.identity(cert)
 	if e != nil {
 		return
 	}
@@ -398,170 +403,6 @@ func (n *localNetwork) accept(parent context.Context, c *quic.Conn) {
 		}
 		return
 	}
-	id := S(d, "link_id")
-	if S(event, "type") != "hello" || uuid.Validate(id) != nil || s.links[id] != nil || S(d, "machine_id") != machine || S(d, "target_machine_id") != S(host, "machine_id") || S(d, "host_epoch") != S(host, "host_epoch") || !Compatible(Map(d["version"])) || N(Map(d["version"]), "api_protocol_major") != Local.Major {
-		s.mu.Unlock()
-		return
-	}
-	l := s.newLink(id, S(d, "attempt_id"), "", S(host, "machine_id"), S(host, "host_epoch"), true)
-	l.mode = "lan"
-	l.peer = peer
-	l.expires = cert.NotAfter.UTC().Format(time.RFC3339)
 	s.mu.Unlock()
-	defer s.drop(id, false)
-	if l.register() != nil {
-		return
-	}
-	reply := l.signal()
-	reply["version"] = host["version"]
-	reply["projection_id"] = Local.ID
-	reply["modes"] = []string{"lan"}
-	if _, e = st.Write((Frame{Type: Control, Body: JSON(Event("accept", reply))}).Encode()); e != nil {
-		return
-	}
-	_ = st.Close()
-	n.transfer(l, c)
-}
-func (l *link) tryLAN() bool {
-	s := l.s
-	s.mu.Lock()
-	n := s.lan
-	if n == nil || Map(s.profile["policy"])["lan"] != true {
-		s.mu.Unlock()
-		return false
-	}
-	p := n.peers[l.machine]
-	s.mu.Unlock()
-	if p.addr == "" || time.Since(p.seen) > 45*time.Second {
-		return false
-	}
-	ctx, cancel := context.WithTimeout(l.ctx, 400*time.Millisecond)
-	defer cancel()
-	hello := l.signal()
-	hello["machine_id"] = s.cfg["machine_id"]
-	hello["target_machine_id"] = l.machine
-	hello["version"] = s.cfg["version"]
-	c, event, e := n.dial(ctx, p.addr, Event("hello", hello))
-	if e != nil {
-		return false
-	}
-	cert := c.ConnectionState().TLS.PeerCertificates[0]
-	login, id, e := s.identity(cert)
-	if e != nil || id != l.machine || login != p.login || S(event, "type") != "accept" || S(Map(event["data"]), "link_id") != l.id {
-		c.CloseWithError(1, "")
-		return false
-	}
-	s.mu.Lock()
-	l.mode = "lan"
-	l.peer = login
-	l.expires = cert.NotAfter.UTC().Format(time.RFC3339)
-	s.mu.Unlock()
-	if l.register() != nil {
-		c.CloseWithError(1, "")
-		s.drop(l.id, false)
-		return true
-	}
-	defer func() { s.mu.Lock(); defer s.mu.Unlock(); l.offline() }()
-	defer c.CloseWithError(0, "")
-	n.transfer(l, c)
-	return true
-}
-
-// One bidirectional QUIC stream per logical exchange. Closing the QUIC
-// connection drops all outstanding reads, including terminal long polls.
-func (n *localNetwork) transfer(l *link, c *quic.Conn) {
-	ctx, cancel := context.WithCancel(l.ctx)
-	defer cancel()
-	expire := time.Until(n.cert.Leaf.NotAfter)
-	expire = min(expire, time.Until(c.ConnectionState().TLS.PeerCertificates[0].NotAfter))
-	timer := time.AfterFunc(expire, cancel)
-	defer timer.Stop()
-	type entry struct {
-		stream         *quic.Stream
-		sent, received bool
-	}
-	streams := map[uint32]*entry{}
-	var mu sync.Mutex
-	var mux *Mux
-	read := func(st *quic.Stream, index uint32) {
-		defer func() { mu.Lock(); delete(streams, index); mu.Unlock(); _ = st.Close() }()
-		for {
-			f, e := Read(st)
-			if e != nil {
-				return
-			}
-			if f.Link.String() != l.id || f.Epoch != 1 || f.Stream%2 != 1 || f.Type == Control {
-				return
-			}
-			mu.Lock()
-			if index == 0 {
-				if f.Type != Open || streams[f.Stream] != nil || len(streams) >= 64 {
-					mu.Unlock()
-					return
-				}
-				index = f.Stream
-				streams[index] = &entry{stream: st}
-			}
-			slot := streams[index]
-			if slot == nil || f.Stream != index {
-				mu.Unlock()
-				return
-			}
-			if f.Type == Fin {
-				slot.received = true
-			}
-			done := f.Type == Reset || slot.received && slot.sent
-			mu.Unlock()
-			if l.deliver(mux, f) != nil || done {
-				return
-			}
-		}
-	}
-	sender := func(f Frame) error {
-		mu.Lock()
-		slot := streams[f.Stream]
-		if slot == nil && f.Type == Open && !l.incoming {
-			st, e := c.OpenStream()
-			if e != nil {
-				mu.Unlock()
-				cancel()
-				return e
-			}
-			slot = &entry{stream: st}
-			streams[f.Stream] = slot
-			go read(st, f.Stream)
-		}
-		if slot == nil {
-			mu.Unlock()
-			return nil
-		}
-		if f.Type == Fin {
-			slot.sent = true
-		}
-		done := f.Type == Reset || slot.sent && slot.received
-		mu.Unlock()
-		_, e := slot.stream.Write(f.Encode())
-		if done {
-			_ = slot.stream.Close()
-		}
-		return e
-	}
-	mux = l.attach(ctx, sender)
-	if l.incoming {
-		go func() {
-			for {
-				st, e := c.AcceptStream(ctx)
-				if e != nil {
-					return
-				}
-				go read(st, 0)
-			}
-		}()
-	} else {
-		go l.open(mux)
-	}
-	select {
-	case <-ctx.Done():
-	case <-c.Context().Done():
-	}
+	n.inbound(ctx, c, st, event, nil)
 }

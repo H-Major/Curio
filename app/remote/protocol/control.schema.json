@@ -11,13 +11,24 @@
         "admit","release","close","flow.wait","flow.resume","session.revoked","peer.renewed",
         "release.available","usage.changed","server.draining","revocations.snapshot","revocations.sync","revocations.changed",
         "discover","discovered","ipc.hello","ipc.configure","ipc.request","ipc.response","ipc.persist",
-        "ipc.register","ipc.renew","ipc.event","ipc.revoke","ipc.stop","error"]
+        "p2p.prepare","p2p.offer","p2p.accept","candidate","p2p.close","released","ping","pong","path.snapshot",
+        "resume","stream.bind","switch.prepare","switch.ready","switch.commit","switch.committed",
+        "switch.status","switch.abort","resume.stream","resume.end","resume.bound","direct.stats",
+        "ipc.path","ipc.register","ipc.renew","ipc.event","ipc.revoke","ipc.stop","error"]
     },
     "id": {"type":"string","format":"uuid"},
     "reply_to": {"type":"string","format":"uuid"},
     "data": {"type":"object"}
   },
   "allOf": [
+    {
+      "if":{"properties":{"type":{"const":"path.snapshot"}}},
+      "then":{"properties":{"data":{"required":["items"],"properties":{"items":{"type":"array","maxItems":128,"items":{
+        "type":"object","additionalProperties":false,"required":["link_id","peer_login_id","host_epoch","mode","path_epoch","incoming"],
+        "properties":{"link_id":{"type":"string","format":"uuid"},"peer_login_id":{"type":"string","format":"uuid"},"host_epoch":{"type":"string","format":"uuid"},
+          "path_epoch":{"type":"integer","minimum":1},"incoming":{"type":"boolean"},"mode":{"enum":["lan","p2p"]}}
+      }}}}}}
+    },
     {
       "if": {"properties":{"type":{"pattern":"^ipc[.]"}}},
       "then": {"properties":{"data":{
@@ -38,8 +49,35 @@
       "then": {"properties":{"data":{"required":["link_id","attempt_id"],"properties":{"link_id":{"type":"string","format":"uuid"},"attempt_id":{"type":"string","format":"uuid"}}}}}
     },
     {
-      "if": {"properties":{"type":{"const":"ipc.register"}}},
-      "then": {"properties":{"data":{"required":["direction","link_id","machine_id","mode","path_epoch","host_epoch","peer_login_id","peer_expires_at","projection_id"],"properties":{"direction":{"enum":["inbound","outbound"]},"mode":{"enum":["lan","relay"]},"path_epoch":{"type":"integer","minimum":1}}}}}
+      "if":{"properties":{"type":{"enum":["p2p.prepare","p2p.offer","p2p.accept","candidate","p2p.close","released","resume","stream.bind","switch.prepare","switch.ready","switch.commit","switch.committed","switch.status","switch.abort","resume.stream","resume.end","resume.bound","direct.stats","ipc.path"]}}},
+      "then":{"properties":{"data":{"required":["link_id","attempt_id","host_epoch"],"properties":{
+        "link_id":{"type":"string","format":"uuid"},"attempt_id":{"type":"string","format":"uuid"},"host_epoch":{"type":"string","format":"uuid"}
+      }}}}
+    },
+    {
+      "if":{"properties":{"type":{"const":"candidate"}}},
+      "then":{"properties":{"data":{
+        "required":["kind","part","candidates","end"],
+        "properties":{"kind":{"const":"ice"},"part":{"type":"integer","minimum":0,"maximum":33},
+          "end":{"type":"boolean"},"candidates":{"type":"array","maxItems":32,"items":{"$ref":"#/$defs/candidate"}}},
+        "if":{"properties":{"part":{"const":0}}},
+        "then":{"required":["ufrag","password"],"properties":{"ufrag":{"type":"string","minLength":4,"maxLength":256},"password":{"type":"string","minLength":22,"maxLength":256}}},
+        "else":{"not":{"anyOf":[{"required":["ufrag"]},{"required":["password"]}]}}
+      }}}
+    },
+    {
+      "if":{"properties":{"type":{"enum":["switch.prepare","switch.ready"]}}},
+      "then":{"properties":{"data":{"required":["receipts","path_epoch"],"properties":{
+        "receipts":{"type":"array","maxItems":64,"items":{"type":"object","required":["stream_id","ack_seq","credit_end"]}}
+      }}}}
+    },
+    {
+      "if":{"properties":{"type":{"const":"ipc.path"}}},
+      "then":{"properties":{"data":{"required":["phase","from_epoch"],"properties":{"phase":{"enum":["prepare","commit","activate","abort","status"]}}}}}
+    },
+    {
+      "if": {"properties":{"type":{"enum":["ipc.register","ipc.path"]}}},
+      "then": {"properties":{"data":{"required":["direction","link_id","machine_id","mode","path_epoch","host_epoch","peer_login_id","peer_expires_at","projection_id"],"properties":{"direction":{"enum":["inbound","outbound"]},"mode":{"enum":["lan","p2p","relay"]},"path_epoch":{"type":"integer","minimum":1}}}}}
     },
     {
       "if": {"properties":{"type":{"enum":["hello","ipc.hello"]}}},
@@ -47,6 +85,14 @@
     }
   ],
   "$defs": {
+    "candidate": {
+      "type":"object","additionalProperties":false,
+      "required":["foundation","component","transport","priority","address","port","type"],
+      "properties":{"foundation":{"type":"string","minLength":1,"maxLength":32},"component":{"const":1},
+        "transport":{"const":"udp"},"priority":{"type":"integer","minimum":1,"maximum":2147483647},
+        "address":{"type":"string","anyOf":[{"format":"ipv4"},{"format":"ipv6"}]},
+        "port":{"type":"integer","minimum":1,"maximum":65535},"type":{"enum":["host","srflx"]}}
+    },
     "version": {
       "type":"object","required":["wire_major","wire_minor","api_protocol_major","api_protocol_minor","features","app_version"],
       "properties":{"wire_major":{"const":1},"wire_minor":{"type":"integer","minimum":0},

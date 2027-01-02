@@ -5,7 +5,7 @@ import json
 import os
 import socket
 import subprocess
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 import pytest
@@ -273,12 +273,12 @@ async def test_obsolete_relay_material_is_cleared(tmp_path, monkeypatch):
 
 
 @asynccontextmanager
-async def relay(root):
+async def relay(root, network=None):
     root.mkdir(mode=0o700)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    endpoint = f"127.0.0.1:{port}"
+    endpoint = f"11.0.0.1:{port}" if network else f"127.0.0.1:{port}"
     origin = "https://" + endpoint
     binary = os.environ["CURIO_TEST_RELAY"]
     args = ["--config", str(root / "site.toml")]
@@ -296,12 +296,20 @@ async def relay(root):
             endpoint,
         ],
     )
-    async with serve(root, port):
+    if network == "nat":
+        config = root / "site.toml"
+        config.write_text(
+            config.read_text().replace(
+                "stun = []",
+                'stun = ["stun:11.0.0.1:3478"]\nstun_listen = "11.0.0.1:3478"',
+            )
+        )
+    async with serve(root, port, "11.0.0.1" if network else "127.0.0.1"):
         yield {"origin": origin, "pin": json.loads(result)["fingerprint"]}
 
 
 @asynccontextmanager
-async def serve(root, port):
+async def serve(root, port, address="127.0.0.1"):
     server = await asyncio.create_subprocess_exec(
         os.environ["CURIO_TEST_RELAY"], "serve", "--config", str(root / "site.toml")
     )
@@ -309,7 +317,7 @@ async def serve(root, port):
         async with asyncio.timeout(8):
             while server.returncode is None:
                 try:
-                    _, writer = await asyncio.open_connection("127.0.0.1", port)
+                    _, writer = await asyncio.open_connection(address, port)
                     writer.close()
                     await writer.wait_closed()
                     break
@@ -427,7 +435,9 @@ async def test_link(tmp_path, monkeypatch):
         for device in (a, b):
             probe = await device.request("POST", "/remote/probe", target)
             assert probe["meta"]["health"] == "ready"
-            await configure(device, **target, enabled=True, policy={"lan": False})
+            await configure(
+                device, **target, enabled=True, policy={"lan": False, "p2p": False}
+            )
         astate = await register(a)
         assert "token" not in astate["account"]
         bstate = await authenticate(b)
@@ -555,6 +565,8 @@ async def test_portal(tmp_path, monkeypatch):
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "keys"))
     async with relay(tmp_path / "site") as target, accounts(tmp_path / "host") as (a,):
+        # Keep the synthetic answer active for multiple timeline flushes.
+        a.jobs.providers["fake"].delay = a.jobs.cfg.flush_interval
         await configure(a, **target, enabled=True, policy={"lan": False})
         await register(a)
         state = await configure(a, allow_inbound=True)
@@ -591,20 +603,25 @@ async def test_portal(tmp_path, monkeypatch):
                     .json()["items"]
                 ):
                     await asyncio.sleep(0.1)
-            link = (
-                (
-                    await client.post(
-                        "links",
-                        json={
-                            "view_id": view,
-                            "machine_id": state["machine_id"],
-                            "version": version(),
-                        },
-                    )
-                )
-                .raise_for_status()
-                .json()
-            )
+            request = {
+                "view_id": view,
+                "machine_id": state["machine_id"],
+                "version": version(),
+            }
+            await configure(a, policy={"relay": False})
+            async with asyncio.timeout(4):
+                while (await client.get("machines")).json()["items"][0]["policy"][
+                    "relay"
+                ]:
+                    await asyncio.sleep(0.05)
+            assert (await client.post("links", json=request)).status_code == 404
+            await configure(a, policy={"relay": True})
+            async with asyncio.timeout(4):
+                while not (await client.get("machines")).json()["items"][0]["policy"][
+                    "relay"
+                ]:
+                    await asyncio.sleep(0.05)
+            link = (await client.post("links", json=request)).raise_for_status().json()
             path = "links/" + link["link_id"]
             async with asyncio.timeout(10):
                 while (await client.get(path)).raise_for_status().json()[
@@ -940,7 +957,9 @@ async def test_long_upload(tmp_path, monkeypatch):
         isolated_owners(tmp_path / "local", monkeypatch) as (a, _, b),
     ):
         for device in (a, b):
-            await configure(device, **target, enabled=True, policy={"lan": False})
+            await configure(
+                device, **target, enabled=True, policy={"lan": False, "p2p": False}
+            )
         await register(a)
         await authenticate(b)
         state = await configure(a, allow_inbound=True)
@@ -1020,3 +1039,241 @@ async def test_long_upload(tmp_path, monkeypatch):
                         flush=True,
                     )
             assert second.done() and time.monotonic() - started > 300
+
+
+@pytest.mark.skipif(
+    not os.getenv("CURIO_TEST_LAN"),
+    reason="requires two Go nodes, a relay and an active private interface",
+)
+async def test_path_resume(tmp_path, monkeypatch):
+    """One real grant and mailbox across relay → direct → relay."""
+    network = os.getenv("CURIO_TEST_NETWORK")
+    direct = "p2p" if network else "lan"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "keys"))
+    async with (
+        AsyncExitStack() as stack,
+        isolated_owners(tmp_path / "local", monkeypatch) as (a, _, b),
+    ):
+        target = await stack.enter_async_context(relay(tmp_path / "site", network))
+        admin = None
+        if network:
+            import secrets
+            import ssl
+
+            import httpx
+
+            monkeypatch.syspath_prepend(str(PROTOCOL.parent / "tests"))
+            from relay_queue import claim_key
+
+            origin = target["origin"]
+            admin = await stack.enter_async_context(
+                httpx.AsyncClient(
+                    base_url=origin + "/admin/api/",
+                    verify=ssl.create_default_context(
+                        cafile=tmp_path / "site/data/https.pem"
+                    ),
+                    headers={"Origin": origin},
+                    trust_env=False,
+                )
+            )
+            claim = claim_key(
+                os.environ["CURIO_TEST_RELAY"],
+                ["--config", str(tmp_path / "site/site.toml")],
+            )
+            response = await admin.post(
+                "register",
+                json={
+                    "Key": claim,
+                    "Name": "fixture",
+                    "Password": secrets.token_urlsafe(24),
+                },
+            )
+            admin.headers["X-Curio-Admin"] = response.raise_for_status().json()["token"]
+
+        async def check_admin_path(expected):
+            if not admin:
+                return
+            async with asyncio.timeout(4):
+                while True:
+                    response = await admin.post("snapshot", json={"Section": "live"})
+                    rows = response.raise_for_status().json()["live"]
+                    paths = [r for r in rows if r["Kind"] in {"lan", "p2p", "active"}]
+                    if [r["Kind"] for r in paths] == [expected]:
+                        devices = {r["ID"] for r in rows if r["Kind"] == "node"}
+                        assert {paths[0]["Source"], paths[0]["Target"]} == devices
+                        assert paths[0]["Username"].lower() == LOGIN["username"].lower()
+                        return
+                    await asyncio.sleep(0.15)
+
+        for i, device in enumerate((a, b), 1):
+            if network:
+                monkeypatch.setenv("CURIO_LINK_PATH", f"/run/link{i}")
+            await configure(
+                device,
+                **target,
+                enabled=True,
+                policy={
+                    "lan": network == "ipv6" and i == 2,
+                    "p2p": network != "ipv6" or i == 1,
+                },
+            )
+        host = await register(a)
+        await authenticate(b)
+        async with asyncio.timeout(8):
+            while not (await b.get("/remote/machines"))["items"]:
+                await asyncio.sleep(0.1)
+
+        def usage():
+            return json.loads(
+                subprocess.check_output(
+                    [
+                        os.environ["CURIO_TEST_RELAY"],
+                        "account",
+                        "usage",
+                        "--config",
+                        str(tmp_path / "site/site.toml"),
+                        "--id",
+                        host["account"]["relay_account_id"],
+                    ]
+                )
+            )
+
+        vid = uid()
+        view = {"x-curio-view": vid}
+        headers = view | {"x-library-id": a.library}
+
+        async def open_link():
+            link = await b.request(
+                "POST",
+                "/remote/links",
+                {
+                    "view_id": vid,
+                    "machine_id": host["machine_id"],
+                    "version": version(),
+                },
+                status=202,
+            )
+            return link["link_id"]
+
+        async def wait(epoch, mode, release=False):
+            async with asyncio.timeout(12):
+                while True:
+                    data = await b.get(path, headers=view)
+                    if (
+                        data["state"] == "ready"
+                        and data.get("path_epoch") == epoch
+                        and data["mode"] == mode
+                        and (not release or data.get("relay_release") == "confirmed")
+                    ):
+                        return data
+                    await asyncio.sleep(0.1)
+
+        link = await open_link()
+        path = "/remote/links/" + link
+        await wait(1, "relay")
+        await check_admin_path("active")
+        await b.get(path + "/workspace", headers=view)
+        grant = a.app.state.remote.inbound[link]
+        out = b.app.state.remote.outbound[link]
+        async with asyncio.timeout(3):
+            while not out.messaging:
+                await asyncio.sleep(0.05)
+        channel = out.messaging
+        _, branch = await a.tree()
+        draft = await a.draft(branch)
+        payload = b"curio-path-resume" * 32768
+        slot = await a.reserve(draft, len(payload), name="p2p.txt")
+        started, finish = asyncio.Event(), asyncio.Event()
+
+        async def body():
+            yield payload[:32768]
+            started.set()
+            await finish.wait()
+            yield payload[32768:]
+
+        upload = asyncio.create_task(
+            b.send(
+                "PUT",
+                path + "/api/v1" + slot + "/content",
+                content=body(),
+                headers=headers
+                | {
+                    "content-type": "application/octet-stream",
+                    "content-length": str(len(payload)),
+                },
+            )
+        )
+        await asyncio.wait_for(started.wait(), 5)
+        if network == "nat":
+            assert (await b.request("POST", "/remote/probe", target))[
+                "stun_status"
+            ] == "available"
+            await asyncio.to_thread(Path("/run/curio-udp").write_text, "ready\n")
+        else:
+            await configure(a, policy={"lan": not network})
+            await configure(b, policy={"lan": not network, "p2p": True})
+            await b.request(
+                "POST", path + "/actions", {"action": "probe"}, headers=view, status=202
+            )
+        state = await wait(2, direct, True)
+        await check_admin_path(direct)
+        assert state["direct_stats"]["first_direct"] == 0
+        start = usage()
+        assert start["active"] == start["waiting"] == 0 and start["used_bytes"] > 0
+        finish.set()
+        response = await asyncio.wait_for(upload, 8)
+        assert response.status_code == 200
+        item = response.json()["attachment"]["attachment_id"]
+        download = await b.send(
+            "GET",
+            path
+            + f"/api/v1/branches/{branch}/attachments/{item}/content?draft_id={draft}",
+            headers=headers,
+        )
+        assert download.content == payload
+        async with asyncio.timeout(4):
+            while True:
+                stats = (await b.get(path, headers=view))["direct_stats"]
+                if stats.get("peer_tx_bytes", 0) >= len(payload):
+                    break
+                await asyncio.sleep(0.05)
+        assert stats["tx_bytes"] >= len(payload) - 32768
+        for _ in range(4):
+            projects = await b.get(path + "/api/v1/projects", headers=headers)
+            assert projects["projects"][0]["id"] == a.project
+        assert usage()["used_bytes"] == start["used_bytes"]
+        assert grant.epoch == 2 and out.messaging is channel
+
+        await configure(b, policy={"lan": False, "p2p": False})
+        await wait(3, "relay")
+        await check_admin_path("active")
+        assert a.app.state.remote.inbound[link] is grant and grant.epoch == 3
+        assert out.messaging is channel
+        await b.get(path + "/api/v1/projects", headers=headers)
+        assert usage()["used_bytes"] > start["used_bytes"]
+        await b.request("DELETE", path, headers=view, status=204)
+
+        if network == "ipv6":
+            await configure(a, policy={"relay": False})
+            async with asyncio.timeout(4):
+                while (await b.get("/remote/machines"))["items"][0]["policy"]["relay"]:
+                    await asyncio.sleep(0.05)
+        await configure(
+            b, policy={"lan": not network, "p2p": True, "relay": network == "ipv6"}
+        )
+        start = usage()
+        link = await open_link()
+        path = "/remote/links/" + link
+        assert (await wait(1, direct))["direct_stats"]["first_direct"] == 1
+        await b.get(path + "/workspace", headers=view)
+        await b.get(path + "/api/v1/projects", headers=headers)
+        end = usage()
+        assert end["active"] == end["waiting"] == 0
+        assert end["used_bytes"] == start["used_bytes"]
+        await stack.aclose()
+        async with asyncio.timeout(4):
+            while (await b.get("/remote/machines"))["signal_ready"]:
+                await asyncio.sleep(0.05)
+        await b.get(path + "/api/v1/projects", headers=headers)
+        await configure(a, allow_inbound=False)
+        assert not a.app.state.remote.inbound

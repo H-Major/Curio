@@ -17,14 +17,15 @@ import (
 )
 
 type Hub struct {
-	s        *site.Site
-	mu       sync.Mutex
-	nodes    map[string]*node
-	links    map[string]*route
-	accounts map[string]*account
-	views    map[string]*view
-	bytes    atomic.Int64
-	rev      int
+	s         *site.Site
+	mu        sync.Mutex
+	exchanges map[string]*exchange
+	nodes     map[string]*node
+	links     map[string]*route
+	accounts  map[string]*account
+	views     map[string]*view
+	bytes     atomic.Int64
+	rev       int
 }
 type account struct {
 	day       string
@@ -34,6 +35,10 @@ type account struct {
 	budget    quota.Scheduler
 }
 type node struct {
+	paths        map[string]reportedPath
+	reported     time.Time
+	released     []M
+	version      M
 	releaseHints bool
 	lastRelease  string
 	management   site.OnlineItem
@@ -52,6 +57,10 @@ type view struct {
 	rev        int
 }
 type route struct {
+	path                                          int
+	resume                                        *restoration
+	writes                                        sync.WaitGroup
+	terminal                                      map[uint32]*flow
 	management                                    site.OnlineItem
 	h                                             *Hub
 	id, attempt, account, view, epoch, machine    string
@@ -88,7 +97,7 @@ func (n *node) notifyRelease(version string) {
 }
 
 func New(s *site.Site) http.Handler {
-	h := &Hub{s: s, nodes: map[string]*node{}, links: map[string]*route{}, accounts: map[string]*account{}, views: map[string]*view{}}
+	h := &Hub{s: s, exchanges: map[string]*exchange{}, nodes: map[string]*node{}, links: map[string]*route{}, accounts: map[string]*account{}, views: map[string]*view{}}
 	s.OnRelease(func(version string) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
@@ -179,8 +188,19 @@ func (h *Hub) machines(id, except string) []M {
 func (h *Hub) publish(n *node, m M) {
 	old := n.host
 	n.host = m
+	for _, x := range h.exchanges {
+		if x.host == n && (x.epoch != S(m, "host_epoch") || Map(m["policy"])["p2p"] != true || x.lan && Map(m["policy"])["lan"] != true) {
+			h.endExchange(x, "cancelled")
+		}
+	}
+	for _, r := range h.links {
+		if r.host == n && Map(m["policy"])["relay"] == false {
+			r.close("policy")
+		}
+	}
 	h.rev++
 	if old != nil && S(old, "host_epoch") != S(m, "host_epoch") {
+		clear(n.paths)
 		for _, l := range h.links {
 			if l.host == n {
 				l.close("host_changed")
@@ -214,6 +234,7 @@ func (h *Hub) revoke(login string) {
 	h.mu.Lock()
 	if n := h.nodes[login]; n != nil {
 		n.cancel()
+		h.cancelExchanges(n)
 		h.publish(n, nil)
 		delete(h.nodes, login)
 	}
@@ -252,10 +273,10 @@ func (h *Hub) syncRevocations(n *node) {
 	}
 }
 func (l *route) signal() M {
-	return M{"link_id": l.id, "attempt_id": l.attempt, "path_epoch": 1, "host_epoch": l.epoch, "reservation_id": l.reserve}
+	return M{"link_id": l.id, "attempt_id": l.attempt, "path_epoch": l.path, "host_epoch": l.epoch, "reservation_id": l.reserve}
 }
 func (l *route) info() M {
-	m := M{"link_id": l.id, "view_id": l.view, "machine_id": l.machine, "host_epoch": l.epoch, "state": l.state, "mode": "relay", "path_epoch": 1, "renderer": l.renderer, "probe_state": "disabled", "peer_version": l.host.host["version"]}
+	m := M{"link_id": l.id, "view_id": l.view, "machine_id": l.machine, "host_epoch": l.epoch, "state": l.state, "mode": "relay", "path_epoch": l.path, "renderer": l.renderer, "probe_state": "disabled", "peer_version": l.host.host["version"]}
 	if l.renderer == "host" && l.state == "ready" {
 		m["build_id"] = l.build
 		m["projection_id"] = l.projectionID
@@ -280,6 +301,25 @@ func (l *route) close(reason string) {
 	}
 	delete(h.links, l.id)
 	l.cancel()
+	if l.client != nil {
+		// Cancellation prevents queued sends. Wait for a successful in-flight
+		// write to finish accounting before acknowledging the release.
+		go func(d M) {
+			l.writes.Wait()
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			for _, n := range []*node{l.client, l.host} {
+				if h.nodes[n.session.LoginID] != n {
+					continue
+				}
+				n.released = append(n.released, d)
+				if len(n.released) > 64 {
+					n.released = n.released[1:]
+				}
+				n.emit("released", d)
+			}
+		}(l.signal())
+	}
 	if l.timer != nil {
 		l.timer.Stop()
 	}
@@ -353,6 +393,10 @@ func (h *Hub) promote(id string) {
 	for slots > 0 && len(a.waiting) > 0 {
 		p := a.waiting[0]
 		a.waiting = a.waiting[1:]
+		if Map(p.host.host["policy"])["relay"] == false || h.nodes[p.host.session.LoginID] != p.host {
+			p.close("policy")
+			continue
+		}
 		p.reserve = ID()
 		p.position = 0
 		p.state = "connecting"
@@ -391,7 +435,7 @@ func (l *route) activate() {
 	}
 	h := l.h
 	plan, e := h.s.Plan(l.account)
-	if e != nil || plan.Paused || !h.s.SettlementReady() {
+	if e != nil || plan.Paused || !h.s.SettlementReady() || Map(l.host.host["policy"])["relay"] == false {
 		l.close("relay_suspended")
 		return
 	}
@@ -447,7 +491,7 @@ func (h *Hub) prepare(session site.Session, client *node, view string, d M) *rou
 			break
 		}
 	}
-	if host == nil || Map(host.host["policy"])["relay"] == false {
+	if host == nil || Map(host.host["policy"])["relay"] == false || client != nil && Map(client.host["policy"])["relay"] == false {
 		return nil
 	}
 	epoch := S(host.host, "host_epoch")
@@ -461,14 +505,30 @@ func (h *Hub) prepare(session site.Session, client *node, view string, d M) *rou
 		}
 		renderer = "host"
 	}
+	path := 1
+	if client != nil {
+		path = N(d, "path_epoch")
+		if path < 1 || uint64(path) > 0xffffffff || S(d, "projection_id") != Local.ID {
+			return nil
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &route{management: site.OnlineItem{ID: uuid.NewString(), Account: session.AccountID, Since: time.Now()}, h: h, id: id, account: session.AccountID, attempt: S(d, "attempt_id"), view: view, machine: target, epoch: epoch, host: host, client: client, source: session, ctx: ctx, cancel: cancel, renderer: renderer, state: "connecting", activated: client == nil, streams: map[uint32]*flow{}}
+	l.path = path
+	if path > 1 {
+		l.resume = &restoration{}
+	}
+	l.terminal = map[uint32]*flow{}
 	h.links[id] = l
 	l.timeout()
 	offer := l.signal()
 	offer["target_machine_id"] = target
 	offer["version"] = d["version"]
 	offer["login_id"] = session.LoginID
+	if client != nil {
+		offer["machine_id"] = client.id
+	}
+	offer["resumable"] = client != nil
 	offer["peer_expires_at"] = session.ExpiresAt
 	offer["modes"] = []string{"relay"}
 	offer["renderer"] = renderer

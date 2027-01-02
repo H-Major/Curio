@@ -2,6 +2,7 @@ package site
 
 import (
 	"bytes"
+	"curio/remote/internal/direct"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -84,8 +85,21 @@ func validConfig(c Config) error {
 	if c.TrustedProxy != "" && (c.TLSMode != "proxy" || !net.ParseIP(c.TrustedProxy).IsLoopback()) {
 		return errInvalid
 	}
-	if !filepath.IsAbs(c.DataDir) || len(c.STUN) != 0 || c.Region == "" {
+	if !filepath.IsAbs(c.DataDir) || len(c.STUN) > 4 || c.Region == "" {
 		return errInvalid
+	}
+	for _, raw := range c.STUN {
+		u := direct.Server(raw)
+		if u == nil || net.ParseIP(u.Host).IsUnspecified() {
+			return errInvalid
+		}
+	}
+	if c.STUNListen != "" {
+		host, port, e := net.SplitHostPort(c.STUNListen)
+		n, pe := strconv.Atoi(port)
+		if e != nil || pe != nil || n < 1 || n > 65535 || host != "" && net.ParseIP(host) == nil || len(c.STUN) == 0 {
+			return errInvalid
+		}
 	}
 	if c.AuthMode != "invite_code" && c.AuthMode != "static_token" && c.AuthMode != "none" {
 		return errInvalid
@@ -296,7 +310,7 @@ func (s *Site) configure(c Config) error {
 		}
 	}
 	if prev := s.current.Load(); prev != nil && (c.DataDir != prev.DataDir || c.Origin != prev.Origin ||
-		c.Listen != prev.Listen || c.TLSMode != prev.TLSMode || c.Region != prev.Region) {
+		c.STUNListen != prev.STUNListen || c.Listen != prev.Listen || c.TLSMode != prev.TLSMode || c.Region != prev.Region) {
 		return errors.New("restart required")
 	}
 	env, err := loadEnv(c)

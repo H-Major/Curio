@@ -107,7 +107,7 @@ def check_projection(python, *, update=False):
 def build_link(binary, go, env, *, automatic):
     # Include the embedded projection and linker inputs, but not relay or test sources.
     inputs = [ROOT / name for name in ("go.mod", "go.sum", "protocol/projection.json")]
-    for folder in ("cmd/curio-link", "internal/node", "internal/wire", "protocol"):
+    for folder in ("cmd/curio-link", "internal/node", "internal/direct", "internal/wire", "protocol"):
         inputs.extend(
             path
             for path in sorted((ROOT / folder).glob("*.go"))

@@ -53,7 +53,7 @@ func Reply(w http.ResponseWriter, status int, d any) {
 	}
 }
 func Version() M {
-	return M{"wire_major": 1, "wire_minor": 0, "api_protocol_major": 1, "api_protocol_minor": 0, "features": []string{"projection_v1", "portal_mount_v1", "machine_activity_v1"}, "app_version": AppVersion}
+	return M{"wire_major": 1, "wire_minor": 0, "api_protocol_major": 1, "api_protocol_minor": 0, "features": []string{"projection_v1", "portal_mount_v1", "machine_activity_v1", ICEFeature, ResumeFeature}, "app_version": AppVersion}
 }
 
 var AppVersion = "0.4.6"
@@ -170,7 +170,7 @@ func Write(ctx context.Context, c *websocket.Conn, t websocket.MessageType, b []
 	defer cancel()
 	return c.Write(ctx, t, b)
 }
-func Alive(ctx context.Context, c *websocket.Conn) {
+func Alive(ctx context.Context, c *websocket.Conn, observe ...func(time.Duration)) {
 	tick := time.NewTicker(15 * time.Second)
 	defer tick.Stop()
 	for {
@@ -179,7 +179,13 @@ func Alive(ctx context.Context, c *websocket.Conn) {
 			return
 		case <-tick.C:
 			cc, cancel := context.WithTimeout(ctx, 30*time.Second)
+			start := time.Now()
 			e := c.Ping(cc)
+			if e == nil {
+				for _, fn := range observe {
+					fn(time.Since(start))
+				}
+			}
 			cancel()
 			if e != nil {
 				c.CloseNow()

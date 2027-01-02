@@ -478,6 +478,8 @@ class Supervisor:
         if kind == "ipc.event":
             view = data.get("view_id")
             event = data["event"]
+            if event["type"] == "inbound.changed":
+                event["data"] = self.state()["inbound"]
             if event["type"] == "release.available":
                 if self.auth.updater:
                     self.auth.updater.release_hint(event["data"].get("version"))
@@ -493,26 +495,70 @@ class Supervisor:
                 self.account["usage"] = event["data"]
             return 204, None
         link = str(UUID(data["link_id"]))
-        if kind == "ipc.register":
+        if kind in ("ipc.register", "ipc.path"):
             require(
-                self.account and not self.revoked(data["peer_login_id"]),
+                self.account
+                and not self.revoked(data["peer_login_id"])
+                and data["mode"] in ("lan", "p2p", "relay")
+                and (
+                    kind == "ipc.path"
+                    and data.get("phase") in ("abort", "status")
+                    or getattr(self.config.policy, data["mode"])
+                )
+                and data.get("projection_id") == projection_id(),
                 "ACCESS_REVOKED",
                 403,
             )
+        if kind == "ipc.path":
+            current = self.inbound.get(link) or self.outbound.get(link)
+            require(
+                current
+                and (current.host, current.peer)
+                == (data["host_epoch"], data["peer_login_id"])
+                and data["attempt_id"]
+                and 1 < data["path_epoch"] <= 0xFFFFFFFF
+                and data["from_epoch"] + 1 == data["path_epoch"],
+                "ACCESS_REVOKED",
+                403,
+            )
+            if isinstance(current, Grant):
+                require(
+                    self.config.allow_inbound
+                    and current.actor.session_id == data["grant_id"]
+                    and data["machine_id"] == self.config.machine_id
+                    and data["direction"] == "inbound",
+                    "ACCESS_REVOKED",
+                    403,
+                )
+            else:
+                require(
+                    current.view == data["view_id"]
+                    and current.machine == data["machine_id"]
+                    and data["direction"] == "outbound",
+                    "ACCESS_REVOKED",
+                    403,
+                )
+            deadline = expiry(data["peer_expires_at"])
+            if data["phase"] in ("prepare", "commit"):
+                require(deadline > self.auth.clock(), "ACCESS_REVOKED", 403)
+            result = await agent.path(current, data)
+            if isinstance(current, Grant) and data["phase"] == "commit":
+                current.deadline = min(deadline, current.deadline)
+                self.host.schedule_expiry(current)
+            return 200, result
+        if kind == "ipc.register":
+            require(data["path_epoch"] == 1, "REVISION_CONFLICT")
+            if previous := agent.registrations.get(link):
+                require(previous == data, "IDENTITY_IN_USE")
+                self.check_link(link, 1)
+                if grant := self.inbound.get(link):
+                    return 200, self.host.info(grant)
+                return 200, {"link_id": link}
             if data["direction"] == "inbound":
-                require(link not in self.outbound, "IDENTITY_IN_USE")
-                existing = self.inbound.get(link)
-                if existing:
-                    require(
-                        (existing.host, existing.epoch, existing.peer)
-                        == (
-                            data["host_epoch"],
-                            data["path_epoch"],
-                            data["peer_login_id"],
-                        ),
-                        "IDENTITY_IN_USE",
-                    )
-                    return 200, self.host.info(existing)
+                require(
+                    link not in self.outbound and link not in self.inbound,
+                    "IDENTITY_IN_USE",
+                )
                 grant = await self.host.register(data)
                 require(
                     agent is self.agent
@@ -521,6 +567,7 @@ class Supervisor:
                     403,
                 )
                 self.inbound[link] = grant
+                agent.registrations[link] = data
                 self.host.schedule_expiry(grant)
                 return 200, self.host.info(grant)
             if waiter := self.opening.get(data.get("view_id")):
@@ -528,24 +575,42 @@ class Supervisor:
             out = self.outbound.get(link)
             if (
                 not out
+                or out.epoch
                 or out.view != data["view_id"]
                 or out.machine != data["machine_id"]
                 or data["direction"] != "outbound"
             ):
                 raise Fault("LINK_GONE", 410)
             self.check_outbound(out)
+            require(
+                self.agent is agent
+                and self.config.enabled
+                and getattr(self.config.policy, data["mode"])
+                and not self.revoked(data["peer_login_id"])
+                and expiry(data["peer_expires_at"]) > self.auth.clock(),
+                "ACCESS_REVOKED",
+                403,
+            )
             out.host, out.epoch, out.mode, out.peer = (
                 data["host_epoch"],
                 data["path_epoch"],
                 data["mode"],
                 data["peer_login_id"],
             )
+            agent.registrations[link] = data
             return 200, {"link_id": link}
         if kind == "ipc.renew":
             return 200, self.host.renew(data)
         if kind == "ipc.revoke":
+            if waiter := self.opening.get(data.get("view_id")):
+                await asyncio.wait_for(waiter.wait(), 5)
             current = self.inbound.get(link) or self.outbound.get(link)
-            if current and data["host_epoch"] == current.host:
+            unopened = (
+                isinstance(current, Outbound)
+                and not current.epoch
+                and current.view == data.get("view_id")
+            )
+            if current and (unopened or data["host_epoch"] == current.host):
                 self.disconnect(link)
             return 204, None
         if kind in ("flow.wait", "flow.resume"):

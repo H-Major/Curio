@@ -12,6 +12,7 @@ import (
 )
 
 type session struct {
+	reports      reporter
 	a            *agent
 	ctx          context.Context
 	cancel       context.CancelFunc
@@ -25,24 +26,36 @@ type session struct {
 	views        map[string]int
 	revoked      map[string]M
 	lan          *localNetwork
+	siteVersion  M
+	stun         any
+	totals       map[string]*attempts
+	synced       bool
 }
+type attempts struct{ tried, direct int }
 type link struct {
-	s                                                                    *session
-	ctx                                                                  context.Context
-	cancel                                                               context.CancelFunc
-	id, attempt, view, machine, epoch, peer, expires, grant, state, mode string
-	incoming                                                             bool
-	position, serial                                                     int
-	workspace                                                            M
-	send                                                                 Sender
-	outbound                                                             chan Frame
-	mux                                                                  *Mux
-	admitted                                                             bool
+	s                                                               *session
+	ctx                                                             context.Context
+	cancel                                                          context.CancelFunc
+	id, view, machine, epoch, peer, peerMachine, grant, state, mode string
+	reportedMode                                                    string
+	incoming, registered, resumable, tried, recorded                bool
+	position                                                        int
+	workspace                                                       M
+	mux                                                             *Mux
+	current, relay, direct, pending                                 *path
+	pathEpoch                                                       uint32
+	committed                                                       string
+	log                                                             journal
+	raceUntil, disconnected, nextProbe                              time.Time
+	delay                                                           int
+	peerSaved                                                       uint64
+	statsAt                                                         time.Time
+	released, releaseAttempt                                        string
 }
 
 func start(a *agent, cfg M) *session {
 	ctx, cancel := context.WithCancel(a.ctx)
-	s := &session{a: a, ctx: ctx, cancel: cancel, cfg: Copy(cfg), profile: Copy(cfg), lanChange: make(chan struct{}, 1), machines: map[string]M{}, links: map[string]*link{}, views: map[string]int{}, revoked: map[string]M{}}
+	s := &session{a: a, ctx: ctx, cancel: cancel, cfg: Copy(cfg), profile: Copy(cfg), lanChange: make(chan struct{}, 1), machines: map[string]M{}, links: map[string]*link{}, views: map[string]int{}, revoked: map[string]M{}, totals: map[string]*attempts{}}
 	if items, ok := Map(cfg["revocations"])["items"].([]any); ok {
 		for _, v := range items {
 			s.revoked[S(Map(v), "login_id")] = Map(v)
@@ -50,6 +63,7 @@ func start(a *agent, cfg M) *session {
 	}
 	go s.run()
 	go s.startLAN()
+	go s.monitor()
 	return s
 }
 func (s *session) stop() { s.cancel() }
@@ -135,11 +149,21 @@ func (s *session) readControl(c *websocket.Conn) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.control = nil
+		s.reports.socket = nil
+		s.reports.last = nil
 		s.welcomed = false
+		s.synced = false
+		s.siteVersion = nil
 		s.machines = map[string]M{}
 		for _, l := range s.links {
-			if l.mode == "relay" {
-				l.offline()
+			if l.current != nil && l.mode == "relay" {
+				l.current.stop(false)
+			}
+			if l.relay != nil {
+				l.relay.stop(false)
+			}
+			if l.direct != nil && l.direct.send == nil && l.direct.mode == "p2p" {
+				l.direct.stop(false)
 			}
 		}
 	}()
@@ -165,8 +189,13 @@ func (s *session) readControl(c *websocket.Conn) {
 				_ = s.a.control(Event("ipc.event", M{"event": M{"type": "release.available", "data": M{"version": version}}}))
 			}
 		case "welcome":
+			if !Installed(Map(d["version"])) {
+				return
+			}
 			s.mu.Lock()
 			s.welcomed = true
+			s.siteVersion = Map(d["version"])
+			s.stun = d["stun"]
 			s.broadcast("usage.changed", Map(d["usage"]))
 			s.mu.Unlock()
 		case "revocations.snapshot", "revocations.changed":
@@ -177,6 +206,7 @@ func (s *session) readControl(c *websocket.Conn) {
 			}
 			if d["last"] == true {
 				s.mu.Lock()
+				s.synced = true
 				changed := false
 				for _, r := range items {
 					id := S(r, "login_id")
@@ -186,7 +216,7 @@ func (s *session) readControl(c *websocket.Conn) {
 					}
 				}
 				for _, l := range s.links {
-					if s.revoked[l.peer] != nil {
+					if s.revoked[l.peer] != nil || l.direct != nil && s.revoked[l.direct.peer] != nil || l.relay != nil && s.revoked[l.relay.peer] != nil {
 						l.remove(true)
 					}
 				}
@@ -224,6 +254,17 @@ func (s *session) readControl(c *websocket.Conn) {
 			} else {
 				d = Map(d["usage"])
 			}
+			if t == "machine.upsert" {
+				for _, l := range s.links {
+					if !l.incoming && l.machine == S(d, "machine_id") {
+						if l.epoch != "" && l.epoch != S(d, "host_epoch") {
+							l.remove(true)
+						} else {
+							l.policyChanged()
+						}
+					}
+				}
+			}
 			s.broadcast(t, d)
 			s.mu.Unlock()
 		default:
@@ -253,9 +294,48 @@ func (s *session) broadcast(t string, m M) {
 	}
 }
 func (l *link) info() M {
-	d := M{"link_id": l.id, "machine_id": l.machine, "view_id": l.view, "host_epoch": l.epoch, "state": l.state, "probe_state": "idle", "path_epoch": 1, "mode": l.mode, "renderer": "client"}
+	d := M{"link_id": l.id, "machine_id": l.machine, "view_id": l.view, "host_epoch": l.epoch, "state": l.state, "probe_state": "idle", "path_epoch": max(1, l.pathEpoch), "mode": l.mode, "renderer": "client"}
+	d["relay_allowed"] = l.allowed("relay")
+	if l.state == "ready" && (!l.resumable || l.mode == "lan" || !(l.allowed("lan") || l.mode == "relay" && l.allowed("p2p"))) {
+		d["probe_state"] = "disabled"
+	}
+	if l.current != nil && l.current.rtt > 0 {
+		d["rtt_ms"] = l.current.rtt
+	}
+	if l.direct != nil || l.pending != nil {
+		d["probe_state"] = "probing"
+	}
+	if !l.disconnected.IsZero() {
+		d["probe_state"] = "recovering"
+	}
+	if l.resumable || l.s.totals[l.machine] != nil {
+		stats := M{"attempts": 0, "first_direct": 0}
+		if a := l.s.totals[l.machine]; a != nil {
+			stats["attempts"], stats["first_direct"] = a.tried, a.direct
+		}
+		if l.resumable {
+			stats["tx_bytes"] = l.log.saved
+			if !l.statsAt.IsZero() {
+				stats["peer_tx_bytes"] = l.peerSaved
+				stats["peer_sampled_at"] = l.statsAt.UTC()
+			}
+		}
+		d["direct_stats"] = stats
+	}
+	if l.released != "" {
+		d["relay_release"] = l.released
+	}
+	if l.state == "offline" && l.s.machines[l.machine] != nil && !l.allowed("relay") {
+		d["error"] = "DIRECT_UNAVAILABLE"
+		if !l.allowed("lan") && !l.allowed("p2p") {
+			d["error"] = "NO_COMMON_PATH"
+		}
+	}
 	if l.state == "offline" && !l.s.welcomed {
 		d["error"] = "SIGNAL_UNAVAILABLE"
+	}
+	if l.mode == "" {
+		delete(d, "mode")
 	}
 	if l.state == "opening" {
 		d["state"] = "connecting"
@@ -268,12 +348,36 @@ func (l *link) info() M {
 	}
 	return d
 }
-func (l *link) signal() M {
-	return M{"link_id": l.id, "host_epoch": l.epoch, "path_epoch": 1, "attempt_id": l.attempt}
+func (l *link) record(success bool) {
+	if l.recorded || l.incoming {
+		return
+	}
+	l.recorded = true
+	if !l.tried {
+		return
+	}
+	a := l.s.totals[l.machine]
+	if a == nil {
+		a = &attempts{}
+		l.s.totals[l.machine] = a
+	}
+	a.tried++
+	if success {
+		a.direct++
+	}
+}
+func (l *link) notify() {
+	if !l.incoming {
+		l.s.emit(l.view, "link.changed", l.info())
+	} else if l.registered && l.reportedMode != l.mode {
+		l.reportedMode = l.mode
+		l.s.broadcast("inbound.changed", M{})
+	}
 }
 func (l *link) offline() {
+	l.record(false)
 	l.state = "offline"
-	l.remove(false)
+	l.remove(true)
 }
 func (l *link) remove(notify bool) {
 	s := l.s
@@ -288,12 +392,27 @@ func (l *link) remove(notify bool) {
 		}
 		s.emit(l.view, "link.changed", l.info())
 	}
-	d := l.signal()
-	d["reason"] = "closed"
-	if notify && l.mode == "relay" {
-		go s.signal("release", Copy(d))
+	if notify && l.current != nil && l.current.mode == "relay" {
+		go s.signal("close", l.current.signal())
 	}
-	go s.a.call("ipc.revoke", d)
+	if notify && l.relay != nil {
+		l.relay.release()
+	}
+	if l.direct != nil {
+		l.direct.closeExchange("cancelled")
+	}
+	if l.registered || l.current != nil || !l.incoming {
+		go func() {
+			_, _ = s.a.call("ipc.revoke", M{"link_id": l.id, "view_id": l.view, "host_epoch": l.epoch, "reason": "closed"})
+			if l.incoming {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				if s.ctx.Err() == nil {
+					s.broadcast("inbound.changed", M{})
+				}
+			}
+		}()
+	}
 }
 func (s *session) drop(id string, notify bool) {
 	s.mu.Lock()
@@ -302,9 +421,9 @@ func (s *session) drop(id string, notify bool) {
 		l.remove(notify)
 	}
 }
-func (s *session) newLink(id, attempt, view, target, epoch string, in bool) *link {
+func (s *session) newLink(id, view, target, epoch string, in bool) *link {
 	ctx, cancel := context.WithCancel(s.ctx)
-	l := &link{s: s, ctx: ctx, cancel: cancel, id: id, attempt: attempt, view: view, machine: target, epoch: epoch, incoming: in, state: "connecting", mode: "relay", outbound: make(chan Frame, 128)}
+	l := &link{s: s, ctx: ctx, cancel: cancel, id: id, view: view, machine: target, epoch: epoch, incoming: in, state: "connecting"}
 	s.links[id] = l
 	return l
 }
@@ -352,13 +471,13 @@ func (s *session) request(method, p string, b M, v string) (int, any) {
 				host = m
 			}
 		}
-		l := s.newLink(ID(), ID(), v, target, S(host, "host_epoch"), false)
+		l := s.newLink(ID(), v, target, S(host, "host_epoch"), false)
 		if host == nil {
 			l.state = "offline"
 		} else if N(Map(host["version"]), "api_protocol_major") != Local.Major {
 			l.state = "incompatible"
 		} else {
-			go l.connect(host)
+			l.connect(host, false)
 		}
 		return 202, l.info()
 	}
@@ -380,17 +499,23 @@ func (s *session) request(method, p string, b M, v string) (int, any) {
 				}
 				return 503, Failure("BUSY")
 			case "actions":
+				if (S(b, "action") == "probe" || S(b, "action") == "foreground" && Map(s.profile["policy"])["auto_upgrade"] == true) && l.state == "ready" && l.resumable && l.current != nil && l.mode != "lan" {
+					l.probe()
+				}
 				if l.state == "offline" {
 					for _, m := range machines {
 						if S(m, "machine_id") == l.machine {
 							l.epoch = S(m, "host_epoch")
 							l.state = "connecting"
-							go l.connect(m)
+							l.connect(m, false)
 						}
 					}
 				}
 				return 202, l.info()
 			case "browser":
+				if !l.allowed("relay") {
+					return 403, Failure("ADMISSION_DENIED")
+				}
 				if l.state != "incompatible" {
 					return 409, Failure("REVISION_CONFLICT")
 				}
@@ -406,50 +531,16 @@ func (s *session) request(method, p string, b M, v string) (int, any) {
 	}
 	return 404, Failure("LINK_GONE")
 }
-func (l *link) connect(host M) {
-	s := l.s
-	if l.tryLAN() {
-		return
-	}
-	s.mu.Lock()
-	allow := Map(s.profile["policy"])["relay"] == true
-	s.mu.Unlock()
-	if !allow || Map(host["policy"])["relay"] == false {
-		s.mu.Lock()
-		l.offline()
-		s.mu.Unlock()
-		return
-	}
-	d := l.signal()
-	d["target_machine_id"] = l.machine
-	d["version"] = s.cfg["version"]
-	d["modes"] = []string{"relay"}
-	if s.signal("prepare", d) != nil {
-		s.mu.Lock()
-		l.offline()
-		s.mu.Unlock()
-	}
-}
-func (s *session) fromHost(f Frame) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if l := s.links[f.Link.String()]; l != nil && f.Epoch == 1 {
-		select {
-		case l.outbound <- f:
-		default:
-			l.remove(true)
-		}
-	}
-}
-
 func (s *session) update(cfg M) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	prev := s.profile
 	s.profile = Copy(cfg)
 	for _, l := range s.links {
-		if l.incoming && l.epoch != S(cfg, "host_epoch") || Map(cfg["policy"])[l.mode] != true {
+		if l.incoming && (cfg["allow_inbound"] != true || l.epoch != S(cfg, "host_epoch")) {
 			l.remove(true)
+		} else {
+			l.policyChanged()
 		}
 	}
 	if cfg["allow_inbound"] == true {
@@ -457,7 +548,7 @@ func (s *session) update(cfg M) {
 	} else if prev["allow_inbound"] == true {
 		go s.signal("withdraw", M{"host_epoch": prev["host_epoch"]})
 	}
-	if prev["allow_inbound"] == cfg["allow_inbound"] && Map(prev["policy"])["lan"] == Map(cfg["policy"])["lan"] {
+	if prev["allow_inbound"] == cfg["allow_inbound"] && Map(prev["policy"])["lan"] == Map(cfg["policy"])["lan"] && (Map(cfg["policy"])["lan"] == true || Map(prev["policy"])["p2p"] == Map(cfg["policy"])["p2p"]) {
 		return
 	}
 	select {

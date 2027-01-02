@@ -8,7 +8,7 @@ import InfoTooltip from '@/components/ui/InfoTooltip.vue';
 import SettingRow from '@/components/settings/SettingRow.vue';
 import RelayAccountForm from './RelayAccountForm.vue';
 import { useControls } from './controller';
-import { idPath, reason, type NodeState, type Policy } from './protocol';
+import { idPath, pathLabels, reason, type NodeState, type Policy } from './protocol';
 const emit = defineEmits<{ navigate: [] }>();
 const controls = useControls()!;
 const node = controls.node;
@@ -49,9 +49,9 @@ function removeSession(id: string) {
   });
 }
 const keys: Record<keyof Policy, string> = {
-  lan: '优先局域网直连',
+  lan: '允许局域网直连',
   p2p: '允许公网 P2P 穿透',
-  relay: '无法直连时使用加密中转',
+  relay: '允许加密中转',
   auto_upgrade: '自动在后台尝试恢复直连',
 };
 if (node)
@@ -329,7 +329,7 @@ function toggle(key: keyof Policy, value: boolean) {
             }}
           </p>
           <div v-for="item in machine.inbound" :key="item.link_id" class="flex items-center gap-2">
-            <span>{{ item.name }} · {{ item.mode }} · {{ item.last_active_at }}</span
+            <span>{{ item.name }} · {{ pathLabels[item.mode] }} · {{ item.last_active_at }}</span
             ><button class="outline-btn" @click="disconnect(item.link_id)">断开</button>
           </div>
         </fieldset>
@@ -399,15 +399,25 @@ function toggle(key: keyof Policy, value: boolean) {
           </div>
         </fieldset>
         <details v-if="machine.policy">
-          <summary>连接策略</summary>
+          <summary>连接策略 · {{ machine.policy.relay ? '自动' : '仅直连' }}</summary>
+          <p class="mt-2 text-xs text-[var(--text-muted)]">
+            <template v-if="!machine.policy.lan && !machine.policy.p2p">
+              {{ machine.policy.relay ? '仅使用加密中转。' : '当前没有可用的连接方式。' }}
+            </template>
+            <template v-else-if="machine.policy.relay">
+              直连较慢时先用中转，直连接通后自动切回。
+            </template>
+            <template v-else>无法直连时保持离线。网页门户也无法连接本机。</template>
+            <template v-if="machine.policy.p2p">公网直连仍需站点协调。</template>
+          </p>
           <label v-for="(title, k) in keys" :key="k" class="mt-2 flex gap-2">
             <input
               type="checkbox"
-              :disabled="!!busy || k === 'p2p' || k === 'auto_upgrade'"
+              :disabled="!!busy"
               :checked="machine.policy[k]"
               @change="toggle(k, !machine.policy[k])"
             />
-            {{ title }}{{ k === 'p2p' || k === 'auto_upgrade' ? '（当前版本暂不支持）' : '' }}
+            {{ title }}
           </label>
         </details>
       </template>

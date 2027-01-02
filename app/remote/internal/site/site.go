@@ -39,6 +39,7 @@ type Config struct {
 	CertFile     string   `toml:"cert_file,omitempty"`
 	KeyFile      string   `toml:"key_file,omitempty"`
 	TrustedProxy string   `toml:"trusted_proxy,omitempty"`
+	STUNListen   string   `toml:"stun_listen,omitempty"`
 	STUN         []string `toml:"stun"`
 	Plan         Plan     `toml:"plan"`
 	Scheduler    struct {

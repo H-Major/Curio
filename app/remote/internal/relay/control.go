@@ -32,7 +32,7 @@ func (h *Hub) socket(w http.ResponseWriter, r *http.Request, u site.Session, con
 	var n *node
 	if control {
 		b := Map(first["data"])
-		if S(first, "type") != "hello" || !Compatible(Map(b["version"])) || uuid.Validate(S(b, "machine_id")) != nil {
+		if S(first, "type") != "hello" || !Installed(Map(b["version"])) || uuid.Validate(S(b, "machine_id")) != nil {
 			return
 		}
 		n = &node{management: site.OnlineItem{ID: uuid.NewString(), Account: u.AccountID, Since: time.Now(), Kind: "node"}, session: u, id: S(b, "machine_id"), presence: ID(), send: send, cancel: cancel}
@@ -46,11 +46,16 @@ func (h *Hub) socket(w http.ResponseWriter, r *http.Request, u site.Session, con
 		}
 		if old := h.nodes[u.LoginID]; old != nil {
 			old.cancel()
+			h.cancelExchanges(old)
 			h.publish(old, nil)
 		}
+		n.version = Map(b["version"])
 		n.releaseHints = b["release_hints"] == true
 		h.nodes[u.LoginID] = n
-		n.emit("welcome", M{"presence_id": n.presence, "revision": h.rev, "region": h.s.Config().Region, "relay_endpoint": h.s.Config().Origin, "usage": h.usageLocked(u.AccountID)})
+		n.emit("welcome", M{"version": Version(), "stun": append([]string{}, h.s.Config().STUN...), "presence_id": n.presence, "revision": h.rev, "region": h.s.Config().Region, "relay_endpoint": h.s.Config().Origin, "usage": h.usageLocked(u.AccountID)})
+		// A freshly reconnected client must apply revocations before a
+		// new candidate exchange can address this presence.
+		h.syncRevocations(n)
 		machines := h.machines(u.AccountID, n.id)
 		for part := 0; ; part++ {
 			k := min(len(machines), 60)
@@ -68,6 +73,7 @@ func (h *Hub) socket(w http.ResponseWriter, r *http.Request, u site.Session, con
 		defer func() {
 			h.mu.Lock()
 			defer h.mu.Unlock()
+			h.cancelExchanges(n)
 			if h.nodes[u.LoginID] == n {
 				delete(h.nodes, u.LoginID)
 				for _, l := range h.links {
@@ -83,7 +89,6 @@ func (h *Hub) socket(w http.ResponseWriter, r *http.Request, u site.Session, con
 				}
 			}
 		}()
-		go h.syncRevocations(n)
 	} else {
 		id := S(first, "view_id")
 		if S(first, "type") != "auth" || S(first, "session_id") != u.LoginID || S(first, "csrf_token") != u.CSRF || uuid.Validate(id) != nil {
@@ -168,7 +173,7 @@ func (h *Hub) socket(w http.ResponseWriter, r *http.Request, u site.Session, con
 	}
 }
 func validHost(n *node, m M) bool {
-	return S(m, "machine_id") == n.id && uuid.Validate(S(m, "host_epoch")) == nil && len(S(m, "name")) <= 256 && Compatible(Map(m["version"])) && len(JSON(m)) < 1024
+	return S(m, "machine_id") == n.id && uuid.Validate(S(m, "host_epoch")) == nil && len(S(m, "name")) <= 256 && Installed(Map(m["version"])) && len(JSON(m)) < 1024
 }
 func (h *Hub) handle(n *node, t string, d M) {
 	h.mu.Lock()
@@ -190,11 +195,28 @@ func (h *Hub) handle(n *node, t string, d M) {
 			h.publish(n, nil)
 		}
 		return
+	case "path.snapshot":
+		n.report(d)
+		return
+	case "switch.status":
+		h.status(n, d)
+		return
+	case "p2p.prepare", "p2p.accept", "candidate", "p2p.close":
+		h.coordinate(n, t, d)
+		return
 	case "prepare":
-		if uuid.Validate(S(d, "attempt_id")) != nil || !Compatible(Map(d["version"])) || h.prepare(n.session, n, "", d) == nil {
+		if !relayMode(d) || uuid.Validate(S(d, "attempt_id")) != nil || !Installed(Map(d["version"])) || h.prepare(n.session, n, "", d) == nil {
 			n.emit("close", M{"link_id": d["link_id"], "attempt_id": d["attempt_id"], "reason": "unavailable"})
 		}
 		return
+	}
+	if t == "release" {
+		for _, receipt := range n.released {
+			if S(receipt, "link_id") == S(d, "link_id") && S(receipt, "attempt_id") == S(d, "attempt_id") && S(receipt, "host_epoch") == S(d, "host_epoch") && N(receipt, "path_epoch") == N(d, "path_epoch") && (S(d, "reservation_id") == "" || S(d, "reservation_id") == S(receipt, "reservation_id")) {
+				n.emit("released", receipt)
+				return
+			}
+		}
 	}
 	l := h.links[S(d, "link_id")]
 	if l == nil || n != l.host && n != l.client || l.attempt != S(d, "attempt_id") {
@@ -202,14 +224,24 @@ func (h *Hub) handle(n *node, t string, d M) {
 	}
 	switch t {
 	case "close", "release":
-		if N(d, "path_epoch") != 1 || S(d, "reservation_id") != "" && S(d, "reservation_id") != l.reserve {
+		if N(d, "path_epoch") != l.path || S(d, "host_epoch") != l.epoch || S(d, "reservation_id") != "" && S(d, "reservation_id") != l.reserve {
 			return
 		}
-		l.close("closed")
+		if t == "close" {
+			l.close("link_closed")
+		} else {
+			l.close("closed")
+		}
 	case "accept":
 		if n != l.host || l.projection != nil || l.epoch != S(d, "host_epoch") || l.projectionID != "" {
 			return
 		}
+		if l.client != nil && (!Installed(Map(d["version"])) || S(d, "projection_id") != Local.ID) {
+			l.close("PROJECTION_INCOMPATIBLE")
+			return
+		}
+		d["resumable"] = l.client != nil
+		d["machine_id"] = n.id
 		l.projectionID = S(d, "projection_id")
 		l.build = S(d, "build_id")
 		if len(l.projectionID) != 64 || l.renderer == "host" && (l.build == "" || N(d, "mount") != 1) {

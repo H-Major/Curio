@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -14,6 +15,7 @@ type Sender func(Frame) error
 
 // Mux demultiplexes one link. Unrelated streams must never block its reader.
 type Mux struct {
+	epoch   atomic.Uint32
 	mu      sync.Mutex
 	link    uuid.UUID
 	send    Sender
@@ -34,13 +36,16 @@ type Stream struct {
 
 func NewMux(parent context.Context, id string, send Sender) *Mux {
 	ctx, cancel := context.WithCancel(parent)
-	return &Mux{link: uuid.MustParse(id), send: send, streams: map[uint32]*Stream{}, next: 1, ctx: ctx, cancel: cancel}
+	m := &Mux{link: uuid.MustParse(id), send: send, streams: map[uint32]*Stream{}, next: 1, ctx: ctx, cancel: cancel}
+	m.epoch.Store(1)
+	return m
 }
-func (m *Mux) Close() { m.cancel() }
+func (m *Mux) Advance(epoch uint32) bool { return epoch > 1 && m.epoch.CompareAndSwap(epoch-1, epoch) }
+func (m *Mux) Close()                    { m.cancel() }
 func (m *Mux) Dispatch(f Frame) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if f.Link != m.link || f.Epoch != 1 {
+	if f.Link != m.link || f.Epoch != m.epoch.Load() {
 		return Invalid
 	}
 	s := m.streams[f.Stream]
@@ -115,7 +120,7 @@ func (s *Stream) Send(kind, flags byte, b []byte) error {
 		s.total += uint64(len(b))
 	}
 	s.tx++
-	return s.mux.send(Frame{kind, flags, s.mux.link, 1, s.id, s.tx, b})
+	return s.mux.send(Frame{kind, flags, s.mux.link, s.mux.epoch.Load(), s.id, s.tx, b})
 }
 func (s *Stream) Upload(src io.Reader) error {
 	for {

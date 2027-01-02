@@ -56,6 +56,7 @@ export type Login = Account & {
   target_machine_id?: string;
   context_id?: string;
 };
+export const pathLabels = { lan: '局域网直连', p2p: '公网 P2P 直连', relay: '加密中转' };
 export type Policy = { lan: boolean; p2p: boolean; relay: boolean; auto_upgrade: boolean };
 export type NodeState = {
   revision: number;
@@ -68,7 +69,7 @@ export type NodeState = {
   allow_inbound: boolean;
   policy: Policy;
   status: string;
-  inbound?: { link_id: string; name: string; mode: string; last_active_at: string }[];
+  inbound?: { link_id: string; name: string; mode: keyof typeof pathLabels; last_active_at: string }[];
 };
 export type Machine = {
   machine_id: string;
@@ -87,6 +88,17 @@ export type Link = {
   state:
     'connecting' | 'waiting' | 'ready' | 'reconnecting' | 'offline' | 'incompatible' | 'closed';
   mode?: 'lan' | 'p2p' | 'relay';
+  path_epoch?: number;
+  probe_state?: 'idle' | 'probing' | 'recovering' | 'disabled';
+  relay_allowed?: boolean;
+  relay_release?: 'pending' | 'confirmed';
+  direct_stats?: {
+    attempts: number;
+    first_direct: number;
+    tx_bytes?: number;
+    peer_tx_bytes?: number;
+    peer_sampled_at?: string;
+  };
   rtt_ms?: number;
   position?: number;
   peer_version?: typeof version;

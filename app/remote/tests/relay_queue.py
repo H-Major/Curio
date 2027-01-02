@@ -22,6 +22,7 @@ from websockets.asyncio.client import connect
 
 root = Path(__file__).resolve().parents[1]
 version = json.loads((root / "protocol/versions.json").read_bytes())[0]["value"]
+version["features"].extend(["p2p_ice_v1", "path_resume_v1"])
 
 
 def uid():

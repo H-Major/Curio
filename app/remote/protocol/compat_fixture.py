@@ -23,7 +23,7 @@ with TemporaryDirectory() as tmp:
     staging = Path(tmp)
     for name in ("go.mod", "go.sum"):
         shutil.copyfile(root / name, staging / name)
-    for name in ("protocol", "cmd/curio-link", "internal/node", "internal/wire"):
+    for name in ("protocol", "cmd/curio-link", "internal/node", "internal/direct", "internal/wire"):
         shutil.copytree(root / name, staging / name)
     (staging / "protocol/projection.json").write_bytes(body)
     subprocess.run(

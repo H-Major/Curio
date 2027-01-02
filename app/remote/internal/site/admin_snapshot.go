@@ -6,8 +6,10 @@ import (
 )
 
 type OnlineItem struct {
-	ID, Account, Kind string
-	Since             time.Time
+	ID, Account, Kind, Username string
+	Source                      string `json:",omitempty"`
+	Target                      string `json:",omitempty"`
+	Since                       time.Time
 }
 
 func (s *Site) OnManagement(live func() []OnlineItem, disconnect func(string) error) {

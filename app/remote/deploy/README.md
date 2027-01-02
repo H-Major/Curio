@@ -91,6 +91,17 @@ curio-relay serve --config /var/lib/curio-relay/site.toml
 
 只有受信的同机前置程序会**覆盖** X-Real-IP 时才填写 trusted-proxy。隧道代理在其他机器时使用加密回源，不将明文回环端口映射到公网。禁用业务路径的请求和响应缓冲、缓存、请求正文采样及 URI 日志。测试双向 WSS 和大文件慢传，核对上游的体积与空闲限制。第一阶段无需暴露 UDP 端口。
 
+## 公网直连与 STUN
+
+先备份并更新站点，再更新两台电脑。新协议不保留旧安装端的中转回退。默认 `stun = []` 且无 UDP 监听，HTTPS/WSS 仍能协调可路由的 IPv6、IPv4 地址。需要查询 NAT 映射时，在 `site.toml` 顶层替换原 `stun` 项。例如站点有可直接到达的 UDP 3478 时使用以下设置。
+
+```toml
+stun = ["stun:link.example.org:3478"]
+stun_listen = ":3478"
+```
+
+将示例域名换为实际 UDP 地址，按需放行 UDP 3478，重启站点。HTTP 反代不能代转 Binding。只公布外部服务时省略 `stun_listen`，最多配置四个服务。外部服务能看到请求来源。绑定地址变更需重启，单独变更公布列表可 reload，安装端下次建立控制连接时读取。内置服务仅处理限频的 Binding，不提供 TURN。客户端「测试连接」以实际 Binding 回包显示 STUN 可用性，最终能否直连以选机后路径为准。
+
 ## 首次登录管理后台
 
 1. `serve` 首次启动时生成 24 小时有效的一次性密钥。前台启动且输入输出均为交互终端时直接显示管理地址、密钥和 UTC 截止时间。妥善保管，避免共享屏幕、录屏和终端记录。托管或重定向启动只显示领取指引。
@@ -135,4 +146,4 @@ docker compose -f app/remote/deploy/compose.yaml exec relay /usr/local/bin/curio
 
 ## 上线核对
 
-访问 `/relay/v1/meta` 检查 ready、`password_login: true`、准入模式和空 STUN 列表。核对 `/connect` 仅提供登录和客户端注册指引。在安装端注册，确认成功后回到登录页并保留用户名。用用户名和密码在已安装电脑上登录并开启接入。用同账号的另一个客户端或门户连接，核对列表、任务与上传，确认关接入会清理原连接。不同环境的证据见[站点验收记录](../internal/site/README.md#验收记录)。
+访问 `/relay/v1/meta` 检查 ready、`password_login: true`、准入模式和配置的 STUN 列表。核对 `/connect` 仅提供登录和客户端注册指引。在安装端注册，确认成功后回到登录页并保留用户名。用用户名和密码在已安装电脑上登录并开启接入。用同账号的另一个客户端或门户连接，核对列表、任务与上传，确认关接入会清理原连接。不同环境的证据见[站点验收记录](../internal/site/README.md#验收记录)。

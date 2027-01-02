@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import struct
+from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import IntEnum
@@ -125,6 +126,50 @@ class Frame:
         )
 
 
+class ReplayBudget:
+    """Bound the Go journal without blocking the shared IPC reader or ACKs."""
+
+    def __init__(self):
+        self.frames: dict[int, deque[tuple[int, int]]] = {}
+        self.sizes: dict[int, int] = {}
+        self.total = 0
+        self.changed = asyncio.Event()
+
+    async def reserve(self, stream: Stream, size: int):
+        index = stream.key[2]
+        # Keep room for a terminal frame and for cancellation across the link.
+        while (
+            self.total + size > (4 << 20) - 8192
+            or self.sizes.get(index, 0) + size > (128 << 10) - 128
+            or len(self.frames.get(index, ())) >= 96
+            or index not in self.frames
+            and len(self.frames) >= 63
+        ):
+            if stream.dead:
+                raise ConnectionError
+            self.changed.clear()
+            await self.changed.wait()
+        if stream.dead:
+            raise ConnectionError
+        self.total += size
+        self.sizes[index] = self.sizes.get(index, 0) + size
+        self.frames.setdefault(index, deque()).append((stream.tx + 1, size))
+
+    def confirm(self, frame: Frame):
+        index = frame.stream_id
+        queue = self.frames.get(index)
+        if not queue:
+            return
+        ack = _ACK.unpack(frame.payload)[0] if frame.type == Kind.ACK else None
+        while queue and (ack is None or queue[0][0] <= ack):
+            _, size = queue.popleft()
+            self.total -= size
+            self.sizes[index] -= size
+            self.changed.set()
+        if not queue:
+            del self.frames[index], self.sizes[index]
+
+
 class Stream:
     """One HTTP exchange or business WS. Never block the shared reader on a stream."""
 
@@ -135,11 +180,14 @@ class Stream:
         epoch: int,
         stream: int,
         lan: bool,
+        budget: ReplayBudget | None = None,
     ):
         self.write = write
+        self.budget = budget
         self.key = (link_id, epoch, stream)
         self.window = 65536 if lan else CHUNK
         self.credit = self.window
+        self.granted = self.window
         self.sent = self.used = self.buffered = 0
         self.tx = self.rx = 0
         self.acked = 0
@@ -149,6 +197,12 @@ class Stream:
         self.paused = False
         self.deadlines: dict[asyncio.Timeout, float] = {}
         self.task: asyncio.Task | None = None
+
+    def change_path(self, epoch: int, mode: str):
+        self.key = (self.key[0], epoch, self.key[2])
+        # Outstanding credit cannot be revoked when a smaller window takes over.
+        self.window = CHUNK if mode == "relay" else 65536
+        self.pause(False)
 
     def pause(self, waiting):
         if waiting == self.paused:
@@ -172,6 +226,8 @@ class Stream:
     def stop(self):
         if not self.dead:
             self.dead = True
+            if self.budget:
+                self.budget.changed.set()
             self.writable.set()
             self.pause(False)
             while not self.input.empty():
@@ -198,7 +254,7 @@ class Stream:
             raise ValueError("sequence")
         if frame.type == Kind.DATA:
             self.buffered += len(frame.payload)
-            if self.buffered > self.window:
+            if self.used + self.buffered > self.granted:
                 raise ValueError("window")
         self.rx = frame.seq
         self.received_end = frame.type == Kind.FIN
@@ -212,16 +268,17 @@ class Stream:
             self.buffered -= len(frame.payload)
             self.used += len(frame.payload)
         if frame.type in (Kind.DATA, Kind.FIN):
+            self.granted = max(self.granted, self.used + self.window)
             await self.write(
-                Frame(
-                    Kind.ACK, _ACK.pack(frame.seq, self.used + self.window), *self.key
-                )
+                Frame(Kind.ACK, _ACK.pack(frame.seq, self.granted), *self.key)
             )
         return frame
 
     async def send(self, kind: Kind, payload: bytes = b"", flags: int = 0):
         if self.dead or self.sent_end and kind != Kind.RESET:
             raise ConnectionError
+        if self.budget and kind != Kind.RESET:
+            await self.budget.reserve(self, len(payload) + _HEADER.size)
         self.tx += 1
         self.sent_end = kind in (Kind.FIN, Kind.RESET)
         await self.write(Frame(kind, payload, *self.key, self.tx, flags))

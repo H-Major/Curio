@@ -3,6 +3,7 @@ package site
 import (
 	"context"
 	"crypto/tls"
+	"curio/remote/internal/direct"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -249,6 +250,14 @@ func (s *Site) serve(ctx context.Context, path string, relay http.Handler) error
 		return err
 	}
 	defer tcp.Close()
+	if env.STUNListen != "" {
+		udp, e := net.ListenPacket("udp", env.STUNListen)
+		if e != nil {
+			return e
+		}
+		defer udp.Close()
+		go direct.ServeBinding(udp, func(ip string) bool { return s.limits.allow("binding", ip, 120, 120, s.now()) })
+	}
 	if err := s.startManagement(path, os.Stdout, term.IsTerminal(int(os.Stdout.Fd())) && term.IsTerminal(int(os.Stdin.Fd()))); err != nil {
 		return err
 	}

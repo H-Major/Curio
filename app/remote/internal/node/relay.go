@@ -10,20 +10,53 @@ import (
 	"time"
 )
 
+func (s *session) inboundLink(d M, mode string) *link {
+	id, peer, machine := S(d, "link_id"), S(d, "login_id"), S(d, "machine_id")
+	if uuid.Validate(id) != nil || uuid.Validate(S(d, "attempt_id")) != nil || uuid.Validate(peer) != nil || s.revoked[peer] != nil || s.profile["allow_inbound"] != true || Map(s.profile["policy"])[mode] != true || S(d, "host_epoch") != S(s.profile, "host_epoch") || S(d, "target_machine_id") != S(s.profile, "machine_id") {
+		return nil
+	}
+	if l := s.links[id]; l != nil {
+		if !l.incoming || l.epoch != S(d, "host_epoch") || l.peer != peer || l.peerMachine != machine || mode == "relay" && l.relay != nil || mode != "relay" && l.direct != nil {
+			return nil
+		}
+		return l
+	}
+	l := s.newLink(id, "", S(s.profile, "machine_id"), S(d, "host_epoch"), true)
+	l.peer, l.peerMachine = peer, machine
+	return l
+}
+
 func (s *session) handle(t string, d M) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	id := S(d, "link_id")
+	id, attempt := S(d, "link_id"), S(d, "attempt_id")
 	l := s.links[id]
-	attempt := S(d, "attempt_id")
-	if t == "offer" {
-		if l != nil || uuid.Validate(id) != nil || s.profile["allow_inbound"] != true || Map(s.profile["policy"])["relay"] != true || S(d, "host_epoch") != S(s.profile, "host_epoch") || S(d, "target_machine_id") != S(s.profile, "machine_id") {
+	switch t {
+	case "switch.status":
+		if l != nil && s.synced {
+			l.status(d)
+		}
+		return
+	case "p2p.offer", "p2p.accept", "candidate", "p2p.close":
+		s.iceSignal(t, d, l)
+		return
+	case "offer":
+		l = s.inboundLink(d, "relay")
+		if l == nil {
 			return
 		}
-		l = s.newLink(id, attempt, "", S(s.profile, "machine_id"), S(d, "host_epoch"), true)
-		l.peer = S(d, "login_id")
-		l.expires = S(d, "peer_expires_at")
-		reply := l.signal()
+		p := l.candidate("relay", attempt)
+		p.peer, p.machine, p.expires = l.peer, l.peerMachine, S(d, "peer_expires_at")
+		p.resume = d["resumable"] == true
+		if p.resume && (!Installed(Map(d["version"])) || uuid.Validate(p.machine) != nil) {
+			p.stop(true)
+			return
+		}
+		if N(d, "path_epoch") != int(p.epoch) || p.epoch > 1 && (!l.registered || !l.resumable || !p.resume) {
+			p.stop(true)
+			return
+		}
+		reply := p.signal()
 		reply["version"] = s.profile["version"]
 		reply["modes"] = []string{"relay"}
 		reply["projection_id"] = Local.ID
@@ -31,205 +64,171 @@ func (s *session) handle(t string, d M) {
 			reply["build_id"] = build
 			reply["mount"] = 1
 		}
-		go s.signal("accept", reply)
+		go p.coordinate("accept", reply)
 		return
 	}
-	if l == nil || l.attempt != attempt && t != "peer.renewed" {
+	if l == nil {
 		return
 	}
-	switch t {
-	case "peer.renewed":
-		if l.incoming && S(d, "login_id") == l.peer {
+	if t == "released" && S(d, "host_epoch") == l.epoch && (l.releaseAttempt == attempt || l.current != nil && l.current.attempt == attempt || l.relay != nil && l.relay.attempt == attempt) {
+		l.releaseAttempt = attempt
+		l.released = "confirmed"
+		l.notify()
+		return
+	}
+	if t == "peer.renewed" {
+		if l.incoming && l.mode == "relay" && S(d, "login_id") == l.peer && l.registered {
 			d["grant_id"] = l.grant
 			d["peer_login_id"] = l.peer
 			go s.a.call("ipc.renew", d)
 		}
+		return
+	}
+	p := l.relay
+	if p == nil || p.attempt != attempt {
+		p = l.current
+	}
+	if p == nil || p.mode != "relay" || p.attempt != attempt || t != "close" && (S(d, "host_epoch") != l.epoch || N(d, "path_epoch") != int(p.epoch)) {
+		return
+	}
+	switch t {
 	case "projection.get":
+		msg := p.signal()
 		go func() {
 			for b, part := protocol.Projection, 0; len(b) > 0; part++ {
 				k := min(len(b), 40960)
-				msg := l.signal()
 				msg["part"] = part
 				msg["last"] = k == len(b)
 				msg["projection_id"] = Local.ID
 				msg["bytes"] = base64.RawURLEncoding.EncodeToString(b[:k])
-				if s.signal("projection.part", msg) != nil {
+				if p.coordinate("projection.part", msg) != nil {
 					return
 				}
 				b = b[k:]
 			}
 		}()
 	case "close":
+		if p.resume && l.releaseAttempt != p.attempt {
+			l.released = "pending"
+			l.releaseAttempt = p.attempt
+		}
 		switch S(d, "reason") {
-		case "disconnected", "reservation_expired", "unavailable", "data_closed", "shutdown":
-			l.offline()
-		default:
+		case "revoked", "host_changed", "view_closed", "link_closed":
 			l.remove(false)
+		default:
+			p.stop(false)
 		}
 	case "accept":
-		l.peer = S(d, "login_id")
-		l.expires = S(d, "peer_expires_at")
-	case "waiting":
-		l.state = "waiting"
-		l.position = N(d, "position")
-		l.serial++
-		if !l.incoming {
-			s.emit(l.view, "link.changed", l.info())
+		if l.incoming || p.peer != "" {
+			return
 		}
+		p.peer, p.machine, p.expires = S(d, "login_id"), l.machine, S(d, "peer_expires_at")
+		p.resume = d["resumable"] == true && S(d, "projection_id") == Local.ID && Installed(Map(d["version"]))
+		if !p.valid() || !p.resume {
+			p.stop(true)
+		}
+	case "waiting":
+		if l.relay != p {
+			return
+		}
+		p.serial++
+		p.send = nil
+		p.admitted = false
+		l.position = N(d, "position")
+		if !l.registered {
+			l.state = "waiting"
+		}
+		l.notify()
 	case "relay.ready":
-		l.mux = nil
-		l.admitted = false
-		l.serial++
-		l.state = "connecting"
+		if l.relay != p || !p.valid() {
+			return
+		}
+		p.serial++
+		p.reservation = S(d, "reservation_id")
 		l.position = 0
-		go l.relay(S(d, "ticket"), l.serial)
+		if !l.registered {
+			l.state = "connecting"
+		}
+		go p.dialRelay(S(d, "ticket"), p.serial)
 	case "admit":
-		l.admitted = true
-		l.openWhenReady()
+		if l.relay != p || !p.valid() || !p.activated || l.incoming {
+			return
+		}
+		p.reservation = S(d, "reservation_id")
+		p.admitted = true
+		p.selectReady()
 	}
 }
 
-// A new data connection and the control-plane reservation may race.
-func (l *link) openWhenReady() {
-	if l.admitted && !l.incoming && l.mux != nil && l.state == "connecting" {
-		l.state = "opening"
-		go l.open(l.mux)
-	}
-}
-func (l *link) register() error {
-	s := l.s
-	s.mu.Lock()
-	if l.ctx.Err() != nil || s.revoked[l.peer] != nil || l.peer == "" {
-		s.mu.Unlock()
-		return Invalid
-	}
-	d := l.signal()
-	d["direction"] = "outbound"
-	d["view_id"] = l.view
-	if l.incoming {
-		d["direction"] = "inbound"
-		delete(d, "view_id")
-	}
-	d["mode"] = l.mode
-	d["projection_id"] = Local.ID
-	d["peer_login_id"] = l.peer
-	d["peer_expires_at"] = l.expires
-	d["machine_id"] = l.machine
-	s.mu.Unlock()
-	grant, e := s.a.call("ipc.register", d)
-	if e != nil {
-		return e
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if l.ctx.Err() != nil {
-		go s.a.call("ipc.revoke", l.signal())
-		return Invalid
-	}
-	l.grant = S(grant, "grant_id")
-	return nil
-}
-func (l *link) open(mux *Mux) {
-	info, e := mux.Workspace()
-	s := l.s
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if l.ctx.Err() != nil || l.mux != mux {
+func (p *path) activate() {
+	l := p.l
+	if l.incoming || l.relay != p || p.send == nil || p.activated || !p.valid() {
 		return
 	}
-	if e != nil {
-		l.remove(true)
+	if wait := time.Until(l.raceUntil); l.direct != nil && wait > 0 {
+		time.AfterFunc(wait, func() { l.s.mu.Lock(); defer l.s.mu.Unlock(); p.activate() })
 		return
 	}
-	l.workspace = info
-	l.state = "ready"
-	s.emit(l.view, "link.changed", l.info())
+	p.activated = true
+	go p.coordinate("activate", p.signal())
 }
-func (l *link) attach(ctx context.Context, send Sender) *Mux {
-	s := l.s
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	l.send = send
-	if !l.incoming {
-		l.mux = NewMux(ctx, l.id, send)
-	}
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case f := <-l.outbound:
-				if send(f) != nil {
-					return
-				}
-			}
-		}
-	}()
-	return l.mux
-}
-func (l *link) deliver(mux *Mux, f Frame) error {
-	if f.Link.String() != l.id || f.Epoch != 1 || l.ctx.Err() != nil {
-		return Invalid
-	}
-	if f.Type == Control {
-		e := Parse(f.Body)
-		t := S(e, "type")
-		if l.mode != "relay" || t != "flow.wait" && t != "flow.resume" {
-			return Invalid
-		}
-		d := Map(e["data"])
-		if d == nil {
-			return Invalid
-		}
-		d["link_id"] = l.id
-		d["path_epoch"] = 1
-		return l.s.a.control(Event(t, d))
-	}
-	if !l.incoming && f.Stream == 1 {
-		return mux.Dispatch(f)
-	}
-	return l.s.a.send(f)
-}
-func (l *link) relay(ticket string, serial int) {
-	s := l.s
+
+func (p *path) dialRelay(ticket string, serial int) {
+	l, s := p.l, p.l.s
 	defer func() {
-		// A deliberate close of the standby channel can precede the waiting signal.
+		// The station closes standby sockets when it queues a reservation.
 		select {
-		case <-l.ctx.Done():
+		case <-p.ctx.Done():
 			return
 		case <-time.After(400 * time.Millisecond):
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if l.serial == serial {
-			l.offline()
+		if p.serial == serial {
+			p.stop(true)
 		}
 	}()
-	if l.register() != nil {
-		return
-	}
-	ctx, cancel := context.WithCancel(l.ctx)
+	ctx, cancel := context.WithCancel(p.ctx)
 	defer cancel()
 	c, e := dial(ctx, s.cfg, "data", ticket)
 	if e != nil {
 		return
 	}
 	defer c.CloseNow()
-	go Alive(ctx, c)
-	mux := l.attach(ctx, func(f Frame) error { return Write(ctx, c, websocket.MessageBinary, f.Encode()) })
-	if !l.incoming {
+	go Alive(ctx, c, func(elapsed time.Duration) {
 		s.mu.Lock()
-		l.openWhenReady()
+		defer s.mu.Unlock()
+		if p.serial == serial && l.current == p {
+			p.rtt = elapsed.Milliseconds()
+			l.notify()
+		}
+	})
+	s.mu.Lock()
+	if !p.valid() || p.serial != serial || l.relay != p {
 		s.mu.Unlock()
-		_ = s.signal("activate", l.signal())
+		return
 	}
+	p.attach(func(f Frame) error { return Write(ctx, c, websocket.MessageBinary, f.Encode()) })
+	p.activate()
+	p.selectReady()
+	s.mu.Unlock()
 	for {
 		t, b, e := c.Read(ctx)
 		if e != nil || t != websocket.MessageBinary {
 			return
 		}
 		f, e := Decode(b)
-		if e != nil || l.deliver(mux, f) != nil {
+		if e != nil {
+			return
+		}
+		s.mu.Lock()
+		if p.serial != serial {
+			s.mu.Unlock()
+			return
+		}
+		e = p.receive(f)
+		s.mu.Unlock()
+		if e != nil {
 			return
 		}
 	}

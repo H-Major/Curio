@@ -19,7 +19,7 @@ def verify_agent(path):
         api_protocol_major=1,
         api_protocol_minor=0,
         app_version="fixture",
-        features=[],
+        features=["p2p_ice_v1","path_resume_v1"],
     )
     requests = [
         ("ipc.hello", dict(instance_nonce=nonce, version=version)),

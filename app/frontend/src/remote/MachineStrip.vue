@@ -4,6 +4,7 @@ import { Monitor, Plus, X } from 'lucide-vue-next';
 import AllDevicesIcon from './AllDevicesIcon.vue';
 import StatusLight from './StatusLight.vue';
 import type { Machine } from './deviceDirectory';
+import type { Link } from './protocol';
 import type { Activity } from './scope';
 import { useDisplayText } from '@/lib/displayText';
 
@@ -13,7 +14,7 @@ defineProps<{
   localActivity?: Activity;
   current: string;
   all: boolean;
-  tabs: (Machine & { alias?: string; status: string })[];
+  tabs: (Machine & { alias?: string; status: string; route?: Link['mode'] })[];
 }>();
 const emit = defineEmits<{
   all: [];
@@ -27,6 +28,7 @@ const emit = defineEmits<{
   menu: [event: MouseEvent];
 }>();
 const tr = useDisplayText();
+const routeLabels = { lan: '局域网', p2p: 'P2P', relay: '中转' };
 const element = ref<HTMLElement>();
 // A mouse wheel should still reach the last tab when every name is already truncated.
 function scrollTabs(event: WheelEvent) {
@@ -96,6 +98,9 @@ defineExpose({ element });
         @click="emit('single', t.id)"
       >
         <span class="max-w-44 truncate">{{ t.alias || t.name }}</span>
+        <small v-if="t.route" class="shrink-0 text-[var(--text-muted)]">
+          {{ routeLabels[t.route] }}
+        </small>
         <StatusLight
           :state="t.light"
           :activity="all || t.id === current ? undefined : t.activity"
@@ -189,7 +194,7 @@ defineExpose({ element });
 :root[data-curio-chrome] .machine-strip > .local,
 :root[data-curio-chrome] .machine-unit {
   flex-shrink: 1;
-  min-width: 84px;
+  min-width: 116px;
 }
 :root[data-curio-chrome] .machine-unit .machine-tab {
   flex-shrink: 1;

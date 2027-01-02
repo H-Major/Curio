@@ -25,7 +25,9 @@ const labels = {
 const kinds = {
   node: "在线电脑",
   web: "网页",
-  active: "活跃中转",
+  active: "加密中转",
+  p2p: "公网 P2P 直连",
+  lan: "局域网直连",
   waiting: "候位",
 };
 const actions = {
@@ -158,6 +160,14 @@ const planName = (p) => (p.length === 36 ? "独立档" : p);
 const count = (d, kind, account) =>
   d.live.filter((r) => r.Kind === kind && (!account || r.Account === account))
     .length;
+function paths(d, account) {
+  const routes = ["lan", "p2p", "active", "waiting"]
+    .map((kind) => [kind, count(d, kind, account)])
+    .filter(([, n]) => n)
+    .map(([kind, n]) => kinds[kind] + " × " + n);
+  if (routes.length) return routes.join(" · ");
+  return d.live.some((r) => r.Account === account) ? "在线，暂无已确认连接" : "未连接站点";
+}
 const inviteStatus = (i, d) =>
   i.revoked_at
     ? "revoked"
@@ -192,7 +202,7 @@ export function toolbar(section) {
     );
   if (section === "live")
     return (
-      query("账号 ID") + select("类型", "status", { "": "全部", ...kinds })
+      query("用户名或账号 ID") + select("类型", "status", { "": "全部", ...kinds })
     );
   if (section === "plans")
     return query("套餐名称") + button("plan", "新建套餐", "", "primary");
@@ -264,6 +274,8 @@ function overview(d, history) {
   const metrics = [
     ["在线账号", new Set(d.live.map((i) => i.Account)).size, ""],
     ["在线电脑", count(d, "node"), "node"],
+    ["局域网直连", count(d, "lan"), "lan"],
+    ["公网 P2P 直连", count(d, "p2p"), "p2p"],
     ["活跃中转", count(d, "active"), "active"],
     ["候位", count(d, "waiting"), "waiting"],
   ];
@@ -319,17 +331,20 @@ export function render(section, d, f, page, history) {
         row(
           a.username,
           planName(a.plan_id) + " · 本月已用 " + traffic(a.used),
-          pill(a.status),
+          pill(a.status) + "<small>" + e(paths(d, a.id)) + "</small>",
           button("user", "详情", a.id),
         );
       break;
     case "live":
-      items = d.live.filter((a) => match(a.Kind, a.Account));
+      items = d.live.filter((a) => match(a.Kind, a.Account, a.Username));
       view = (a) =>
         row(
-          kinds[a.Kind] + " · " + a.ID.slice(0, 8),
+          a.Username + " · " + kinds[a.Kind],
           a.Account,
-          e(new Date(a.Since).toLocaleString()),
+          e(a.Source && a.Target
+            ? a.Source.slice(0, 8) + " → " + a.Target.slice(0, 8)
+            : a.ID.slice(0, 8)) +
+            "<small>" + e(new Date(a.Since).toLocaleString()) + "</small>",
           ["active", "waiting"].includes(a.Kind)
             ? button("disconnect", "断开", a.ID, "danger")
             : "",
@@ -372,6 +387,9 @@ export function render(section, d, f, page, history) {
   }
   const start = ["users", "invites", "audit"].includes(section) ? 0 : page * 20;
   return (
+    (section === "live"
+      ? "<small>直连由两端在线确认，不占中转名额。设备编号仅在本次在线期间有效。</small>"
+      : "") +
     '<article class="listing">' +
     (items
       .slice(start, start + 20)
@@ -556,6 +574,7 @@ export function action(op, id, d, { modal, apply, navigate }) {
       "账号详情",
       identity +
         detail("状态", labels[a.status]) +
+        detail("当前连接", paths(d, id)) +
         detail("注册", date(a.created_at)) +
         detail("邀请码", a.invite_id || "无") +
         detail("批次", a.batch || "无") +

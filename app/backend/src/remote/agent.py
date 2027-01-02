@@ -7,6 +7,7 @@ import os
 import sys
 from contextlib import suppress
 from contextvars import Context
+from dataclasses import replace
 from pathlib import Path
 
 import app_paths
@@ -14,7 +15,7 @@ from db import Fault, require, uid
 from private_files import is_link
 
 from .projection import FEATURES
-from .wire import Frame, Kind, Stream, encode
+from .wire import Frame, Kind, ReplayBudget, Stream, encode
 
 _PROCESS_ENV = frozenset(
     (
@@ -58,7 +59,7 @@ def version():
         "api_protocol_major": 1,
         "api_protocol_minor": 0,
         "app_version": app_paths.app_version(),
-        "features": FEATURES,
+        "features": [*FEATURES, "p2p_ice_v1", "path_resume_v1"],
     }
 
 
@@ -73,6 +74,9 @@ class Agent:
         self.streams: dict[tuple, Stream] = {}
         self.closing = False
         self.writing = asyncio.Lock()
+        self.switches: dict[str, tuple[str, int, str, asyncio.Event]] = {}
+        self.budgets: dict[str, ReplayBudget] = {}
+        self.registrations: dict[str, dict] = {}
 
     async def start(self):
         self.process = await asyncio.create_subprocess_exec(
@@ -92,24 +96,78 @@ class Agent:
             and response.get("password_login") is True
             and response["instance_nonce"] == nonce
             and response["agent_generation"] == self.generation["agent_generation"]
-            and response["version"]["wire_major"] == 1,
+            and response["version"]["wire_major"] == 1
+            and {"p2p_ice_v1", "path_resume_v1"}
+            <= set(response["version"]["features"]),
             "WIRE_INCOMPATIBLE",
             426,
         )
 
     async def write(self, frame: Frame):
-        async with self.writing:
-            if self.closing or not self.process or not self.process.stdin:
-                raise ConnectionError
-            if frame.stream_id and frame.type not in (Kind.RESET, Kind.ACK):
-                stream = self.streams.get(
-                    (frame.link_id, frame.path_epoch, frame.stream_id)
-                )
-                if not stream or stream.dead:
+        # Capture the original object before waiting. Only that stream can
+        # follow a verified epoch change, never a newly allocated grant.
+        stream = self.streams.get((frame.link_id, frame.path_epoch, frame.stream_id))
+        while True:
+            async with self.writing:
+                if self.closing or not self.process or not self.process.stdin:
                     raise ConnectionError
-                self.owner.check_link(frame.link_id, frame.path_epoch)
-            self.process.stdin.write(frame.pack())
-            await self.process.stdin.drain()
+                switch = self.switches.get(frame.link_id)
+                if not switch:
+                    if frame.stream_id:
+                        if stream:
+                            if self.streams.get(stream.key) is not stream:
+                                raise ConnectionError
+                            frame = replace(frame, path_epoch=stream.key[1])
+                        if frame.type not in (Kind.RESET, Kind.ACK):
+                            if not stream or stream.dead:
+                                raise ConnectionError
+                            self.owner.check_link(frame.link_id, frame.path_epoch)
+                    self.process.stdin.write(frame.pack())
+                    await self.process.stdin.drain()
+                    return
+            # Never hold the shared pipe lock while one link is frozen.
+            await switch[3].wait()
+
+    async def path(self, current, data):
+        link, epoch = data["link_id"], data["path_epoch"]
+        binding = (data["attempt_id"], epoch, data["mode"])
+        phase = data["phase"]
+        async with self.writing:
+            self.owner.check_link(link, current.epoch)
+            pending = self.switches.get(link)
+            if phase == "prepare":
+                require(
+                    epoch == current.epoch + 1
+                    and (pending is None or pending[:3] == binding),
+                    "REVISION_CONFLICT",
+                )
+                self.switches.setdefault(link, (*binding, asyncio.Event()))
+            elif phase == "status":
+                pass
+            else:
+                require(pending and pending[:3] == binding, "REVISION_CONFLICT")
+                if phase == "commit":
+                    require(
+                        epoch in (current.epoch, current.epoch + 1), "REVISION_CONFLICT"
+                    )
+                    current.epoch, current.mode = epoch, data["mode"]
+                    for key, stream in tuple(self.streams.items()):
+                        if key[0] == link:
+                            del self.streams[key]
+                            stream.change_path(epoch, current.mode)
+                            self.streams[stream.key] = stream
+                else:
+                    require(
+                        (phase == "abort" and current.epoch + 1 == epoch)
+                        or (phase == "activate" and current.epoch == epoch),
+                        "REVISION_CONFLICT",
+                    )
+                    self.switches.pop(link)[3].set()
+            return {
+                "path_epoch": current.epoch,
+                "mode": current.mode,
+                "preparing": link in self.switches,
+            }
 
     async def control(self, kind, data, **envelope):
         message = dict(type=kind, data={**data, **self.generation}, **envelope)
@@ -140,6 +198,8 @@ class Agent:
             status, body = exc.status, {"code": exc.code}
         except Exception:  # noqa: BLE001 - keep private storage and credential errors out of the IPC response.
             status, body = 422, {"code": "INVALID_FRAME"}
+        if kind == "ipc.register" and status == 200 and data.get("resumable"):
+            self.budgets.setdefault(data["link_id"], ReplayBudget())
         if kind not in ("ipc.event", "flow.wait", "flow.resume"):
             await self.control(
                 "ipc.response",
@@ -194,6 +254,10 @@ class Agent:
                     self.dispatch(frame.json())
                     continue
                 key = (frame.link_id, frame.path_epoch, frame.stream_id)
+                if frame.type in (Kind.ACK, Kind.RESET):
+                    budget = self.budgets.get(frame.link_id)
+                    if budget:
+                        budget.confirm(frame)
                 if stream := self.streams.get(key):
                     try:
                         stream.feed(frame)
@@ -272,7 +336,9 @@ class Agent:
             "BUSY",
             503,
         )
-        stream = self.streams[key] = Stream(self.write, *key, mode == "lan")
+        stream = self.streams[key] = Stream(
+            self.write, *key, mode != "relay", self.budgets.get(link)
+        )
         return stream
 
     async def write_reset(self, stream: Stream):
@@ -286,12 +352,20 @@ class Agent:
         stream.stop()
 
     def drop_link(self, link):
+        self.registrations.pop(link, None)
+        self.budgets.pop(link, None)
+        if pending := self.switches.pop(link, None):
+            pending[3].set()
         for stream in tuple(self.streams.values()):
             if stream.key[0] == link:
                 self.drop_stream(stream)
 
     def disconnect(self):
         self.closing = True
+        self.budgets.clear()
+        self.registrations.clear()
+        for link in list(self.switches):
+            self.drop_link(link)
         for stream in tuple(self.streams.values()):
             self.drop_stream(stream)
         for future in self.pending.values():

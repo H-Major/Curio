@@ -231,6 +231,7 @@ Codex 提示无法通过代理连接时，检查后端所在环境能否访问�
 
 - 在本机「远程连接」中确认站点地址，提交注册或登录时自动启用。默认站点用邀请码注册，再用用户名与密码登录。单独开启允许连入后才发布本机。停用保留加密登录并断开连接，退出清除登录。默认关闭时不启动后台代理，测试地址仅运行一个短命进程。旧单机公网域名和转发端口相互独立。
 - [代理管理](src/remote/supervisor.py)从源码目录的 `app/remote/bin/curio-link[.exe]` 或安装目录的 `runtime/remote/curio-link[.exe]` 拉起子进程。平台 dev 脚本启动时[按需重建本机代理](../remote/README.md)。仅源码模式可用 `CURIO_LINK_PATH` 指定开发二进制绝对路径。凭据只经继承的管道交付。实例 `remote.json` 保存非敏感配置和私密记录引用，密文在平台用户配置目录的 Curio/remote 下。勿将此引用与密钥复制到新实例。
+- 二期安装端使用 [Go 代理](../remote/README.md#公网直连)承载 ICE、QUIC 和中转，站点和安装端同步升级。换路由 `ipc.path` 冻结写入、核对原授权、更新流的路径代次并恢复。WS、上传和原业务任务继续使用同一个工作区。仅直连也约束入站、浏览器交接和后台跨机消息。
 - [本机入口](src/remote/routes.py)仅对已认证本机管理员开放。入站业务经[私有 ASGI 分派](src/remote/host.py)进入目标工作区。修改 [route_access.py](src/route_access.py) 的远程标注或参数后，按[本地构建](../remote/README.md#本地构建)运行 `sync-projection` 或用 [schema.py](src/schema.py) 在临时目录导出 `projection.json`，复核方法、参数、请求头和能力，更新 [Go 共用清单](../remote/protocol/projection.json)后重新构建代理、站点与兼容包。新增路由默认不开放。
 - 在本目录用 `uv run --frozen pytest -q tests/test_remote.py::test_remote_contract` 检查共享样例。联调先构建 Go 程序，设置 `CURIO_TEST_RELAY` 和 `CURIO_LINK_PATH` 为站点与代理的绝对路径，选跑 `test_link` 或 `test_portal`。测试使用临时数据和回环站点。显式设置 `CURIO_TEST_LAN=1` 才运行需要组播的 `test_offline_lan`。显式设置 `CURIO_TEST_LONG_UPLOAD=1` 才运行超过 300 秒的 `test_long_upload`。自动化只验证受控链路，物理网络和平台结果另见[分期验收](../../docs/技术验证/远程连接与中转服务验证方案.md#分期记录)。
 

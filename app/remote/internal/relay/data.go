@@ -75,8 +75,17 @@ func (h *Hub) data(w http.ResponseWriter, r *http.Request, u site.Session) {
 			h.mu.Unlock()
 			return
 		}
-		e = l.forward(side, f)
-		h.mu.Unlock()
+		if f.Type == Control {
+			var dest *websocket.Conn
+			dest, f, e = l.switchFrame(side, f)
+			h.mu.Unlock()
+			if e == nil && dest != nil {
+				e = Write(ctx, dest, websocket.MessageBinary, f.Encode())
+			}
+		} else {
+			e = l.forward(side, f)
+			h.mu.Unlock()
+		}
 		if e != nil {
 			break
 		}
@@ -91,12 +100,15 @@ func (h *Hub) data(w http.ResponseWriter, r *http.Request, u site.Session) {
 // Called under Hub.mu. A stalled consumer never causes unbounded buffering.
 func (l *route) forward(side int, f Frame) error {
 	h := l.h
-	if h.links[l.id] != l || l.projection == nil || f.Link.String() != l.id || f.Epoch != 1 || f.Stream%2 != 1 {
+	if h.links[l.id] != l || l.projection == nil || f.Link.String() != l.id || int(f.Epoch) != l.path || l.resume != nil && l.resume.stage != "committed" || f.Stream%2 != 1 {
 		return Invalid
 	}
 	s := l.streams[f.Stream]
+	if s == nil && f.Type == Ack && l.client != nil {
+		s = l.terminal[f.Stream]
+	}
 	if f.Type == Open {
-		if side != 0 || s != nil || len(l.streams) >= 64 {
+		if side != 0 || s != nil || l.terminal[f.Stream] != nil || len(l.streams) >= 64 {
 			return Invalid
 		}
 		var req Request
@@ -111,38 +123,8 @@ func (l *route) forward(side int, f Frame) error {
 			l.admitted = true
 			l.timer.Stop()
 			h.notifyUsage(l.account)
-		} else {
-			switch req.Kind {
-			case "http", "ws":
-				o, e := l.projection.Check(req)
-				if e != nil {
-					return e
-				}
-				s.file = o.Traffic == "file"
-				if s.file && len(l.streams) >= 56 {
-					files := 0
-					for _, stream := range l.streams {
-						if stream.file {
-							files++
-						}
-					}
-					if files >= 56 {
-						return Invalid
-					}
-				}
-			case "management":
-				if !(req.Path == "/host" && req.Method == "PATCH" || req.Path == "/host/actions" && req.Method == "POST") {
-					return Invalid
-				}
-			case "asset":
-				if l.renderer != "host" || l.client != nil || req.Method != "GET" || !(req.Path == "/bundle" || strings.HasPrefix(req.Path, "/assets/")) {
-					return Invalid
-				}
-				s.asset = true
-				s.file = true
-			default:
-				return Invalid
-			}
+		} else if err := l.classify(s, req); err != nil {
+			return err
 		}
 		l.streams[f.Stream] = s
 	}
@@ -162,6 +144,18 @@ func (l *route) forward(side int, f Frame) error {
 		}
 		if f.Type == Reset || s.end[0] && s.end[1] {
 			delete(l.streams, f.Stream)
+			if l.client != nil {
+				if len(l.terminal) >= 1024 {
+					for k := range l.terminal {
+						if k+2048 <= f.Stream {
+							delete(l.terminal, k)
+						}
+					}
+				}
+				if len(l.terminal) < 1024 {
+					l.terminal[f.Stream] = s
+				}
+			}
 		}
 	}
 	c := l.sides[1-side]
@@ -183,7 +177,8 @@ func (l *route) forward(side int, f Frame) error {
 	s.pending[side].Add(size)
 	l.pending.Add(size)
 	h.bytes.Add(size)
-	drop := func() { s.pending[side].Add(-size); l.pending.Add(-size); h.bytes.Add(-size) }
+	l.writes.Add(1)
+	drop := func() { defer l.writes.Done(); s.pending[side].Add(-size); l.pending.Add(-size); h.bytes.Add(-size) }
 	if s.pending[side].Load() > 128<<10 || l.pending.Load() > 2<<20 || h.bytes.Load() > 256<<20 {
 		drop()
 		return Invalid
@@ -204,5 +199,41 @@ func (l *route) forward(side int, f Frame) error {
 			h.record(l.account, day, up, down)
 		}
 	}})
+	return nil
+}
+
+func (l *route) classify(s *flow, req Request) error {
+	switch req.Kind {
+	case "http", "ws":
+		o, e := l.projection.Check(req)
+		if e != nil {
+			return e
+		}
+		s.file = o.Traffic == "file"
+		if s.file && len(l.streams) >= 56 {
+			files := 0
+			for _, stream := range l.streams {
+				if stream.file {
+					files++
+				}
+			}
+			if files >= 56 {
+				return Invalid
+			}
+		}
+	case "management":
+		if !(req.Path == "/host" && req.Method == "PATCH" || req.Path == "/host/actions" && req.Method == "POST") {
+			return Invalid
+		}
+	case "asset":
+		if l.renderer != "host" || l.client != nil || req.Method != "GET" || !(req.Path == "/bundle" || strings.HasPrefix(req.Path, "/assets/")) {
+			return Invalid
+		}
+		s.asset = true
+		s.file = true
+	default:
+		return Invalid
+	}
+
 	return nil
 }

@@ -291,9 +291,9 @@ func (s *Site) meta() (map[string]any, error) {
 	if s.draining.Load() {
 		health = "draining"
 	}
-	return map[string]any{"health": health, "password_login": true, "auth_mode": mode, "stun": []string{},
+	return map[string]any{"health": health, "password_login": true, "auth_mode": mode, "stun": append([]string{}, s.Config().STUN...),
 		"version": map[string]any{"wire_major": 1, "wire_minor": 0, "api_protocol_major": 1, "api_protocol_minor": 0, "app_version": Version,
-			"features": []string{"portal_mount_v1", "projection_v1"}}}, nil
+			"features": []string{"portal_mount_v1", "projection_v1", "p2p_ice_v1", "path_resume_v1"}}}, nil
 }
 
 // Strip an authenticated handoff prefix exactly once. The gateway cannot
