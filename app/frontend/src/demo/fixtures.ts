@@ -8,6 +8,7 @@ import type {
   TreeSummary,
 } from '@/types/api';
 import { frontend, requests, type Session, type Story } from '@/components/intro/conversation';
+import { importProjects } from './firstUse';
 import { demoHarnesses } from '@/components/intro/harnesses';
 import { sharedSessionMessage } from '@/lib/sessionMessages';
 import { activity, type Scene } from '@/components/intro/previewTour';
@@ -53,8 +54,10 @@ export function catalog(modelScene: boolean): AccountHarnessV2[] {
   }));
 }
 
-export function directoryRows(story: Story, scene: Scene, tr: Translate) {
-  const projects = [story.local, story.remote, ...(story.extra ? [story.extra] : [])];
+export function directoryRows(story: Story, scene: Scene, tr: Translate, firstUse = false) {
+  const projects = firstUse
+    ? importProjects(tr).map((item) => ({ ...item, host: story.local.host }))
+    : [story.local, story.remote, ...(story.extra ? [story.extra] : [])];
   return projects.map((p) => {
     const count = p.sessions.length;
     const project: Project = {
@@ -66,10 +69,14 @@ export function directoryRows(story: Story, scene: Scene, tr: Translate) {
       icon_color: p.icon_color,
       tree_count: count,
       branch_count: count,
-      development: { id: p.name, path: '/Users/mia/Projects/' + p.name, environment: 'local' },
+      development: {
+        id: p.name,
+        path: 'candidate' in p ? p.candidate.path : '/Users/mia/Projects/' + p.name,
+        environment: 'local',
+      },
     };
     const trees = p.sessions.map((session, index): TreeSummary => {
-      const main = index === 0 && p !== story.extra;
+      const main = !firstUse && index === 0 && p !== story.extra;
       const id = main ? (p === story.local ? 'client' : 'source') : p.name + index;
       const light = main && activity(scene, p.host);
       const title = tr(session.title);

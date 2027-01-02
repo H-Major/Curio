@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
 import { computed, ref, watch } from 'vue';
 import Button from '@/components/ui/Button.vue';
 import type { Installation } from '@/types/versions';
 import { names, parts, size, versionMessages } from '@/lib/versions';
+
+const tr = useDisplayText();
 
 const props = withDefaults(
   defineProps<{
@@ -88,7 +91,7 @@ const caption = computed(() =>
     <template v-if="installing">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <span role="status" class="font-medium text-[var(--text-primary)]">
-          {{ caption }}<template v-if="!compact"> · {{ target }}</template>
+          {{ tr(caption) }}<template v-if="!compact"> · {{ target }}</template>
         </span>
         <Button
           v-if="!compact && job.cancellable && job.task_id"
@@ -109,7 +112,7 @@ const caption = computed(() =>
         <span v-if="job.stage === 'downloading' && ratio !== null" class="tabular-nums">
           {{ Math.floor(ratio * 100) }}% ·
         </span>
-        <span>可在后台继续安装</span>
+        <span>{{ tr('可在后台继续安装') }}</span>
       </template>
       <p v-else-if="job.stage === 'waiting_idle'" class="text-[var(--text-secondary)]">
         等正在进行的登录和对话结束后再自动切换，不会打断当前对话。

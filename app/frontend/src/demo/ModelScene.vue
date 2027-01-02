@@ -4,6 +4,7 @@ import ComposerOptionsPanel from '@/components/workspace/ComposerOptionsPanel.vu
 import Composer from '@/components/workspace/Composer.vue';
 import { useBranchStore } from '@/stores';
 import { conversation } from './fixtures';
+import { stories } from '@/components/intro/conversation';
 import { initialScene } from '@/components/intro/previewTour';
 import { useDisplayText } from '@/lib/displayText';
 import { demoHarness, harnesses } from '@/components/intro/harnesses';
@@ -19,7 +20,7 @@ const tr = useDisplayText();
 watch(
   harness,
   (h) => {
-    const branch = conversation(initialScene(), false, false, tr);
+    const branch = conversation(initialScene(), false, stories.preview, tr);
     branches.currentBranchId = branch.id;
     branches.branchesById[branch.id] = {
       ...branch,
