@@ -215,16 +215,26 @@ def test_shell_is_shown_before_auth_can_resume_and_only_acked_once(launch, monke
 
 
 def test_windows_caption_leaves_the_sidebar_and_tabs_interactive():
-    # 150% DPI, 1440 logical pixels. DWM handles the buttons before this fallback.
+    # 150% DPI, 1440 logical pixels. Each button spans 46 logical pixels.
     def hit(x, y, maximized=False):
         return windows_caption.caption_hit(x, y, 2160, 1.5, maximized)
 
     assert hit(72, 22) == hit(480, 22) == windows_caption.HTCLIENT
     assert hit(1870, 22) == windows_caption.HTCAPTION
+    assert hit(1952, 22) == windows_caption.HTCAPTION
+    assert hit(1953, 22) == windows_caption.HTMINBUTTON
+    assert hit(2022, 22) == windows_caption.HTMAXBUTTON
+    assert hit(2091, 22) == windows_caption.HTCLOSE
     assert hit(480, 2) == windows_caption.HTTOP
     assert hit(480, 2, maximized=True) == windows_caption.HTCLIENT
     assert hit(2, 2) == windows_caption.HTTOPLEFT
     assert hit(2158, 2) == windows_caption.HTTOPRIGHT
+    assert hit(2159, 0, maximized=True) == windows_caption.HTCLOSE
+    maximize = hit(2050, 0, maximized=True)
+    assert maximize == windows_caption.HTMAXBUTTON
+    assert windows_caption.button_command(maximize, True) == windows_caption.SC_RESTORE
+    assert windows_caption.button_command(maximize, False) == windows_caption.SC_MAXIMIZE
+    assert hit(2050, 54) is None
     assert hit(1870, 54) is None
     assert hit(-1, 22) is None
 
