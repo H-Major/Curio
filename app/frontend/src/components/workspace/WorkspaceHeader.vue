@@ -83,7 +83,10 @@ function toggleViewMode() {
 <template>
   <header
     class="workspace-header flex h-[var(--workspace-header-height)] shrink-0 items-center bg-[var(--bg-canvas)]"
-    :class="{ 'gap-1 px-2 sm:gap-2 sm:px-4': isMobile }"
+    :class="{
+      'gap-1 px-2 sm:gap-2 sm:px-4': isMobile,
+      'with-right-sidebar': !isMobile && !overlayRight && sidebar?.open.value,
+    }"
   >
     <div
       class="workspace-navigation relative flex h-full min-w-0 flex-1 items-center gap-1 sm:gap-2"
@@ -187,6 +190,21 @@ function toggleViewMode() {
 </template>
 
 <style scoped>
+.workspace-header.with-right-sidebar {
+  border-top-right-radius: var(--radius-lg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 与 Sheet 的并排滑入、滑出同步。 */
+  .workspace-header {
+    transition: border-top-right-radius 150ms var(--ease-standard);
+  }
+
+  .workspace-header.with-right-sidebar {
+    transition-duration: 180ms;
+  }
+}
+
 /* 开关锚定整行右缘。侧栏滑入时，导航只需为尚未被侧栏占用的那段空间让位。 */
 .workspace-navigation.desktop {
   padding-inline: 1rem max(1rem, 100% - 100cqw + var(--right-toggle-space));

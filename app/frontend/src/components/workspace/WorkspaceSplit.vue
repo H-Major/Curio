@@ -166,12 +166,12 @@ onBeforeUnmount(cancelAnim);
 
 <template>
   <div ref="row" class="@container relative flex min-h-0 overflow-hidden" :class="props.class">
-    <div ref="middleOuter" class="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div ref="middleOuter" class="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg-sidebar)]">
       <slot name="header" />
       <div
         data-testid="workspace-middle-pane"
         :inert="midInert || undefined"
-        class="relative min-h-0 flex-1 overflow-hidden"
+        class="relative min-h-0 flex-1 overflow-hidden bg-[var(--bg-canvas)]"
       >
         <div
           class="flex h-full min-h-0 flex-col"
