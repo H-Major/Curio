@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The website shows provider icons in four rows on wide screens and seven per row on phones.
+
 ## [0.5.9] - 2027-01-02
 
 Stop Curio and back up your instance before upgrading. Update self-hosted relays for the embedded workspace. New Windows installations start silently at sign-in by default.
