@@ -8,6 +8,75 @@ HERE = Path(__file__).resolve().parent
 DIST = HERE.parents[1] / "app/frontend/dist"
 
 
+def prepare_workspace(page):
+    # Both demos are lazy srcdoc frames. Moving an iframe would unload its Vue app.
+    showcase = page.locator("#harnesses .computer iframe")
+    showcase.scroll_into_view_if_needed()
+    showcase.content_frame.get_by_test_id("harness-option-dsh").wait_for()
+
+    screen = page.locator("#preview .computer iframe")
+    screen.scroll_into_view_if_needed()
+    frame = screen.element_handle().content_frame()
+    frame.locator(".machine-strip").wait_for()
+    screen.evaluate("""screen => {
+      screen.renderDemo({scene: {
+        draft: '', asked: true, acknowledgment: '好的，我来确认一下。',
+        sent: true, replied: true, read: true, done: true, files: true,
+        result: '已修复，测试通过。'
+      }});
+      screen.contentDocument.documentElement.dataset.curioChrome = 'windows';
+    }""")
+    frame.locator(".right-sidebar-inline textarea").wait_for()
+    frame.add_style_tag(
+        content="""
+        * {transition:none!important; animation:none!important}
+        :root {--font-sans:'Segoe UI','Microsoft YaHei',sans-serif; --font-mono:Consolas,monospace}
+        .right-sidebar-inline {width:318px!important}
+        /* Start with the request to contact the Linux agent. */
+        [data-message-scroll] > div > :first-child {display:none}
+        .machine-shell::after {
+            content:'−　 □　 ×'; position:fixed; right:18px; top:5px;
+            color:#ccc; font:17px/24px 'Segoe UI',sans-serif;
+        }
+        [data-testid="composer-options"] {bottom:10px; left:16px}
+        [data-field="harness"]::after {
+            content:''; position:absolute; left:62%; top:55%; width:22px; height:24px;
+            background:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 23 25'%3E%3Cpath fill='white' stroke='black' stroke-width='1.6' stroke-linejoin='round' d='M2 2L19 13L11 14L7 22Z'/%3E%3C/svg%3E");
+            filter:drop-shadow(0 2px 2px #0006);
+        }
+        /* The interactive panel is anchored to the icon inside the card. For
+           the static illustration keep both cards visible at full width. */
+        [data-testid="composer-options-subpanel"] {left:calc(100% + 8px)!important}
+    """
+    )
+    frame.get_by_test_id("composer-harness").evaluate("button => button.click()")
+    trigger = frame.get_by_test_id("harness-picker-trigger")
+    trigger.dispatch_event("mouseenter")
+    frame.get_by_test_id("harness-option-opencode").wait_for()
+    screen.evaluate(r"""screen => {
+      const doc = screen.contentDocument;
+      const text = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+      while (text.nextNode()) {
+        const node = text.currentNode;
+        node.data = node.data.replaceAll('MacBook Pro', 'Windows')
+            .replace('/Users/mia/Projects/', 'C:\\Projects\\');
+      }
+      // The conversation fixture has only two connected Harnesses. Take the
+      // remaining choices from the full list in the product introduction.
+      const source = document.querySelector('#harnesses .computer iframe').contentDocument;
+      const list = doc.querySelector('.subpanel-floating .choice-group');
+      for (const choice of source.querySelectorAll('[data-testid^="harness-option-"]')) {
+        if (!doc.querySelector('[data-testid="' + choice.dataset.testid + '"]'))
+          list.append(choice.cloneNode(true));
+      }
+      const main = doc.querySelector('[data-testid="composer-options"]').getBoundingClientRect();
+      const flyout = doc.querySelector('.subpanel-floating').getBoundingClientRect();
+      if (flyout.left < main.right || flyout.right > doc.documentElement.clientWidth)
+        throw new Error('Harness menu overlaps the options panel or is clipped');
+      return doc.fonts.ready;
+    }""")
+
+
 def render(browser):
     page = browser.new_page(
         viewport={"width": 1280, "height": 900}, reduced_motion="reduce"
@@ -18,7 +87,7 @@ def render(browser):
         lambda route: route.abort()
         if not route.request.url.startswith(origin)
         else route.fulfill(
-            path=DIST / (route.request.url[len(origin) :] or "index.html")
+            path=DIST / (route.request.url[len(origin) :].split("?")[0] or "index.html")
         ),
     )
     page.add_init_script("localStorage.setItem('curio.intro.language', 'zh-CN')")
@@ -27,24 +96,20 @@ def render(browser):
     # Keep CSS variables and scoped styles while isolating each layer from the page.
     page.evaluate("""() => {
       const root = document.querySelector('.overview');
-      const preview = document.querySelector('#preview');
-      // Keep the website's hover illustration, including its cursor and selection.
-      const showcase = document.querySelector('#harnesses .stage');
-      showcase.querySelector('.composer').remove();
-      preview.append(showcase);
       const card = document.querySelector('.author.signature');
       card.querySelector('p').remove();
       card.querySelector('img').remove();
-      root.replaceChildren(preview, document.querySelector('.sky'), card);
-      document.head.append(...document.body.querySelectorAll('link[rel="stylesheet"]'));
-      document.body.replaceChildren(root);
+      root.append(document.querySelector('.sky'), card);
     }""")
     page.add_style_tag(
         content="""
-        html, body, #overview {background:transparent!important; overflow:hidden; height:100%}
+        html, body, #app, #root, #overview {background:transparent!important; overflow:hidden; height:100%}
         #overview::before, #overview::after {display:none}
         * {transition:none!important; animation:none!important}
-        #overview > * {position:fixed; inset:0 auto auto 0; margin:0; visibility:hidden}
+        #overview > * {visibility:hidden}
+        #overview :is(.signature, .sky, #preview) {
+            position:fixed; inset:0 auto auto 0; margin:0; z-index:1;
+        }
         #overview .signature {
             zoom:3; font-family:'Segoe UI','Microsoft YaHei',sans-serif;
             background:none; border-color:transparent; backdrop-filter:none;
@@ -55,22 +120,16 @@ def render(browser):
         }
         #overview .signature .name {color:#a3b1c9}
         #overview .signature .role {align-self:center; color:#92a2bd}
-        #preview [data-scene="preview"] {display:block; width:100%}
+        #preview > :not(.stage) {display:none}
+        #preview .stage {width:100%; margin:0}
         #preview .computer {width:1060px; height:660px; border-radius:26px;
             border:3px solid #b4d7ffac; box-shadow:0 12px 25px #03143970}
-        #preview .handset, #preview .device-switch {display:none}
-        #preview figure.stage {
-            position:absolute; z-index:10; width:32.5rem; background:none;
-            margin:0; border:0; padding:0; pointer-events:none;
-            font-family:'Segoe UI','Microsoft YaHei',sans-serif;
-        }
         #preview .display {zoom:1!important}
         #preview {width:1120px; height:720px; padding:30px}
-        #preview .workspace {font-family:'Segoe UI','Microsoft YaHei',sans-serif}
         /* Keep the intro sky and paths. Shift the right-hand glow toward blue
            and leave the upper half dark enough for small installer text. */
         #overview .sky {
-            width:1491px; height:1246px; mask:none; z-index:0;
+            width:1491px; height:1246px; mask:none; filter:brightness(.65);
             --brand-wave-lilac:#83b9ff;
             --brand-wave-violet:#948eff;
         }
@@ -89,17 +148,7 @@ def render(browser):
         layer = page.locator(selector)
         layer.evaluate("el => el.style.visibility='visible'")
         if name == "workspace":
-            layer.locator(".computer .composer-surface").wait_for()
-            page.evaluate("document.fonts.ready")
-            # Anchor the options panel over the project composer, leaving room for its flyout.
-            layer.evaluate("""preview => {
-              const stage = preview.querySelector('figure.stage');
-              const composer = preview.querySelector('.computer .composer-surface');
-              const trigger = composer.querySelector('[data-model-icon]').getBoundingClientRect();
-              const bounds = preview.getBoundingClientRect();
-              stage.style.left = (trigger.right - bounds.left - stage.offsetWidth) + 'px';
-              stage.style.bottom = (bounds.bottom - composer.getBoundingClientRect().top + 8) + 'px';
-            }""")
+            prepare_workspace(page)
         layer.screenshot(path=HERE / f"{name}.png", omit_background=True)
         layer.evaluate("el => el.style.visibility='hidden'")
 

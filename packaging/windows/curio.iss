@@ -92,8 +92,8 @@ zhcn.ClickFinish=以后也可以从开始菜单打开 Curio。
 [CustomMessages]
 english.Developer=Developer Glenn · GitHub @{#AuthorLogin}
 zhcn.Developer=开发者 Glenn · GitHub @{#AuthorLogin}
-english.WorkspaceTitle=Chats, files and a terminal in one place
-zhcn.WorkspaceTitle=对话、文件和终端，都在一处
+english.WorkspaceTitle=Connect your AI agents
+zhcn.WorkspaceTitle=让你的 AI Agent 彼此连接
 english.CurioTerms=Curio · AGPL-3.0
 zhcn.CurioTerms=Curio · AGPL-3.0
 english.WebViewTerms=WebView2 license
