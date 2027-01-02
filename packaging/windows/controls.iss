@@ -133,9 +133,9 @@ begin
           Mask.Height - Supersample, Radius, Radius);
       end;
       Progress: begin
-        Pill(Mask.Canvas, Mask.Width, Mask.Height, 0, $544134);
+        Pill(Mask.Canvas, Mask.Width, Mask.Height, 0, $424242);
         Done := Mask.Width * Percent div 100;
-        if Done > 0 then Pill(Mask.Canvas, Done, Mask.Height, 0, $FFD39A);
+        if Done > 0 then Pill(Mask.Canvas, Done, Mask.Height, 0, $CDCDCD);
       end;
       else begin
         Button := TNewButton(Control);

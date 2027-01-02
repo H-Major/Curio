@@ -125,7 +125,7 @@ const feedback = computed(() => {
           :value="updates.percent.value"
           max="100"
           aria-label="安装包下载进度"
-          class="mt-2 block h-1.5 w-full accent-[var(--accent-primary)]"
+          class="install-progress mt-2"
         />
         <a
           v-if="current?.candidate"

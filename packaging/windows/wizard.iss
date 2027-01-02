@@ -233,6 +233,10 @@ var
 begin
   if WizardSilent then begin
     InstallWebView := ExpandConstant('{param:INSTALLWEBVIEW2|0}') = '1';
+#if Ver >= EncodeVer(6, 7, 1)
+    { /SILENT updates still show the installing page. }
+    if (UpdateId <> '') and IsDarkInstallMode then LayoutProgress;
+#endif
     Exit;
   end;
   EnlargeWizard;

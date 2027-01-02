@@ -89,7 +89,7 @@ watch(
         </p>
         <template v-if="model?.state === 'downloading'">
           <progress
-            class="w-full accent-[var(--accent-primary)]"
+            class="install-progress"
             :value="progress"
             max="100"
             aria-label="语音模型下载进度"

@@ -41,7 +41,7 @@ async function install() {
         >
       </p>
       <progress
-        class="h-1.5 w-full"
+        class="install-progress"
         aria-label="语音模型下载进度"
         :value="settings.speechProgress"
         max="100"
