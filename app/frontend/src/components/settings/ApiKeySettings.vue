@@ -316,7 +316,7 @@ watch(
                     :disabled="fixed"
                     @click="showDetails(h)"
                   >
-                    <HarnessIcon :harness="h" :size="18" />
+                    <HarnessIcon :harness="h" :size="24" />
                   </Button>
                 </div>
                 <span v-else class="px-2 text-[var(--text-secondary)]" title="未启用">
