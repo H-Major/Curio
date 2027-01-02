@@ -60,4 +60,4 @@ jobs:
           compression-level: 0
           retention-days: 3
       - name: Check four native Harness programs
-        run: '"$TRIAL_ROOT/python/bin/python3" -IB packaging/linux/check_arm64.py "$TRIAL_ROOT"'
+        run: '"$TRIAL_ROOT/python/bin/python3" -IB packaging/check_arm64.py "$TRIAL_ROOT"'

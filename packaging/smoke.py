@@ -230,7 +230,7 @@ def smoke_service(root, launcher, python, data, folder, port, env, before, insta
 
 def run_smoke(stage, meta, repo, env):
     target = meta["target"]
-    windows = target == "windows-x64"
+    windows = target.startswith("windows-")
     with tempfile.TemporaryDirectory(prefix="Curio 打包验证 ") as tmp:
         folder = Path(tmp).resolve()
         check(not folder.is_relative_to(repo), "SM-01", "请使用仓库之外的系统临时目录。")

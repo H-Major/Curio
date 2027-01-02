@@ -59,7 +59,7 @@ class PackagingTests(unittest.TestCase):
 
     def test_pinned_manifest_and_reviewed_node(self):
         manifest = PACKAGING / "runtimes.json"
-        for target in ("linux-x64", "linux-arm64", "windows-x64", "macos-arm64"):
+        for target in ("linux-x64", "linux-arm64", "windows-x64", "windows-arm64", "macos-arm64"):
             with self.subTest(target=target):
                 version, python, webview = load_manifest(manifest, target, True)
                 self.assertIn(version, python.filename)
@@ -69,7 +69,7 @@ class PackagingTests(unittest.TestCase):
                 node, member, expected = node_download(PACKAGING.parent / "app/backend/src", target, False)
                 self.assertEqual(len(expected), 64)
                 self.assertNotEqual(node.checksum, expected)
-                self.assertTrue(member.endswith("/node.exe" if target == "windows-x64" else "/bin/node"))
+                self.assertTrue(member.endswith("/node.exe" if target.startswith("windows-") else "/bin/node"))
         doc = json.loads(manifest.read_bytes())
         doc["python"]["linux-x64"]["cn_urls"] = ["http://mirror.example/python"]
         bad = self.file("bad-manifest.json", json.dumps(doc).encode())

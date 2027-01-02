@@ -19,18 +19,21 @@ from private_files import is_link
 VERSION = "22.22.2"
 LINUX_X64 = "81925c0995b5c1427b5d538e6a90ca2fdc4daffb786b09af749beaf7369d4e90"
 LINUX_ARM64 = "3159f9115ab4be7d318b7c28e946837a4dceb7f2b3c43232aa2f2e3852550b90"
+WINDOWS_ARM64 = "1a338f2467a566197ed8b309240a3a372f5d72458f9c7e5c9613ad6ccae1e0c0"
 WINDOWS_X64 = "ae1a50511be58e987483fdbc12125407443926d2d394669ade2352776e920dd3"
 DARWIN_ARM64 = "5c899797c4eb8f1db5563eea56538342ddb3e9276ee1b04a5a1f0f1023d2b011"
 ARCHIVES = {
     "linux-arm64": "b2f3a96f31486bfc365192ad65ced14833ad2a3c2e1bcefec4846902f264fa28",
     "linux-x64": "978978a635eef872fa68beae09f0aad0bbbae6757e444da80b570964a97e62a3",
     "darwin-arm64": "db4b275b83736df67533529a18cc55de2549a8329ace6c7bcc68f8d22d3c9000",
+    "win-arm64": "380d375cf650c5a7f2ef3ce29ac6ea9a1c9d2ec8ea8e8391e1a34fd543886ab3",
     "win-x64": "7c93e9d92bf68c07182b471aa187e35ee6cd08ef0f24ab060dfff605fcc1c57c",
 }
 EXECUTABLES = {
     "linux-x64": LINUX_X64,
     "linux-arm64": LINUX_ARM64,
     "win-x64": WINDOWS_X64,
+    "win-arm64": WINDOWS_ARM64,
     "darwin-arm64": DARWIN_ARM64,
 }
 NODE = Path("node.exe" if os.name == "nt" else "bin/node")

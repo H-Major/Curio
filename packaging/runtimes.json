@@ -10,6 +10,15 @@
       "sha256": "51ce1061f62891598a63d3adefd55d4e6381ac82f2d2dbc7fe352511789831da",
       "strip_prefix": "python"
     },
+    "windows-arm64": {
+      "version": "3.12.16",
+      "release_tag": "20261215",
+      "filename": "cpython-3.12.16+20261215-aarch64-pc-windows-msvc-install_only_stripped.tar.gz",
+      "urls": ["https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-aarch64-pc-windows-msvc-install_only_stripped.tar.gz"],
+      "cn_urls": ["https://ghfast.top/https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-aarch64-pc-windows-msvc-install_only_stripped.tar.gz"],
+      "sha256": "64477f2573a4acc1c61310ea50e5d02320da04c0529a61e1f93bc52325b53fcc",
+      "strip_prefix": "python"
+    },
     "linux-x64": {
       "version": "3.12.16",
       "release_tag": "20261215",

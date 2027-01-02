@@ -10,7 +10,7 @@ from pathlib import Path
 
 from app_paths import LaunchError, writable_tools_dir
 from db import Fault, require
-from node_runtime import NODE, WINDOWS_X64, valid_binary, verified_bundled_node
+from node_runtime import NODE, WINDOWS_ARM64, WINDOWS_X64, valid_binary, verified_bundled_node
 
 from ..contract import FAILURE
 
@@ -18,8 +18,8 @@ HERE = Path(__file__).parent
 
 
 def eligible(arch: int, emulation: int) -> bool:
-    # IMAGE_FILE_MACHINE_AMD64, with IMAGE_FILE_MACHINE_UNKNOWN for a native process.
-    return arch == 0x8664 and emulation == 0
+    # IMAGE_FILE_MACHINE_AMD64 or ARM64, with IMAGE_FILE_MACHINE_UNKNOWN for a native process.
+    return arch in (0x8664, 0xAA64) and emulation == 0
 
 
 @cache
@@ -35,20 +35,21 @@ def machine():
         ):
             return None
         if eligible(native.value, process.value):
-            return "windows"
+            return "windows-arm64" if native.value == 0xAA64 else "windows"
     except (OSError, AttributeError):
         pass
     return None
 
 
 def node():
-    if bundled := verified_bundled_node(WINDOWS_X64):
+    expected = WINDOWS_ARM64 if machine() == "windows-arm64" else WINDOWS_X64
+    if bundled := verified_bundled_node(expected):
         return bundled
     try:
         binary = writable_tools_dir() / "node" / NODE
     except LaunchError as exc:
         raise OSError("invalid Node cache location") from exc
-    require(valid_binary(binary, WINDOWS_X64), FAILURE, 503)
+    require(valid_binary(binary, expected), FAILURE, 503)
     return binary
 
 

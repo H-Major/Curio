@@ -1,0 +1,67 @@
+name: Windows ARM64 build trial
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  arm64:
+    runs-on: windows-11-arm
+    timeout-minutes: 40
+    env:
+      UV_MANAGED_PYTHON: '1'
+      VITE_USE_MOCK: 'false'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          python-version: '3.12'
+          enable-cache: false
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c
+        with:
+          go-version: '1.27.5'
+          architecture: arm64
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          architecture: arm64
+      - name: Build production frontend
+        working-directory: app/frontend
+        run: |
+          npm install --global --no-audit --no-fund (Get-Content package.json -Raw | ConvertFrom-Json).packageManager
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm build:mount
+      - name: Build Windows ARM64 ZIP and run SM-01 through SM-06
+        run: >-
+          uv run --python 3.12 packaging/build.py --target windows-arm64 --formats portable-zip
+          --frontend-dist app/frontend/dist --out dist/windows-arm64
+      - name: Verify extracted ARM64 executables and audio dependencies
+        run: |
+          $version = (Get-Content app/frontend/package.json -Raw | ConvertFrom-Json).version
+          $base = "Curio-$version-windows-arm64"
+          tar -xf "dist/windows-arm64/$base-portable.zip" -C $env:RUNNER_TEMP
+          $root = Join-Path $env:RUNNER_TEMP $base
+          foreach ($file in 'Curio.exe','python/python.exe','runtime/node/node.exe','runtime/remote/curio-link.exe') {
+            $bytes = [IO.File]::ReadAllBytes((Join-Path $root $file))
+            $pe = [BitConverter]::ToInt32($bytes, 60)
+            if ([BitConverter]::ToUInt16($bytes, $pe + 4) -ne 0xaa64) { throw "$file is not ARM64" }
+            Write-Host "$file ARM64"
+          }
+          "TRIAL_ROOT=$root" >> $env:GITHUB_ENV
+          & "$root/python/python.exe" -IB -c "import importlib.util, platform, sherpa_onnx; print(platform.machine()); assert importlib.util.find_spec('ruopus') is None"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: trial-windows-arm64
+          path: dist/windows-arm64/*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+      - name: Check native Codex, ACP, OpenCode and Antigravity
+        run: '& "$env:TRIAL_ROOT/python/python.exe" -IB packaging/check_arm64.py "$env:TRIAL_ROOT"'

@@ -17,6 +17,7 @@ HERE = Path(__file__).resolve().parent
 MAC_DESKTOP_APP = Path("Contents/Helpers/Curio.app")
 FORMATS = {
     "windows-x64": ("inno", "portable-zip"),
+    "windows-arm64": ("portable-zip",),
     "linux-x64": ("appimage", "deb", "tar-gz"),
     "linux-arm64": ("tar-gz",),
     "macos-arm64": ("dmg",),
@@ -62,7 +63,7 @@ def mac_bundle(stage, app, version):
 
 def make_package(fmt, stage, output, work, version, tools, webview, env, *, target, apple_signing=None):
     if fmt == "portable-zip":
-        base = f"Curio-{version}-windows-x64"
+        base = f"Curio-{version}-{target}"
         product = output / f"{base}-portable.zip"
         with zipfile.ZipFile(product, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
             for path in sorted(stage.rglob("*")):

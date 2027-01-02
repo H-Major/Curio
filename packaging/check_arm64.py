@@ -39,17 +39,24 @@ async def extract(client, work, component, package):
 
 async def main():
     target = metadata.system()
-    assert target == platforms.required().machine() == "linux-arm64"
+    windows = sys.platform == "win32"
+    assert target == platforms.required().machine() == ("windows-arm64" if windows else "linux-arm64")
     node = node_runtime.ensure()
-    assert node == root / "runtime/node/node"
+    assert node == root / "runtime/node" / ("node.exe" if windows else "node")
     key = bytes.fromhex(metadata.PUBLIC.read_text().strip())
     catalog = metadata.verify(metadata.EMBEDDED.read_bytes(), key).signed
     releases = {r.harness: r for r in catalog.releases if r.platform == target}
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         env = {"HOME": tmp, "PATH": os.defpath, "DSH_HOME": str(work / "dsh-home")}
+        components = ["cli", "adapter", "opencode", "antigravity"]
+        if windows:
+            env.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=tmp, TEMP=tmp, TMP=tmp,
+                       APPDATA=tmp, LOCALAPPDATA=tmp)
+        else:
+            components.append("dsh")  # Only Linux ARM64 has a native dsh wheel.
         async with httpx.AsyncClient(timeout=90) as client:
-            for component in ("cli", "adapter", "opencode", "antigravity", "dsh"):
+            for component in components:
                 print(f"Checking {component} on {target}", flush=True)
                 if component == "antigravity":
                     package = await upstream.google(client, target)

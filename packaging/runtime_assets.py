@@ -24,6 +24,7 @@ SHA256 = re.compile(r"[0-9a-f]{64}")
 PY_VERSION = re.compile(r"3\.12\.[0-9]+")
 PY_PLATFORMS = {
     "windows-x64": "x86_64-pc-windows-msvc",
+    "windows-arm64": "aarch64-pc-windows-msvc",
     "linux-x64": "x86_64-unknown-linux-gnu",
     "linux-arm64": "aarch64-unknown-linux-gnu",
     "macos-arm64": "aarch64-apple-darwin",
@@ -216,10 +217,10 @@ def node_download(backend, target, mirror):
     # Reuse the bootstrap constants, and compare against the managed runtime identity.
     import node_runtime
 
-    name = {"windows-x64": "win-x64", "macos-arm64": "darwin-arm64"}.get(target, target)
+    name = target.replace("windows-", "win-").replace("macos-", "darwin-")
     catalog = runpy.run_path(str(backend / "isolation/platforms/catalog.py"))["NODE"]
     reviewed = catalog[target if target != "macos-arm64" else name]
-    binary = "node.exe" if target == "windows-x64" else "node"
+    binary = "node.exe" if target.startswith("windows-") else "node"
     expected = node_runtime.EXECUTABLES[name]
     archive_hash = node_runtime.ARCHIVES[name]
     if (reviewed.version, reviewed.digest, reviewed.filename) != (node_runtime.VERSION, expected, binary) or not (

@@ -5,7 +5,7 @@ from typing import Literal
 
 import node_runtime
 
-Machine = Literal["linux", "linux-arm64", "wsl2", "windows", "macos-arm64"]
+Machine = Literal["linux", "linux-arm64", "wsl2", "windows", "windows-arm64", "macos-arm64"]
 Architecture = Literal["x86_64", "arm64"]
 
 
@@ -22,6 +22,7 @@ BUILDS: dict[str, Build] = {
     "linux-arm64": Build("arm64", "linux-arm64"),
     "wsl2": LINUX_X64,  # Same format, separate instance grants.
     "windows": WINDOWS_X64,
+    "windows-arm64": Build("arm64", "windows-arm64"),
     "macos-arm64": Build("arm64", "darwin-arm64"),
 }
 
@@ -38,6 +39,7 @@ NODE: dict[str, Runtime] = {
     "darwin-arm64": Runtime(node_runtime.VERSION, node_runtime.DARWIN_ARM64, "node"),
     "linux-arm64": Runtime(node_runtime.VERSION, node_runtime.LINUX_ARM64, "node"),
     LINUX_X64.package: Runtime(node_runtime.VERSION, node_runtime.LINUX_X64, "node"),
+    "windows-arm64": Runtime(node_runtime.VERSION, node_runtime.WINDOWS_ARM64, "node.exe"),
     WINDOWS_X64.package: Runtime(
         node_runtime.VERSION, node_runtime.WINDOWS_X64, "node.exe"
     ),

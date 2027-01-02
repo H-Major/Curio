@@ -55,7 +55,7 @@ def _layout() -> tuple[Path, dict[str, Any] | None]:
             not isinstance(meta, dict)
             or type(meta.get("schema_version")) is not int
             or meta["schema_version"] != 1
-            or meta["target"] not in ("windows-x64", "linux-x64", "linux-arm64", "macos-arm64")
+            or meta["target"] not in ("windows-x64", "windows-arm64", "linux-x64", "linux-arm64", "macos-arm64")
             or not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", meta["format"])
             or not re.fullmatch(r"3\.12\.[0-9]+", meta["python_version"])
             or not re.fullmatch(r"[0-9a-f]{64}", meta["node_sha256"])

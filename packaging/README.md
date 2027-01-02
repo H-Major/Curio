@@ -13,6 +13,7 @@ uv run --python 3.12 packaging/build.py
 | 目标 | 默认格式 | 额外工具 |
 | --- | --- | --- |
 | Windows x64 | `inno,portable-zip` | `inno` 需要 Inno Setup 6（完整品牌样式使用 6.7.1 或更新的 6.x 版，6.3 起可用基础样式，`iscc`）及 Windows PowerShell |
+| Windows ARM64 验证 | `portable-zip` | [预演](../.github/workflows/windows-arm64.yml)检查原生程序、语音识别依赖和 CLI 启动，仅测试便携包 |
 | Linux x86_64 | `appimage,deb,tar-gz` | `appimage` 需要 `appimagetool`，`deb` 需要 `nfpm`；发行基线 Ubuntu 22.04 |
 | Linux ARM64 验证 | `tar-gz` | Ubuntu 22.04 ARM64，见[独立预演](../.github/workflows/linux-arm64.yml) |
 | macOS ARM64 | `dmg` | Xcode 命令行工具（含 `SetFile`）、`codesign`、`hdiutil`、`tiffutil`。未配置 Apple 证书时使用 ad-hoc 签名 |

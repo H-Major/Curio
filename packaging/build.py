@@ -145,7 +145,7 @@ def prepare_remote(args, stage, env, tools):
     else:
         source = args.frontend_dist.absolute().parent / "portal-mount"
     stage_mount(source, stage / "app/frontend/portal-mount")
-    name = "curio-link.exe" if args.target == "windows-x64" else "curio-link"
+    name = "curio-link.exe" if args.target.startswith("windows-") else "curio-link"
     binary = stage / "runtime/remote" / name
     compile_go(remote, "curio-link", binary, tools["go"], env)
     regular(binary)
@@ -153,14 +153,14 @@ def prepare_remote(args, stage, env, tools):
 
 
 def executable(stage, target):
-    return stage / ("python/python.exe" if target == "windows-x64" else "python/bin/python3")
+    return stage / ("python/python.exe" if target.startswith("windows-") else "python/bin/python3")
 
 
 def materialize_python(stage, target):
     python = executable(stage, target)
     if any(linked(path) for path in (python.parent, stage / "python")):
         raise BuildError("Python 运行时入口的父目录不能是链接。")
-    if target != "windows-x64":
+    if not target.startswith("windows-"):
         versioned = python.with_name("python3.12")
         regular(versioned)
         python.unlink(missing_ok=True)
@@ -318,9 +318,10 @@ def write_metadata(root, meta, fmt):
 
 
 def compile_launcher(stage, target, go, env):
-    windows = target == "windows-x64"
+    windows = target.startswith("windows-")
     system, architecture = {
         "windows-x64": ("windows", "amd64"),
+        "windows-arm64": ("windows", "arm64"),
         "linux-x64": ("linux", "amd64"),
         "linux-arm64": ("linux", "arm64"),
         "macos-arm64": ("darwin", "arm64"),
@@ -372,7 +373,7 @@ def build(args, version, tools):
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(BACKEND / "src"))
     target, env = args.target, build_environment()
-    windows = target == "windows-x64"
+    windows = target.startswith("windows-")
     win_config = configuration(os.environ, WINDOWS_KEYS) if windows else None
     apple_config = configuration(os.environ, APPLE_KEYS) if target == "macos-arm64" else None
     windows_signing = WindowsSigning(win_config, os.environ, env) if win_config else None

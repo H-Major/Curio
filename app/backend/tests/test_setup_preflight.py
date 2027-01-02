@@ -268,7 +268,7 @@ def test_setup_and_native_execution_target_the_same_architectures():
     from isolation.platforms.catalog import BUILDS
 
     packages = {build.package for build in BUILDS.values()}
-    assert packages == {"linux-x64", "linux-arm64", "windows-x64", "darwin-arm64"}
+    assert packages == {"linux-x64", "linux-arm64", "windows-x64", "windows-arm64", "darwin-arm64"}
     assert {
         key.replace("win-", "windows-") if key.startswith("win-") else key
         for key in node_runtime.ARCHIVES

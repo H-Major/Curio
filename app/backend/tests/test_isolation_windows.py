@@ -26,7 +26,7 @@ def test_windows_native_x64_is_independent_of_release(monkeypatch):
     assert host.eligible(0x8664, 0)
     assert not host.eligible(0x8664, 0x014C)
     assert not host.eligible(0xAA64, 0x8664)
-    assert not host.eligible(0xAA64, 0)
+    assert host.eligible(0xAA64, 0)
 
 
 def test_codex_store_move_requires_same_registered_package(monkeypatch):
