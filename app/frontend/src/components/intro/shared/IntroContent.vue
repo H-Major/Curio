@@ -753,6 +753,10 @@ footer {
   }
 }
 @media (width < 640px) {
+  .model-icons {
+    display: grid;
+    grid-template-columns: repeat(7, auto);
+  }
   .section-title {
     font-size: min(6.65vw, 1.875rem);
   }
