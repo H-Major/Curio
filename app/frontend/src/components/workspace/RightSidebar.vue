@@ -93,6 +93,7 @@ function closeTab() {
   for (const [key] of changed) drafts?.delete(key);
   if (current.value.kind === 'side') sidebar.side.discard(current.value);
   tabs.close();
+  if (!tabs.state.value.opened.length) close();
 }
 function choose(kind: RightTab) {
   if (kind === 'side') {

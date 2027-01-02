@@ -357,6 +357,10 @@ it('keeps independent file tabs and restores each conversation even after foldin
   await app.get(expand).trigger('click');
   expect(app.get(selected).text()).toBe('新标签页');
   await add('资料');
+  await app.get('[aria-label="关闭标签页「资料」"]').trigger('click');
+  expect(app.find(expand).exists()).toBe(true);
+  await app.get(expand).trigger('click');
+  expect(app.get(selected).text()).toBe('新标签页');
   await router.push('/trees/tree-recursion/branches/b-root');
   await vi.waitFor(() => expect(value()).toBe('second edit'));
   expect(app.get(selected).text()).toBe('文件系统 2');

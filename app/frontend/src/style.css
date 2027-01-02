@@ -40,7 +40,7 @@
   --control-selected-hover: #dedede;
   --control-outline: #727272;
   --switch-thumb: #ffffff;
-  --effort-thumb: #b8b8b8;
+  --effort-thumb: #b4b4b4;
   --composer-border: #dedede;
   --shadow-composer: 0 2px 6px rgb(0 0 0 / 6%), 0 8px 24px rgb(0 0 0 / 4%);
 
@@ -158,7 +158,7 @@
   --control-selected-hover: #474747;
   --control-outline: #8a8a8a;
   --switch-thumb: #e5e5e5;
-  --effort-thumb: #707070;
+  --effort-thumb: #888888;
   --composer-border: transparent;
   --shadow-composer: 0 2px 8px rgb(0 0 0 / 12%);
 
