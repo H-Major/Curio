@@ -14,6 +14,7 @@ export interface DemoState {
   model?: { id: string; page: 'model' | 'harness' | null };
   tools?: {
     playing: boolean;
+    narrow: boolean;
     tab: 'files' | 'terminal' | 'git' | 'materials';
     opened: boolean;
     command: string;

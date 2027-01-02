@@ -37,14 +37,14 @@ const expanded = reactive(new Set<string>());
 // Resolve direct links after that layout, unless the visitor has already navigated away.
 onMounted(() => {
   const id = location.hash.slice(1);
-  if (id !== 'first-use' && id !== 'harnesses' && id !== 'agents') return;
+  if (id !== 'first-use' && id !== 'harnesses' && id !== 'agents' && id !== 'tools') return;
   const target = document.getElementById(id);
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       if (!target?.isConnected || location.hash !== '#' + id) return;
       // Keep the whole animation below the fixed header, even on short screens.
       const short =
-        id === 'agents' &&
+        (id === 'agents' || id === 'tools') &&
         target.offsetHeight + (header.value?.offsetHeight ?? 0) + 12 > window.innerHeight;
       target.scrollIntoView({
         block: id === 'first-use' ? 'center' : short ? 'end' : 'start',
@@ -639,7 +639,8 @@ h1 {
   color: var(--brand-hero-copy);
   text-shadow: 0 1px 6px #00132f88;
 }
-#agents {
+#agents,
+#tools {
   scroll-margin-bottom: 8px;
 }
 #agents figure {

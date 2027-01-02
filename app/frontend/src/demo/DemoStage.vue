@@ -92,10 +92,10 @@ watch(
 );
 
 watch(
-  [() => scene.value.files, () => tools.value?.tab, id],
-  ([files, tab]) => {
+  [() => scene.value.files, () => tools.value?.tab, () => tools.value?.narrow, id],
+  ([files, tab, narrow]) => {
     if (!files && !tab) return right.change(false);
-    layout.resizeRight(tab === 'materials' ? 390 : 650);
+    layout.resizeRight(narrow ? 358 : tab === 'materials' ? 390 : 650);
     if (tab) {
       for (const kind of ['files', 'terminal', 'git', 'materials'] as const) right.tabs.open(kind);
     }
@@ -103,7 +103,10 @@ watch(
     if (right.active.value === 'files') {
       const view = tabView(right.tabs.current.value);
       view.folders = ['src', 'tests'];
-      view.path = tab ? (tools.value?.opened ? 'src/oxygen.ts' : 'src/dive.ts') : 'src/search.ts';
+      if (tab) view.tree = !tools.value?.opened;
+      if (!tab) view.path = 'src/search.ts';
+      else if (tools.value?.opened) view.path = 'src/oxygen.ts';
+      else view.path = narrow ? undefined : 'src/dive.ts';
     }
   },
   { immediate: true },
@@ -117,7 +120,7 @@ watch(
 watch(
   () => tools.value?.opened,
   (opened) => {
-    if (tools.value) right.openFile(opened ? 'src/oxygen.ts' : 'src/dive.ts');
+    if (opened) right.openFile('src/oxygen.ts');
   },
 );
 watch(
@@ -131,7 +134,7 @@ watch(
 
 <template>
   <ModelScene v-if="snapshot.model" v-bind="snapshot.model" :mobile="mobile" />
-  <div v-else class="machine-shell" :class="{ multi: bar, agents, 'pb-5': mobile }">
+  <div v-else class="machine-shell" :class="{ multi: bar, agents, 'tools-closeup': tools?.narrow, 'pb-5': mobile }">
     <div v-if="!mobile" class="demo-lights" aria-hidden="true" />
     <MachineStrip
       v-if="bar"
@@ -180,6 +183,27 @@ watch(
 </template>
 
 <style scoped>
+.tools-closeup :deep(.right-sidebar-inline) {
+  --text-xs: 15px;
+  --text-sm: 16px;
+}
+.tools-closeup :deep([role='tab']) {
+  padding-inline: 5px;
+}
+.tools-closeup :deep([role='tabpanel'] textarea) {
+  padding-inline: 8px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tools-closeup :deep([role='tabpanel'] div:has(> textarea)) {
+    animation: open-source 350ms var(--ease-standard);
+  }
+  @keyframes open-source {
+    from {
+      opacity: 0;
+      transform: translateX(32px);
+    }
+  }
+}
 .agents {
   --reading-font-size: 18px;
   --reading-line-height: 1.5;

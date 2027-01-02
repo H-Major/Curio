@@ -13,15 +13,15 @@ const commits = [
   { hash: '84bbdf3', title: '铺设珊瑚礁关卡', author: 'Alex' },
 ];
 const patch = `@@ -1,7 +1,8 @@
- const BUBBLE = 25
-+const CAPACITY = 100
+ const AIR = 25
++const MAX = 100
 
- export function refill(oxygen: number) {
--  return oxygen + BUBBLE
-+  return Math.min(CAPACITY, oxygen + BUBBLE)
+ export function refill(o2 = 0) {
+-  return o2 + AIR
++  return Math.min(MAX, o2 + AIR)
  }
 
- export function breathe(oxygen: number) {`;
+ export function breathe(o2 = 0) {`;
 const sources: Record<string, string> = {
   'src/search.ts': `export async function search(
   q: string,
@@ -44,15 +44,15 @@ export function dive(
     ? refill(oxygen)
     : breathe(oxygen)
 }`,
-  'src/oxygen.ts': `const BUBBLE = 25
-const CAPACITY = 100
+  'src/oxygen.ts': `const AIR = 25
+const MAX = 100
 
-export function refill(oxygen: number) {
-  return Math.min(CAPACITY, oxygen + BUBBLE)
+export function refill(o2 = 0) {
+  return Math.min(MAX, o2 + AIR)
 }
 
-export function breathe(oxygen: number) {
-  return Math.max(0, oxygen - 1)
+export function breathe(o2 = 0) {
+  return Math.max(0, o2 - 1)
 }`,
   'tests/oxygen.test.ts': `import { expect, it } from 'vitest'
 import { breathe, refill } from '../src/oxygen'
@@ -129,7 +129,7 @@ function output(state?: DemoState) {
     prompt +
     (tools?.command ?? '') +
     (tools?.passed
-      ? '\r\n\r\n \x1b[32m✓ tests/oxygen.test.ts (3 tests) 18ms\x1b[0m\r\n   ✓ adds 25 per bubble\r\n   ✓ caps oxygen at 100\r\n   ✓ stops at zero\r\n\r\n Test Files  1 passed (1)\r\n Tests       3 passed (3)\r\n\r\n' +
+      ? '\r\n\r\n \x1b[32m✓ tests/oxygen.test.ts (3 tests)\x1b[0m\r\n   ✓ adds 25 per bubble\r\n   ✓ caps oxygen at 100\r\n   ✓ stops at zero\r\n\r\n Test Files  1 passed (1)\r\n Tests       3 passed (3)\r\n\r\n' +
         prompt
       : '')
   );
@@ -198,7 +198,7 @@ export function demoTransport(state: Ref<DemoState | undefined>): CurioTransport
         {
           id: 'shell',
           command: 'zsh',
-          path: '/Users/mia/Projects/' + stories.tools.local.name,
+          path: '~/' + stories.tools.local.name,
           run_id: null,
           exit_code: null,
         },

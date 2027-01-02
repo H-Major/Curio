@@ -43,7 +43,7 @@ export const highlights = [
   },
   {
     id: 'tools',
-    title: '远程查看文件、运行命令',
+    title: '随时查看文件、运行命令',
     subtitle: 'Curio 内置文件管理器、编辑器、终端和 Git 工具，从手机、平板或电脑都能远程查看文件、修改代码、运行命令。',
     description: '在右侧栏查看潜艇游戏的氧气补给代码，运行测试，核对 Git 差异并引用关卡设计。',
     component: ToolsShowcase,
