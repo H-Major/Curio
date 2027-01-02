@@ -116,7 +116,9 @@ watch(
 }
 @media (prefers-reduced-motion: no-preference) {
   .handset {
-    transition: right 550ms var(--ease-standard);
+    transition:
+      top 550ms var(--ease-standard),
+      right 550ms var(--ease-standard);
   }
 }
 @container (width < 860px) {
@@ -136,18 +138,20 @@ watch(
   .computer-crop {
     position: absolute;
     inset: 0;
-    mask-image: linear-gradient(to right, black 66%, transparent);
+    mask-image: linear-gradient(to right, black max(66%, 260px), transparent);
   }
   .computer {
     --preview-scale: 0.8;
     left: 4%;
   }
   .handset {
-    top: calc(164px * var(--preview-scale));
+    /* Leave the computer's open device menu above the phone. */
+    top: 228px;
     right: -10%;
     --preview-scale: 0.83;
   }
   .focus .handset {
+    top: calc(116px * var(--preview-scale));
     right: 4%;
   }
 }
