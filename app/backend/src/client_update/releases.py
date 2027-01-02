@@ -16,6 +16,7 @@ PACKAGES = {
     ("linux-x64", "appimage"): "linux-x86_64.AppImage",
     ("linux-x64", "deb"): "linux-amd64.deb",
     ("linux-x64", "tar-gz"): "linux-x86_64.tar.gz",
+    ("linux-arm64", "tar-gz"): "linux-arm64.tar.gz",
 }
 
 
@@ -40,7 +41,7 @@ def version_tuple(value):
 
 
 def upgrade_notes(release):
-    # Release bodies start with the six download buttons. Show the migration
+    # Release bodies start with the download buttons. Show the migration
     # paragraph under the version heading, never raw badge URLs in a dialog.
     body = release.get("body") or ""
     heading = "## [" + release["tag_name"][1:] + "]"

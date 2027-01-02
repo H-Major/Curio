@@ -1,6 +1,7 @@
 package site
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -18,7 +19,7 @@ var introVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 
 var introPackages = [...]string{
 	"windows-x64-setup.exe", "windows-x64-portable.zip", "macos-arm64.dmg",
-	"linux-amd64.deb", "linux-x86_64.AppImage", "linux-x86_64.tar.gz",
+	"linux-amd64.deb", "linux-x86_64.AppImage", "linux-x86_64.tar.gz", "linux-arm64.tar.gz",
 }
 
 type githubRelease struct {
@@ -42,6 +43,9 @@ func (r githubRelease) completeVersion() string {
 		return ""
 	}
 	for _, suffix := range introPackages {
+		if suffix == "linux-arm64.tar.gz" && compareRelease(version, "0.5.13") <= 0 {
+			continue
+		}
 		name := "Curio-" + version + "-" + suffix
 		url := "https://github.com/H-Major/Curio/releases/download/" + r.Tag + "/" + name
 		found := false
@@ -101,28 +105,34 @@ func (s *Site) OnRelease(notify func(string)) {
 	s.onRelease = notify
 }
 
-// The poll may have started before a push. Serialize the comparison and both
-// writes so that delayed responses cannot roll the page back, even on restart.
+// Compare validated three-part versions without machine integer limits.
+func compareRelease(version, previous string) int {
+	current := strings.Split(previous, ".")
+	for i, part := range strings.Split(version, ".") {
+		a, b := strings.TrimLeft(part, "0"), strings.TrimLeft(current[i], "0")
+		if n := cmp.Compare(len(a), len(b)); n != 0 {
+			return n
+		}
+		if n := strings.Compare(a, b); n != 0 {
+			return n
+		}
+	}
+	return 0
+}
+
+// A delayed poll must never overwrite a newer push, including after restart.
 func (s *Site) storeIntro(path, version string) error {
 	s.introMu.Lock()
 	defer s.introMu.Unlock()
-	current := strings.Split(s.IntroVersion(), ".")
-	for i, part := range strings.Split(version, ".") {
-		a, b := strings.TrimLeft(part, "0"), strings.TrimLeft(current[i], "0")
-		if a == b {
-			continue
-		}
-		if len(a) < len(b) || (len(a) == len(b) && a < b) {
-			return nil
-		}
-		if err := replaceFile(path, []byte(version)); err != nil {
-			return err
-		}
-		s.intro.Store(&version)
-		if s.onRelease != nil {
-			s.onRelease(version)
-		}
-		break
+	if compareRelease(version, s.IntroVersion()) <= 0 {
+		return nil
+	}
+	if err := replaceFile(path, []byte(version)); err != nil {
+		return err
+	}
+	s.intro.Store(&version)
+	if s.onRelease != nil {
+		s.onRelease(version)
 	}
 	return nil
 }

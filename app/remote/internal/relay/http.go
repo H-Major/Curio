@@ -59,7 +59,7 @@ func static(w http.ResponseWriter, r *http.Request, dataDir, version string) {
 		if e != nil || len(b) == 0 {
 			b, e = ui.ReadFile("portal/index.html")
 		}
-		// Bind the title and all six links to one snapshot before computing the ETag.
+		// Bind the title and all download links to one snapshot before computing the ETag.
 		title := `<title data-curio-release="` + version + `">Curio·v` + version + `</title>`
 		b = introTitle.ReplaceAllLiteral(b, []byte(title))
 	default:
