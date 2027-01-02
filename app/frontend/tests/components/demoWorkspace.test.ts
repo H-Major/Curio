@@ -1,6 +1,6 @@
 /// <reference types="vitest/jsdom" />
 import { mobileViewport } from '../mobileViewport';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { initialScene } from '@/components/intro/previewTour';
 import { mountDemo } from '@/demo/mount';
@@ -131,6 +131,47 @@ it('隔离工作区用真实侧栏、消息和输入框呈现合成会话，未�
   }
 });
 
+it('首次使用演示保留一键安装入口，侧栏展示同一批导入会话', async () => {
+  const frame = document.createElement('iframe') as DemoFrame;
+  document.body.append(frame);
+  const scene = initialScene();
+  const html = document.documentElement;
+  const original = [html.className, html.lang];
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  async function render(firstUse: NonNullable<DemoState['firstUse']>) {
+    frame.renderDemo!({ scene, localOnly: true, firstUse });
+    await nextTick();
+  }
+  try {
+    await mountDemo(frame);
+    await render({ page: 'connections', download: 0 });
+    const root = document.getElementById('root')!;
+    expect(root.querySelector('[data-first-install]')).not.toBeNull();
+    await render({ page: 'connections', download: 52 });
+    expect(root.querySelector('progress')?.value).toBe(0.52);
+    await render({ page: 'projects', download: 'installed' });
+    root.querySelector<HTMLButtonElement>('.session-button')!.click();
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    const names = [...document.querySelectorAll('.session-list .name')].map((row) =>
+      row.textContent!.trim(),
+    );
+    expect(names.length).toBeGreaterThan(1);
+    await render({ page: 'sidebar', download: 'installed' });
+    const chats = root.querySelectorAll('.project-block [data-branch-id]');
+    expect(chats).toHaveLength(names.length);
+    names.forEach((name, i) => expect(chats[i].textContent).toContain(name));
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    frame.disposeDemo?.();
+    frame.remove();
+    document.getElementById('root')?.remove();
+    [html.className, html.lang] = original;
+    vi.unstubAllGlobals();
+  }
+});
+
 it.each([
   ['https://chat.curio.net.cn/', 'https://link.curio.net.cn/connect'],
   ['http://chat.curio.net.cn:8080/', 'https://link.curio.net.cn/connect'],
@@ -242,7 +283,9 @@ it('介绍页默认使用中文，在普通与体验模式下均独立渲染且�
     const list = normal.get('#harnesses .harness-list');
     expect(list.findAll('li').map((item) => item.text())).toEqual(names);
     expect(list.findAll('.harness-icon')).toHaveLength(4);
-    expect(normal.find('#harnesses iframe').exists()).toBe(false);
+    const onboarding = normal.get('#harnesses .subtitle + figure[data-scene="first-use"]');
+    expect(onboarding.get('iframe').attributes('inert')).toBeDefined();
+    expect(onboarding.text()).toBe('');
     expect(normal.findAll('#faq details')).toHaveLength(7);
     expect(normal.findAll('main > section').map((section) => section.attributes('id'))).toEqual([
       undefined,
@@ -276,6 +319,7 @@ it('介绍页默认使用中文，在普通与体验模式下均独立渲染且�
   });
   try {
     await vi.dynamicImportSettled();
+    expect(demo.find('#harnesses figure').exists()).toBe(false);
     expect(demo.get('.masthead .action[href="#download"]').text()).toBe('下载');
     expect(demo.findAll('.masthead button').map((button) => button.text())).toEqual(['EN']);
     expect(demo.get('footer a[href="#download"]').text()).toBe('下载体验Curio');
@@ -307,7 +351,7 @@ it('手机保留三问和下方切换按钮，跨过断点后桌面预览前置�
       expect(page.find('.intro-invitation').exists()).toBe(true);
       expect(page.find('#harnesses + #preview > h2').exists()).toBe(true);
       expect(page.find('#preview .stage + .device-switch').exists()).toBe(true);
-      expect(page.find('#harnesses .handset iframe').exists()).toBe(false);
+      expect(page.find('#harnesses .computer iframe').exists()).toBe(true);
     };
     checkPhone();
     expect(page.find('#preview .handset').exists()).toBe(true);
@@ -329,7 +373,7 @@ it('手机保留三问和下方切换按钮，跨过断点后桌面预览前置�
         expect(page.find('.intro-questions, #preview h2').exists()).toBe(false);
         expect(page.find('.hero + #preview + #devices').exists()).toBe(true);
         expect(page.find('#preview .device-switch + .stage').exists()).toBe(true);
-        expect(page.find('#harnesses .computer iframe').exists()).toBe(false);
+        expect(page.find('#harnesses .computer iframe').exists()).toBe(true);
       }
     }
   } finally {

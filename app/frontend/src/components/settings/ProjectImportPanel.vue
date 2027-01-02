@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue';
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
 import { useLayer } from '@/remote/controller';
@@ -14,6 +15,8 @@ import { harnessLabel } from '@/lib/harnessLabel';
 import { problem, useDevelopment, type ImportCandidate } from '@/lib/development';
 import { useProjectStore } from '@/stores/project';
 import ProjectSourceOrder from './ProjectSourceOrder.vue';
+
+const tr = useDisplayText();
 
 const SessionImportDialog = defineAsyncComponent(
   () => import('@/components/development/SessionImportDialog.vue'),
@@ -187,18 +190,22 @@ async function submit() {
     :class="firstUse ? 'h-full py-4 sm:py-8' : 'h-[calc(100dvh-12rem)] min-h-96'"
     :aria-label="firstUse ? '首次导入项目' : '导入项目'"
   >
-    <h1 v-if="firstUse" class="mb-2 text-xl font-semibold tracking-tight">导入项目</h1>
+    <h1 v-if="firstUse" class="mb-2 text-xl font-semibold tracking-tight">{{ tr('导入项目') }}</h1>
     <p class="mb-4 text-sm text-[var(--text-secondary)]">
-      点击顶部 Harness 筛选项目，拖动调整命名优先级。
+      {{ tr('点击顶部 Harness 筛选项目，拖动调整命名优先级。') }}
     </p>
     <ProjectSourceOrder v-model:order="order" v-model:filter="filter" :disabled="busy" />
     <div class="my-2 flex items-center justify-between gap-2">
       <p class="mr-auto text-xs text-[var(--text-secondary)]" aria-live="polite">
-        共 {{ rows.length }} 个目录，已选 {{ checked.length }} 个
+        {{
+          tr('共 {total} 个目录，已选 {selected} 个')
+            .replace('{total}', String(rows.length))
+            .replace('{selected}', String(checked.length))
+        }}
       </p>
       <slot name="refresh" :busy="busy" />
       <Button variant="ghost" size="sm" :disabled="busy || !rows.length" @click="toggleAll">
-        {{ all ? '取消全选' : '全选' }}
+        {{ tr(all ? '取消全选' : '全选') }}
       </Button>
     </div>
     <slot />
@@ -208,10 +215,10 @@ async function submit() {
       <div
         class="project-grid sticky top-0 z-10 hidden items-center bg-[var(--bg-canvas)] pb-2 text-xs text-[var(--text-muted)] @2xl:grid"
       >
-        <span class="pl-7">项目名称（可选）</span>
-        <span>项目目录</span>
+        <span class="pl-7">{{ tr('项目名称（可选）') }}</span>
+        <span>{{ tr('项目目录') }}</span>
         <span>Harness</span>
-        <span>会话</span>
+        <span>{{ tr('会话') }}</span>
       </div>
       <article
         v-for="row in visible"
@@ -309,7 +316,9 @@ async function submit() {
             :title="row.path"
             @click="selectSessions(row)"
           >
-            {{ row.count ? '导入会话（' + row.count + '）' : '导入会话' }}
+            {{
+              row.count ? tr('导入会话（{n}）').replace('{n}', String(row.count)) : tr('导入会话')
+            }}
           </Button>
         </div>
       </article>
@@ -317,9 +326,13 @@ async function submit() {
     </div>
     <p v-if="error" role="alert" class="mt-3 text-sm text-[var(--status-danger)]">{{ error }}</p>
     <p v-else class="mt-3 text-xs text-[var(--text-secondary)]">
-      导入后直接使用原目录。<template v-if="firstUse"
-        >稍后也可在「设置 → 导入项目」中添加。</template
-      >
+      {{
+        tr(
+          firstUse
+            ? '导入后直接使用原目录。稍后也可在「设置 → 导入项目」中添加。'
+            : '导入后直接使用原目录。',
+        )
+      }}
     </p>
     <div class="mt-4 flex items-center justify-end gap-3">
       <Button
@@ -328,14 +341,17 @@ async function submit() {
         class="h-11 flex-1 rounded-xl"
         :disabled="busy"
         @click="emit('finish')"
-        >不导入</Button
+        >{{ tr('不导入') }}</Button
       >
       <Button
         :class="firstUse ? 'h-11 flex-1 rounded-xl' : 'min-w-28'"
         :disabled="busy || !checked.length"
         @click="submit"
       >
-        {{ importer.progress || (submitting ? '正在核对…' : '导入（' + checked.length + '）') }}
+        {{
+          importer.progress ||
+          (submitting ? '正在核对…' : tr('导入（{n}）').replace('{n}', String(checked.length)))
+        }}
       </Button>
     </div>
     <SessionImportDialog

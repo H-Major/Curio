@@ -1,5 +1,13 @@
 // Keep the tour's vocabulary outside production controls.
 const selectors: Record<string, string> = {
+  detected: '.welcome .harness-status',
+  connection: '.welcome li:nth-child(2) .harness-status',
+  install: '[data-first-install]',
+  projects: '[data-first-projects]',
+  sessions: '.project-list .session-button',
+  selectAll: '[role="dialog"] .recent-picker + button',
+  confirm: '.curio-modal-panel > :last-child button:last-child',
+  importBatch: '.project-list ~ div:last-of-type button:last-child',
   source: '.sidebar-row[data-branch-id="source"]',
   client: '.sidebar-row[data-branch-id="client"]',
   drawer: '[data-sidebar-trigger]',

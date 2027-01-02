@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
 import { ref } from 'vue';
 import { GripVertical } from 'lucide-vue-next';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import { harnessLabel } from '@/lib/harnessLabel';
 import Button from '@/components/ui/Button.vue';
+
+const tr = useDisplayText();
 
 defineProps<{ disabled: boolean }>();
 const order = defineModel<string[]>('order', { required: true });
@@ -60,7 +63,7 @@ function end(e: PointerEvent) {
       :aria-pressed="filter === 'all'"
       :variant="filter === 'all' ? 'subtle' : 'ghost'"
       @click="filter = 'all'"
-      >全部</Button
+      >{{ tr('全部') }}</Button
     >
     <div
       ref="strip"

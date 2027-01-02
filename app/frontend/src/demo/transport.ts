@@ -1,5 +1,6 @@
 import { watch, type Ref } from 'vue';
 import type { CurioTransport } from '@/api/transport';
+import { sessionIndex } from './firstUse';
 import type { DemoState } from './frame';
 import type { BranchAttachmentsResponse } from '@/types/api';
 import { stories } from '@/components/intro/conversation';
@@ -142,6 +143,12 @@ export function demoTransport(state: Ref<DemoState | undefined>): CurioTransport
     signal?: AbortSignal,
   ) {
     const { action, path = '', cursor = 0 } = body;
+    if (state.value?.firstUse && operation === '/development/sessions/list') {
+      return {
+        sessions: sessionIndex((text) => translateIntro(text, !!state.value?.english)),
+        unavailable: [],
+      };
+    }
     if (operation === '/development/files') {
       const files = state.value?.tools ? diveFiles : previewFiles;
       const changes = state.value?.tools ? diveChanges : previewChanges;

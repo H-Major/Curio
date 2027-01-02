@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
 import { computed, ref } from 'vue';
 import { Check, ChevronDown } from 'lucide-vue-next';
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
@@ -6,6 +7,8 @@ import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 import { useDevicePreferences } from '@/lib/devicePreferences';
 import { useLayer } from '@/remote/controller';
+
+const tr = useDisplayText();
 
 const props = defineProps<{ disabled: boolean }>();
 const emit = defineEmits<{ select: [count: number] }>();
@@ -48,7 +51,7 @@ function apply(n: number | null) {
       :disabled="disabled"
       @click="apply(count)"
     >
-      <span class="truncate">选最近 {{ count }} 条</span>
+      <span class="truncate">{{ tr('选最近 {n} 条').replace('{n}', String(count)) }}</span>
     </Button>
     <PopoverRoot :open="open" @update:open="changeOpen">
       <PopoverTrigger as-child>

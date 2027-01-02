@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { provideIntroLanguage } from '@/components/intro/language';
 
-import { inject, reactive, ref, watch } from 'vue';
+import { inject, onMounted, reactive, ref, watch } from 'vue';
 import type { Component } from 'vue';
 import { useIntroMotion } from './useIntroMotion';
 import { highlights, introQuestions, introRelease, modelIcons } from './content';
@@ -10,6 +10,7 @@ import githubMark from '@/components/intro/github-invertocat-white.svg';
 import IntroCopy from './IntroCopy.vue';
 import IntroSky from '@/components/intro/IntroSky.vue';
 import IntroAuthor from '@/components/intro/IntroAuthor.vue';
+import FirstUseShowcase from '@/components/intro/FirstUseShowcase.vue';
 import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
 import { harnesses } from '@/components/intro/harnesses';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
@@ -31,6 +32,13 @@ const previewMobile = ref(props.initialMobile);
 const switched = ref(false);
 watch(() => props.layout, () => { switched.value = true; }, { once: true });
 const expanded = reactive(new Set<string>());
+
+// The browser may resolve a shared fragment before the async layout is mounted.
+onMounted(() => {
+  if (location.hash === '#first-use') {
+    document.getElementById('first-use')?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }
+});
 
 function rememberQuestion(title: string, event: Event) {
   if ((event.target as HTMLDetailsElement).open) expanded.add(title);
@@ -188,6 +196,15 @@ function rememberQuestion(title: string, event: Event) {
               <span>{{ tr('更多 Harness 适配中') }}</span>
             </template>
           </p>
+          <figure
+            v-if="!demo"
+            id="first-use"
+            data-scene="first-use"
+            role="img"
+            :aria-label="tr('首次使用时自动识别 Harness 和连接，一键安装 OpenCode，导入项目和会话后在侧栏查看。')"
+          >
+            <FirstUseShowcase :playing="playingScenes.has('first-use')" inert />
+          </figure>
         </section>
       </template>
       <template #preview="{ controlsAbove }">
@@ -295,8 +312,8 @@ function rememberQuestion(title: string, event: Event) {
               v-for="item in questions"
               :key="item.title"
               :open="expanded.has(item.title)"
-              @toggle="rememberQuestion(item.title, $event)"
               class="group border-b border-white/12 first-of-type:border-t"
+              @toggle="rememberQuestion(item.title, $event)"
             >
               <summary class="flex cursor-pointer items-center justify-between gap-6 py-5 font-medium text-balance">
                 {{ tr(item.title) }}
@@ -345,7 +362,8 @@ function rememberQuestion(title: string, event: Event) {
   padding-bottom: env(safe-area-inset-bottom);
   --section-gap: clamp(5rem, 10vw, 9rem);
 }
-.overview main > :deep(section[id]) {
+.overview main > :deep(section[id]),
+#first-use {
   scroll-margin-top: var(--intro-offset, 6rem);
 }
 .masthead {
@@ -564,7 +582,13 @@ h1 {
 .highlight h2 {
   padding-inline: 1rem;
 }
-.highlight figure {
+#harnesses figure {
+  --figure-gap: clamp(1.5rem, 4vw, 2.5rem);
+  max-width: 824px;
+  margin-inline: auto;
+}
+.highlight figure,
+#harnesses figure {
   position: relative;
   isolation: isolate;
   margin-top: var(--figure-gap);
@@ -575,7 +599,8 @@ h1 {
   user-select: none;
   container-type: inline-size;
 }
-.highlight figure::before {
+.highlight figure::before,
+#harnesses figure::before {
   content: '';
   position: absolute;
   z-index: -1;

@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
 import { ChevronDown } from 'lucide-vue-next';
+
+const tr = useDisplayText();
 
 defineOptions({ inheritAttrs: false });
 defineProps<{ field?: string; open: boolean; value: string }>();
@@ -7,7 +10,7 @@ defineProps<{ field?: string; open: boolean; value: string }>();
 
 <template>
   <span v-if="field" class="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
-    {{ field }}
+    {{ tr(field) }}
   </span>
   <button
     v-bind="$attrs"

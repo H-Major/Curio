@@ -17,7 +17,7 @@ function seed(pinia: Pinia, rows: ReturnType<typeof directoryRows>) {
   projects.projects = rows.map((row) => row.project);
   projects.order.chats = [];
   for (const { project, trees: list } of rows) {
-    projects.sidebar.projects[project.id] = { open: true, limit: 6 };
+    projects.sidebar.projects[project.id] = { open: list.length > 0, limit: 6 };
     projects.order[project.id] = list.map((t) => t.id);
     for (const tree of list) {
       projects.draftRoots[tree.id] = false;
@@ -57,8 +57,9 @@ export function provideDemoDirectory(snapshot: () => DemoState, story: Story) {
     const { sent, replied, read, done } = snapshot().scene;
     return [sent, replied, read, done].join();
   });
-  const rows = ref(directoryRows(story, snapshot().scene, tr));
-  watch(activityKey, () => (rows.value = directoryRows(story, snapshot().scene, tr)));
+  const readRows = () => directoryRows(story, snapshot().scene, tr, !!snapshot().firstUse);
+  const rows = ref(readRows());
+  watch(activityKey, () => (rows.value = readRows()));
   const owners = machines.value.map((machine, i) => {
     const pinia = createPinia();
     disableDevicePersistence(pinia);

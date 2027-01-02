@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
 import { computed, nextTick, ref } from 'vue';
 import { ChevronLeft, FolderCode } from 'lucide-vue-next';
 import RecentSessionPicker from './RecentSessionPicker.vue';
@@ -17,6 +18,8 @@ import {
 import { harnessLabel } from '@/lib/harnessLabel';
 import { useSettingsStore } from '@/stores/settings';
 import type { Project, ModelCapability } from '@/types/api';
+
+const tr = useDisplayText();
 
 const props = defineProps<{ project: Project | PendingProject; open: boolean }>();
 const emit = defineEmits<{ close: []; minimize: []; confirm: [ids: string[]] }>();
@@ -112,7 +115,7 @@ function displayTime(stamp: string) {
   if (!Number.isFinite(date.getTime()) || !date.getTime()) return '—';
   const day = date.toDateString();
   if (day === today.toDateString() || day === yesterday.toDateString())
-    return (day === today.toDateString() ? '今天 ' : '昨天 ') + clock.format(date);
+    return tr(day === today.toDateString() ? '今天' : '昨天') + ' ' + clock.format(date);
   return (date.getFullYear() === today.getFullYear() ? dayOnly : dateWithYear).format(date);
 }
 </script>
@@ -127,7 +130,7 @@ function displayTime(stamp: string) {
   >
     <template #header>
       <div class="flex min-w-0 items-center gap-4">
-        <h2 class="shrink-0 text-lg font-semibold">导入会话</h2>
+        <h2 class="shrink-0 text-lg font-semibold">{{ tr('导入会话') }}</h2>
         <div
           class="flex min-w-0 items-center gap-1.5 text-[13px] text-[var(--text-secondary)]"
           :title="'path' in project ? project.path : project.development?.path"
@@ -148,7 +151,7 @@ function displayTime(stamp: string) {
             :aria-pressed="filter === 'all'"
             :variant="filter === 'all' ? 'subtle' : 'ghost'"
             @click="selectFilter('all')"
-            >全部</Button
+            >{{ tr('全部') }}</Button
           >
           <Button
             v-for="id in sources"
@@ -174,9 +177,11 @@ function displayTime(stamp: string) {
           <div
             class="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 py-1.5 text-xs text-[var(--text-secondary)]"
           >
-            <span v-if="selectedHere === selected.size" aria-live="polite"
-              >共 {{ visible.length }} 个会话，已选 {{ selected.size }} 个</span
-            >
+            <span v-if="selectedHere === selected.size" aria-live="polite">{{
+              tr('共 {total} 个会话，已选 {selected} 个')
+                .replace('{total}', String(visible.length))
+                .replace('{selected}', String(selected.size))
+            }}</span>
             <span v-else aria-live="polite"
               >本页已选 {{ selectedHere }} / {{ visible.length }}，合计 {{ selected.size }} 个</span
             >
@@ -191,7 +196,7 @@ function displayTime(stamp: string) {
                 class="[@media(pointer:coarse)]:h-11"
                 :disabled="!!progress || !eligible.length"
                 @click="toggleAll"
-                >{{ all ? '取消全选' : '全选' }}</Button
+                >{{ tr(all ? '取消全选' : '全选') }}</Button
               >
             </div>
           </div>
@@ -205,10 +210,10 @@ function displayTime(stamp: string) {
             >
               <span></span>
               <span v-if="filter === 'all'" class="source"
-                ><span class="wide">Harness</span><span class="narrow">来源</span></span
+                ><span class="wide">Harness</span><span class="narrow">{{ tr('来源') }}</span></span
               >
-              <span>会话名称</span><span class="rounds">轮数</span
-              ><span class="when">最后活动</span>
+              <span>{{ tr('会话名称') }}</span><span class="rounds">{{ tr('轮数') }}</span
+              ><span class="when">{{ tr('最后活动') }}</span>
             </div>
             <article
               v-for="row in visible"
@@ -321,16 +326,16 @@ function displayTime(stamp: string) {
         role="status"
         class="mr-auto text-xs text-[var(--text-secondary)]"
         :class="{ 'max-[380px]:sr-only': pending }"
-        >{{ pending ? '随项目一起导入' : progress }}</span
+        >{{ pending ? tr('随项目一起导入') : progress }}</span
       >
       <Button variant="outline" class="min-w-20 rounded-xl" @click="dismiss">{{
-        progress ? '收起' : '取消'
+        tr(progress ? '收起' : '取消')
       }}</Button>
       <Button
         class="min-w-28 rounded-xl enabled:bg-[var(--text-primary)] enabled:text-[var(--bg-canvas)] enabled:hover:bg-[var(--text-secondary)]"
         :disabled="!canSubmit"
         @click="submit"
-        >{{ pending ? '确定' : '导入（' + selected.size + '）' }}</Button
+        >{{ pending ? tr('确定') : '导入（' + selected.size + '）' }}</Button
       >
     </template>
   </Dialog>
