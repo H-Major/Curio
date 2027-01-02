@@ -506,7 +506,15 @@ export function action(op, id, d, { modal, apply, navigate }) {
   if (op === "issue") {
     const form = modal(
       "生成邀请码",
-      num("生成数量", "Count", 1, 1000) +
+      select("生成方式", "Mode", { random: "随机生成", custom: "自定义" }) +
+        num("生成数量", "Count", 1, 1000) +
+        field(
+          "自定义邀请码（1～128 个字符，区分大小写）",
+          "CustomCode",
+          "",
+          "text",
+          'required autocomplete="off" autocapitalize="off" spellcheck="false"',
+        ) +
         num("每码可用次数", "MaxUses", 1) +
         num("有效天数", "days", 7, 36500) +
         select("套餐", "Plan", planOptions(d), "default") +
@@ -514,18 +522,30 @@ export function action(op, id, d, { modal, apply, navigate }) {
         field("批次", "Batch", "", "text", 'maxlength="128"') +
         field("备注", "Note", "", "text", 'maxlength="256"'),
       "生成",
-      (f) =>
-        apply({
-          ...f,
+      ({ Mode, Count, CustomCode, MaxUses, days, ...rest }) => {
+        const custom = Mode === "custom";
+        const code = CustomCode?.trim();
+        if (custom && (!code || [...code].length > 128 || /\p{Cc}/u.test(code)))
+          throw new Error("请输入 1～128 个字符，不能包含控制字符。");
+        return apply({
+          ...rest,
           Op: "invite issue",
-          Count: +f.Count,
-          MaxUses: +f.MaxUses,
-          TTL: +f.days * 86400000000000,
-          days: undefined,
-        }),
+          Count: custom ? 1 : +Count,
+          ...(custom ? { CustomCode: code } : {}),
+          MaxUses: +MaxUses,
+          TTL: +days * 86400000000000,
+        });
+      },
     );
-    form.oninput = () => showQuota(form, d);
-    showQuota(form, d);
+    const sync = () => {
+      const { Mode, Count, CustomCode } = form.elements;
+      const custom = Mode.value === "custom";
+      Count.disabled = Count.closest("label").hidden = custom;
+      CustomCode.disabled = CustomCode.closest("label").hidden = !custom;
+      showQuota(form, d);
+    };
+    form.oninput = sync;
+    sync();
     return;
   }
   if (op === "invite") {

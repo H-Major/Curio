@@ -65,6 +65,11 @@ async function request(op, input = {}) {
     start("登录已过期，请重新登录");
     throw new Error("登录已过期");
   }
+  if (response.status === 422 && input.Command?.Op === "invite issue") {
+    const body = await response.json();
+    if (body.code === "INVITE_TAKEN")
+      throw new Error("这个邀请码已创建过，作废后也不能复用。请换一个。");
+  }
   const messages = {
     403:
       op === "register"

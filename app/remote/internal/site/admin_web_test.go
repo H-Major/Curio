@@ -386,3 +386,43 @@ func TestRegistrationMigrationAndUnlimited(t *testing.T) {
 		t.Fatal("token mode not restored")
 	}
 }
+
+func TestAdminCustomInvitation(t *testing.T) {
+	s, path := fixture(t, "invite_code")
+	require(t, s.startManagement(path, io.Discard, false))
+	revision := int64(0)
+	issue := func(code *string, count int) (any, error) {
+		return s.apply(adminInput{Revision: &revision, Command: command{Op: "invite issue", Plan: "default", MaxUses: 1, Count: count, CustomCode: code}})
+	}
+	for _, v := range []string{"", "  ", "a\nb", strings.Repeat("🎉", 129)} {
+		if _, err := issue(&v, 1); !errors.Is(err, errInvalid) {
+			t.Fatalf("invalid code: %v", err)
+		}
+	}
+	code := "欢迎 Ab🎉" + strings.Repeat("星", 122)
+	padded := "　" + code + " "
+	if _, err := issue(&padded, 2); !errors.Is(err, errInvalid) {
+		t.Fatalf("custom batch: %v", err)
+	}
+	result, err := issue(&padded, 1)
+	require(t, err)
+	issued := result.([]map[string]string)[0]
+	if issued["code"] != code {
+		t.Fatal("unexpected code")
+	}
+	_, _, err = s.enroll(randomEnrollment(code), "local")
+	require(t, err)
+	revision += 2
+	_, err = s.apply(adminInput{Revision: &revision, Command: command{Op: "invite revoke", ID: issued["id"]}})
+	require(t, err)
+	revision++
+	if _, err = issue(&code, 1); !errors.Is(err, errInviteTaken) {
+		t.Fatalf("duplicate: %v", err)
+	}
+	batch, err := issue(nil, 2)
+	require(t, err)
+	random := batch.([]map[string]string)
+	if len(random) != 2 || random[0]["code"] == random[1]["code"] {
+		t.Fatal("invalid random batch")
+	}
+}

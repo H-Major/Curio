@@ -11,13 +11,16 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
 
 type command struct {
 	Op, ID, Batch, Plan, Note string
-	Password                  string `json:",omitempty"`
+	CustomCode                *string `json:",omitempty"`
+	Password                  string  `json:",omitempty"`
 	Count, MaxUses, Slots     int
 	Monthly, Rate             int64
 	Daily, NormalRate         *int64 // nil preserves the value on partial account edits.
@@ -50,6 +53,13 @@ func (s *Site) issue(c command) ([]map[string]string, error) {
 	if !publicPlan.MatchString(c.Plan) || c.Count < 1 || c.Count > 10000 || c.MaxUses < 1 || len(c.Batch) > 128 || len(c.Note) > 256 || c.TTL < 0 {
 		return nil, errInvalid
 	}
+	var custom string
+	if c.CustomCode != nil {
+		custom = strings.TrimFunc(*c.CustomCode, func(r rune) bool { return unicode.IsSpace(r) || r == '\uFEFF' })
+		if c.Count != 1 || custom == "" || utf8.RuneCountInString(custom) > 128 || strings.IndexFunc(custom, unicode.IsControl) >= 0 {
+			return nil, errInvalid
+		}
+	}
 	var output []map[string]string
 	var expiry sql.NullInt64
 	now := s.now()
@@ -58,11 +68,19 @@ func (s *Site) issue(c command) ([]map[string]string, error) {
 	}
 	err := transaction(s.db, func(tx *sql.Tx) error {
 		for i := 0; i < c.Count; i++ {
-			id, code := uuid.NewString(), newInvitation()
-			_, err := tx.Exec(`INSERT INTO invites(id,digest,batch,note,plan_id,max_uses,expires_at,created_at)
-                VALUES(?,?,?,?,?,?,?,?)`, id, digest("invite", code), c.Batch, c.Note, c.Plan, c.MaxUses, expiry, now.Unix())
+			id, code := uuid.NewString(), custom
+			if code == "" {
+				code = newInvitation()
+			}
+			res, err := tx.Exec(`INSERT INTO invites(id,digest,batch,note,plan_id,max_uses,expires_at,created_at)
+                VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(digest) DO NOTHING`, id, digest("invite", code), c.Batch, c.Note, c.Plan, c.MaxUses, expiry, now.Unix())
 			if err != nil {
 				return err
+			}
+			if n, err := res.RowsAffected(); err != nil {
+				return err
+			} else if n == 0 {
+				return errInviteTaken
 			}
 			output = append(output, map[string]string{"id": id, "code": code})
 		}

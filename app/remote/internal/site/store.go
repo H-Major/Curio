@@ -166,6 +166,7 @@ func (e enrollment) sum() []byte {
 }
 
 var (
+	errInviteTaken   = errors.New("invite already issued")
 	errInvalid       = errors.New("invalid request")
 	errDenied        = errors.New("admission denied")
 	errLogin         = errors.New("invalid login")

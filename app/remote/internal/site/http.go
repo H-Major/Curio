@@ -95,6 +95,8 @@ func jsonResponse(w http.ResponseWriter, status int, v any) {
 func (s *Site) failure(w http.ResponseWriter, err error) {
 	status, code := 503, "BUSY"
 	switch {
+	case errors.Is(err, errInviteTaken):
+		status, code = 422, "INVITE_TAKEN"
 	case errors.Is(err, errInvalid):
 		status, code = 422, "INVALID_REQUEST"
 	case errors.Is(err, errDenied):
