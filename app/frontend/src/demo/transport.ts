@@ -81,7 +81,10 @@ function modified(paths: string[]) {
   }));
 }
 const previewChanges = modified(['src/search.ts', 'tests/search.test.ts']);
-const diveChanges = modified(['src/oxygen.ts', 'tests/oxygen.test.ts']);
+const diveChanges = [
+  ...modified(['src/oxygen.ts']),
+  { path: 'tests/oxygen.test.ts', xy: '??', original_path: '' },
+];
 const previewFiles: Record<string, string[]> = {
   '': ['src', 'tests', 'index.html', 'package.json', 'README.md'],
   src: ['api.ts', 'search.ts', 'SearchPage.vue', 'styles.css'],
@@ -90,7 +93,7 @@ const previewFiles: Record<string, string[]> = {
 
 const diveFiles: Record<string, string[]> = {
   ...previewFiles,
-  src: ['dive.ts', 'oxygen.ts', 'Reef.vue', 'styles.css'],
+  src: ['auto-imports.d.ts', 'dive.ts', 'oxygen.ts', 'Reef.vue', 'styles.css'],
   tests: ['oxygen.test.ts'],
 };
 
@@ -125,7 +128,7 @@ function output(state?: DemoState) {
   const prompt = `\x1b[36m~/${stories.tools.local.name}\x1b[0m ❯ `;
   return (
     prompt +
-    'git status --short\r\n M src/oxygen.ts\r\n M tests/oxygen.test.ts\r\n\r\n' +
+    'git status --short\r\n M src/oxygen.ts\r\n?? tests/oxygen.test.ts\r\n\r\n' +
     prompt +
     (tools?.command ?? '') +
     (tools?.passed
@@ -166,7 +169,13 @@ export function demoTransport(state: Ref<DemoState | undefined>): CurioTransport
             revision: '1',
           };
         case 'tree_status':
-          return { repository: true, changes, ignored: [], truncated: false, revision: '1' };
+          return {
+            repository: true,
+            changes,
+            ignored: state.value?.tools ? ['src/auto-imports.d.ts'] : [],
+            truncated: false,
+            revision: '1',
+          };
         case 'status':
           return {
             revision: '1',
