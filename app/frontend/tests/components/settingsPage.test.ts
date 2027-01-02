@@ -693,7 +693,8 @@ it.each([false, true])('切换电脑的添加连接打开本机远程连接设�
     expect(switcher.attributes('aria-expanded')).toBe('false');
     await shell.get('[aria-label="添加电脑"]').trigger('click');
   }
-  const add = choices().at(-1)!;
+  expect(choices().at(-1)?.text()).toBe('通过手机/浏览器连接');
+  const add = choices().at(-2)!;
   expect(add.text()).toBe('添加连接');
   await add.trigger('click');
   const field = signedIn ? '[aria-label="启用远程连接"]' : 'input[aria-label="中转服务器网址"]';
