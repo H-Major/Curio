@@ -14,7 +14,7 @@ export type ExecutionStatusIcon =
   | 'terminal';
 
 export type ExecutionStatusTone = 'muted' | 'secondary' | 'danger' | 'warning';
-export type ExecutionStatusMotion = 'none' | 'pulse' | 'spin';
+export type ExecutionStatusMotion = 'none' | 'pulse' | 'spin' | 'wave';
 
 export interface ExecutionStatusHeader {
   icon: ExecutionStatusIcon;
@@ -145,7 +145,7 @@ export function resolveTurnStatus(input: TurnStatusInput): ResolvedTurnStatus {
       icon: 'dot',
       label: '正在思考',
       tone: 'muted',
-      motion: 'pulse',
+      motion: 'wave',
       live: true,
       showElapsed: true,
     };

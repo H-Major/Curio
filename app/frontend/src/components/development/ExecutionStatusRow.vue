@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import {
   AlertTriangle,
   Check,
@@ -90,7 +90,34 @@ const iconBoxClass = computed(() => [
   },
 ]);
 
-const labelClass = computed(() => ['font-medium', toneClass.value]);
+// 计时跨位时，新增字符接入当前一轮，已有字符按位置复用。
+let waveStart = 0;
+watch(
+  () => props.motion,
+  (motion) => {
+    if (motion === 'wave') waveStart = performance.now();
+  },
+  { immediate: true },
+);
+
+const vWavePhase = {
+  beforeMount(el: HTMLElement) {
+    el.style.setProperty('--elapsed', `${performance.now() - waveStart}ms`);
+  },
+};
+
+const wave = computed(() => {
+  if (props.motion !== 'wave') return null;
+  let index = 1; // 圆点占第 0 位，空格只留宽度。
+  function letters(text: string) {
+    return Array.from(text, (char) => ({ char, index: char === ' ' ? null : index++ }));
+  }
+  const label = letters(props.label);
+  const arrow = props.expandable ? index++ : null;
+  const meta = props.meta.map((item) => ({ separator: index++, letters: letters(item) }));
+  // 较长的状态行压缩间隔，为每轮末尾保留停顿。
+  return { label, arrow, meta, stagger: Math.min(98, 1650 / (index - 1)) };
+});
 </script>
 
 <template>
@@ -99,17 +126,29 @@ const labelClass = computed(() => ['font-medium', toneClass.value]);
     :class="rowTextClass"
     data-execution-status-row
   >
-    <button
-      v-if="expandable"
-      type="button"
-      class="-ml-1.5 block min-w-0 max-w-full flex-[1_1_10em] cursor-pointer rounded-md px-1.5 text-left transition-colors hover:bg-[var(--bg-subtle)]/60 hover:text-[var(--text-secondary)]"
-      :aria-expanded="expanded"
-      @click="emit('toggle')"
+    <component
+      :is="expandable ? 'button' : 'div'"
+      class="block min-w-0 max-w-full flex-[1_1_10em]"
+      :class="
+        expandable &&
+        '-ml-1.5 cursor-pointer rounded-md px-1.5 text-left transition-colors hover:bg-[var(--bg-subtle)]/60 hover:text-[var(--text-secondary)]'
+      "
+      :type="expandable ? 'button' : undefined"
+      :aria-expanded="expandable ? expanded : undefined"
+      @click="expandable && emit('toggle')"
     >
-      <span class="flex min-h-8 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+      <span
+        class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5"
+        :class="{ 'min-h-8': expandable || !compact }"
+        :style="wave && { '--stagger': wave.stagger + 'ms' }"
+      >
         <span :role="live ? 'status' : undefined" class="inline-flex items-center gap-1.5">
           <span aria-hidden="true" :class="iconBoxClass">
-            <span v-if="icon === 'dot'" class="size-1.5 rounded-full bg-current" />
+            <span
+              v-if="icon === 'dot'"
+              class="rounded-full bg-current"
+              :class="wave ? 'size-[9px] wave-part' : 'size-1.5'"
+            />
             <component
               :is="iconComponent"
               v-else
@@ -118,56 +157,73 @@ const labelClass = computed(() => ['font-medium', toneClass.value]);
               class="size-3.5"
             />
           </span>
-          <span :class="labelClass">{{ label }}</span>
+          <span :class="['font-medium', toneClass]">
+            <template v-if="wave">
+              <span
+                v-for="(part, i) in wave.label"
+                :key="i"
+                class="wave-part"
+                :style="{ '--index': part.index }"
+                >{{ part.char }}</span
+              >
+            </template>
+            <template v-else>{{ label }}</template>
+          </span>
         </span>
-        <ChevronRight
-          :size="14"
-          :stroke-width="1.75"
+        <span
+          v-if="expandable"
           aria-hidden="true"
-          class="shrink-0 transition-transform duration-150 motion-reduce:transition-none"
-          :class="{ 'rotate-90': expanded }"
-        />
+          class="shrink-0"
+          :class="{ 'wave-part': wave }"
+          :style="wave && { '--index': wave.arrow }"
+        >
+          <ChevronRight
+            :size="14"
+            :stroke-width="1.75"
+            class="transition-transform duration-150 motion-reduce:transition-none"
+            :class="{ 'rotate-90': expanded }"
+          />
+        </span>
         <span
           v-for="(item, idx) in meta"
           :key="idx"
           class="inline-flex items-center gap-1.5 tabular-nums"
-          :class="rowTextClass"
+          :class="expandable && rowTextClass"
         >
-          <span aria-hidden="true">·</span>
-          <span>{{ item }}</span>
+          <template v-if="wave">
+            <span
+              v-wave-phase
+              aria-hidden="true"
+              class="wave-part"
+              :style="{ '--index': wave.meta[idx].separator }"
+              >·</span
+            >
+            <span class="whitespace-pre">
+              <span
+                v-for="(part, i) in wave.meta[idx].letters"
+                :key="part.index === null ? `space-${i}` : i"
+                v-wave-phase
+                :class="{ 'wave-part': part.index !== null }"
+                :style="{ '--index': part.index }"
+                >{{ part.char }}</span
+              >
+            </span>
+          </template>
+          <template v-else>
+            <span aria-hidden="true">·</span>
+            <span>{{ item }}</span>
+          </template>
         </span>
       </span>
       <span
-        v-if="preview && !expanded"
+        v-if="expandable && preview && !expanded"
         data-status-preview
         class="block truncate pb-1 pl-5 text-[var(--text-muted)]"
         :title="preview"
       >
         {{ preview }}
       </span>
-    </button>
-
-    <div
-      v-else
-      class="flex min-w-0 max-w-full flex-[1_1_10em] flex-wrap items-center gap-x-1.5 gap-y-0.5"
-      :class="{ 'min-h-8': !compact }"
-    >
-      <span :role="live ? 'status' : undefined" class="inline-flex items-center gap-1.5">
-        <span aria-hidden="true" :class="iconBoxClass">
-          <span v-if="icon === 'dot'" class="size-1.5 rounded-full bg-current" />
-          <component :is="iconComponent" v-else :size="14" :stroke-width="1.75" class="size-3.5" />
-        </span>
-        <span :class="labelClass">{{ label }}</span>
-      </span>
-      <span
-        v-for="(item, idx) in meta"
-        :key="idx"
-        class="inline-flex items-center gap-1.5 tabular-nums"
-      >
-        <span aria-hidden="true">·</span>
-        <span>{{ item }}</span>
-      </span>
-    </div>
+    </component>
 
     <div v-if="$slots.trailing" class="max-w-full shrink-0">
       <slot name="trailing" />
@@ -176,6 +232,25 @@ const labelClass = computed(() => ['font-medium', toneClass.value]);
 </template>
 
 <style scoped>
+@media (prefers-reduced-motion: no-preference) {
+  .wave-part {
+    display: inline-block;
+    animation: thinking-hop 2.5s ease-in-out infinite;
+    animation-delay: calc(var(--index, 0) * var(--stagger) - var(--elapsed, 0ms));
+  }
+}
+
+@keyframes thinking-hop {
+  0%,
+  19%,
+  100% {
+    transform: translateY(0);
+  }
+  9.5% {
+    transform: translateY(-0.21em);
+  }
+}
+
 .status-tone-danger {
   color: color-mix(in srgb, var(--status-danger) 78%, var(--text-muted));
 }
