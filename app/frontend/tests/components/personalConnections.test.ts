@@ -14,6 +14,7 @@ import { useUsageStore } from '@/stores/usage';
 import type { NativeListing } from '@/types/auth';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
 import AccountHarnessPanel from '@/components/settings/AccountHarnessPanel.vue';
+import nuaa from '@/assets/icons/providers/nuaa.svg';
 import { deferred } from '../workspaceFixture';
 
 const programStub = {
@@ -258,7 +259,7 @@ it('自定义服务直接保存地址，换地址清空密钥，替换时回填�
   const key = crypto.randomUUID();
   await secret().setValue(key);
   expect(capture()).not.toContain(key);
-  const url = 'https://two.example.org/v1';
+  const url = 'https://nuaa.example.edu/v1';
   await address.setValue(url);
   expect(secret().element.value).toBe('');
   await secret().setValue(key);
@@ -274,6 +275,9 @@ it('自定义服务直接保存地址，换地址清空密钥，替换时回填�
     models: [{ id: 'native' }],
   });
   expect(capture() + body().html()).not.toContain(key);
+  const badge = panel().get<HTMLElement>('article [data-brand-icon]').element;
+  expect(badge.style.getPropertyValue('--icon-light')).toBe(`url(${nuaa})`);
+  expect([badge.style.width, badge.style.height]).toEqual(['16px', '16px']);
   await click('管理连接');
   await click('替换连接');
   expect(panel().get<HTMLInputElement>('input[type=url]').element.value).toBe(url);

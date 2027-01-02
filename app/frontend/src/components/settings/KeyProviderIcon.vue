@@ -9,7 +9,7 @@ const brand = computed(() => keyProviderBrand(props.provider));
 </script>
 
 <template>
-  <CustomProviderIcon :provider="provider" :base-url="baseUrl" compact>
+  <CustomProviderIcon :provider="provider" :base-url="baseUrl">
     <BrandIcon
       :light="keyProviderIconAsset(brand, 'light')"
       :dark="keyProviderIconAsset(brand, 'dark')"

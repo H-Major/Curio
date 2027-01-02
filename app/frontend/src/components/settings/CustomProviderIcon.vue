@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import nuaa from '@/assets/icons/providers/nuaa.svg';
 import BrandIcon from '@/components/ui/BrandIcon.vue';
 
-const props = defineProps<{ provider: string; baseUrl?: string | null; compact?: boolean }>();
+const props = defineProps<{ provider: string; baseUrl?: string | null }>();
 
 const icon = computed(() => {
   if (props.provider !== 'custom' || !props.baseUrl) return;
@@ -13,6 +13,6 @@ const icon = computed(() => {
 </script>
 
 <template>
-  <BrandIcon v-if="icon" :light="icon" :dark="icon" :size="compact ? undefined : 28" />
+  <BrandIcon v-if="icon" :light="icon" :dark="icon" />
   <slot v-else />
 </template>
