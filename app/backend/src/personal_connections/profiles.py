@@ -2,13 +2,15 @@
 
 import re
 from dataclasses import replace
+from typing import NotRequired, TypedDict
 from urllib.parse import parse_qs, urlsplit
 
 from pydantic import SecretStr
 
 from db import Fault, require, uid
 from harness_plugins.registry import BUILTINS
-from opencode.models import PROVIDERS, endpoint as normalize_url, valid_id
+from opencode.models import PROVIDERS, valid_id
+from opencode.models import endpoint as normalize_url
 from personal_credentials import Model, Profile
 from personal_credentials.models import NativeConnection
 from personal_credentials.safe import encode
@@ -37,7 +39,13 @@ def endpoint(auth, harness, identifier):
     return row["base_url"], row["revision"]
 
 
-def custom_target(auth, h, body):
+class CustomTarget(TypedDict):
+    base_url: str
+    endpoint_id: str
+    direct_endpoint: NotRequired[bool]
+
+
+def custom_target(auth, h, body) -> CustomTarget:
     # A directly entered address belongs to this connection only. Legacy IDs
     # retain their original shared endpoint and revocation semantics.
     if body.base_url is not None:
@@ -46,10 +54,10 @@ def custom_target(auth, h, body):
         valid(
             address.startswith("https://") and "?" not in address and "#" not in address
         )
-        return dict(base_url=address, endpoint_id=uid(), direct_endpoint=True)
+        return {"base_url": address, "endpoint_id": uid(), "direct_endpoint": True}
     valid(body.endpoint_id)
     address, _ = endpoint(auth, h, body.endpoint_id)
-    return dict(base_url=address, endpoint_id=body.endpoint_id)
+    return {"base_url": address, "endpoint_id": body.endpoint_id}
 
 
 def models(values: list[dto.Native]):
@@ -65,7 +73,7 @@ def require_key(key: SecretStr | None):
     return value
 
 
-def connect(auth, h, body):
+def connect(auth, h, body, *, discover=False):
     spec = BUILTINS.require(h)
     value = require_key(body.key)
     purpose = "api_key" if value else "anonymous"
@@ -73,15 +81,17 @@ def connect(auth, h, body):
         provider = spec.login_provider
         extra = {}
         if body.kind == "custom":
-            valid(body.model_id and valid_id(body.model_id) and not body.provider)
-            if not body.model_id:
-                raise Fault("VALIDATION_ERROR", 422)
+            valid(not body.provider)
+            if body.model_id is None:
+                valid(discover)
+            else:
+                valid(valid_id(body.model_id))
             provider = "ct-custom"
             label = spec.display_name
             extra = {
                 **custom_target(auth, h, body),
                 "protocol": "openai_chat",
-                "models": [Model(id=body.model_id)],
+                "models": [Model(id=body.model_id)] if body.model_id else [],
             }
         else:
             valid(not body.model_id and not body.endpoint_id and not body.base_url)
@@ -122,7 +132,7 @@ def connect(auth, h, body):
                 purpose=purpose,
                 protocol=body.protocol,
                 **custom_target(auth, h, body),
-                models=models(body.models),
+                models=[] if discover and not body.models else models(body.models),
             )
         else:
             valid(

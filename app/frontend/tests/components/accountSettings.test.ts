@@ -695,3 +695,79 @@ it('本机 Key 可直接扩展到其他 Harness，不显示确认框或回传密
   });
   expect(body().findAll('[role="dialog"]')).toHaveLength(before);
 });
+
+it('自定义服务按协议匹配目标，读取失败可保留 Key 并只为失败项补填模型', async () => {
+  const { auth, send } = await fixture();
+  const settings = useSettingsStore();
+  settings.accountCapabilities = { harnesses: ['codex', 'opencode', 'dsh'].map(mockHarness) };
+  vi.spyOn(settings, 'refreshCapabilities').mockResolvedValue(settings.accountCapabilities);
+  const save = vi.spyOn(auth.client, 'changeApiKey');
+  await show();
+  await click('API Key 管理');
+  await vi.waitFor(() => expect(page().find('#managed-key').exists()).toBe(true));
+  await page().get('[aria-label="选择供应商"]').trigger('click');
+  expect(page().findAll('[role="menuitem"]').at(-1)?.text()).toBe('自定义服务');
+  await page().get('[aria-label="搜索供应商"]').setValue('自定义');
+  await page().get('[role="menuitem"]').trigger('click');
+  const targets = () => page().findAll('form button[aria-pressed]');
+  const address = () => page().get<HTMLInputElement>('#key-service-url');
+  const key = () => page().get<HTMLInputElement>('#managed-key');
+  const protocol = () => page().get<HTMLSelectElement>('#key-protocol');
+  const submit = () => page().get<HTMLButtonElement>('form button[type="submit"]');
+  const base = 'https://example.org/v1';
+  const sample = crypto.randomUUID();
+  expect(targets().map((t) => t.attributes('aria-pressed'))).toEqual(['true', 'true']);
+  await address().setValue('http://localhost');
+  await key().setValue(sample);
+  expect(submit().element.disabled).toBe(true);
+  await address().setValue(base + '/');
+  expect(key().element.value).toBe('');
+  await key().setValue(sample);
+  expect(save).not.toHaveBeenCalled();
+  send.mockResolvedValueOnce(Response.json({ code: 'CUSTOM_MODELS_UNAVAILABLE' }, { status: 422 }));
+  await click('配置');
+  await vi.waitFor(() => expect(page().find('#key-model-id').exists()).toBe(true));
+  const body = {
+    provider: 'custom',
+    key: sample,
+    custom: { base_url: base, protocol: 'openai_chat' },
+  };
+  expect(save.mock.calls).toEqual([
+    ['opencode', 1, body],
+    ['dsh', 1, body],
+  ]);
+  expect(key().element.value).toBe(sample);
+  expect(submit().element.disabled).toBe(true);
+  expect(targets().map((t) => t.attributes('aria-pressed'))).toEqual(['true', 'false']);
+  await page().get('#key-model-id').setValue('vendor/chat');
+  await click('配置');
+  await vi.waitFor(() => expect(page().find('#key-service-url').exists()).toBe(false));
+  expect(save).toHaveBeenCalledTimes(3);
+  expect(save.mock.calls[2]).toEqual([
+    'opencode',
+    1,
+    { ...body, custom: { ...body.custom, model_id: 'vendor/chat' } },
+  ]);
+  expect(key().element.value).toBe('');
+  expect(JSON.stringify(getActivePinia()!.state.value)).not.toContain(sample);
+  await page().get('[aria-label="选择供应商"]').trigger('click');
+  await click('自定义服务');
+  await address().setValue('https://provider.example.org');
+  await key().setValue(sample);
+  await protocol().setValue('anthropic_messages');
+  expect(key().element.value).toBe('');
+  expect(targets()).toHaveLength(1);
+  expect(page().text()).toContain('https://provider.example.org/v1/messages');
+  await key().setValue(sample);
+  await click('配置');
+  await vi.waitFor(() => expect(page().find('#key-service-url').exists()).toBe(false));
+  expect(save).toHaveBeenCalledTimes(4);
+  expect(save.mock.calls[3]).toEqual([
+    'dsh',
+    2,
+    {
+      ...body,
+      custom: { base_url: 'https://provider.example.org', protocol: 'anthropic_messages' },
+    },
+  ]);
+});

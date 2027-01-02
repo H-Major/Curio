@@ -141,7 +141,7 @@ done
 
 ## 安全设置
 
-[自定义服务](src/components/settings/connections/ConnectionEditor.vue)随连接直接保存地址。[公网访问](src/components/settings/PublicAccess.vue)保留站点配置。只有本机管理员能修改。HTTPS 登录后在[本地访问密码](src/components/settings/MyAccount.vue)查看本人会话和退出设备。设置导航按[服务端权限](src/components/modals/SettingsModal.vue)筛选。体验区不提供绑定目录、主机文件管理、Git 或终端。敏感设置仅展示脱敏预览，所有操作仍由后端鉴权。
+[API Key 管理](src/components/settings/ApiKeySettings.vue)的供应商列表末尾可选自定义服务，按协议匹配 Harness，自动获取模型或手填 ID。[连接详情](src/components/settings/connections/ConnectionEditor.vue)仍可管理地址与模型。[公网访问](src/components/settings/PublicAccess.vue)保留站点配置。只有本机管理员能修改。HTTPS 登录后在[本地访问密码](src/components/settings/MyAccount.vue)查看本人会话和退出设备。设置导航按[服务端权限](src/components/modals/SettingsModal.vue)筛选。体验区不提供绑定目录、主机文件管理、Git 或终端。敏感设置仅展示脱敏预览，所有操作仍由后端鉴权。
 
 保存前校验对象修订，冲突后重读。[会话](src/types/auth.ts)只兼容读取固定为 `false` 的 `user_access_enabled`。安全日志保留对旧版事件的解释。工作台不读取沙箱状态，不加载成员管理或相关组件。
 

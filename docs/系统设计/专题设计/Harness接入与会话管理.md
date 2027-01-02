@@ -44,6 +44,7 @@
 ### 个人登录与密钥
 
 - [API Key 管理](../../产品设计/APIKey管理PRD.md)通过[注册表](../../../app/backend/src/personal_connections/key_catalog.py)构造原有连接请求。[来源汇总](../../../app/backend/src/personal_connections/key_inventory.py)复用已授权扫描与个人连接。只有同一所有者、同一供应商选项的已启用连接允许扩展范围。本机来源还要具备 host.manage、有效目录绑定和匹配的模式修订，检查前后重新比对来源与分组。未知目标或外部凭据命令不跨 Harness 使用。复用时检查来源授权和密文绑定，在目标检查及提交时复核来源。复用原连接的检查、目录发布、审计与撤销路径，独立密文避免跨目标共用解密权限。
+- [自定义服务](../../../app/backend/src/personal_connections/custom_keys.py)只接受本次输入的 Key。按连接修订、目标和程序授权去重后，通过[受控出口](../../../app/backend/src/isolation/egress.py)向目标发起目录 GET，沿用公网解析、地址绑定、TLS 和禁止重定向的规则。OpenAI 兼容格式使用 Bearer 与 `/models`，Anthropic 使用 `x-api-key`、`anthropic-version` 与 `/v1/models`，分页仅接受模型游标。每个目标的目录读取合计限 10 秒、4 MiB。仅保留去重的有效原生 ID，手填时只校验公网地址并跳过目录 GET。随后按原有自定义连接流程由 Harness 核对完整模型清单，成功后保存。后续使用该清单，发送前不查询上游。
 - 每次登录建立短时随机事务，绑定用户、登录会话、`auth_epoch`、入口、Harness、程序指纹和待替换的本人连接。沿用五分钟上限，提供方更短时从短。仅原会话可查、完成或取消，提交时再次核对并一次消费。退出、超时、取消、程序切换或撤权即作废，销毁临时进程与目录。授权链接只接受官方固定来源和路径，不记录授权 URL、验证码或回调内容。设备码仅交给发起设备，禁止把外部登录态用作 Curio 登录。
 - 使用适配器已审核的官方授权流程。授权码流程按 [OAuth 安全实践](https://www.rfc-editor.org/rfc/rfc9700.html)核验请求绑定、一次性 state、PKCE S256 与登记回调。仅在本机登录且能绑定该事务时允许专用回环回调，不经隧道，不开放公网通用回调。CLI 无法满足隔离时该登录方式不展示，保留其他已验证方式。
 - 只有后端可从库外系统秘密设施或运维配置取得主密钥。按[存储契约](../数据库设计.md#多用户身份与工作区)用 [AESGCM](https://cryptography.io/en/latest/hazmat/primitives/aead/#cryptography.hazmat.primitives.ciphers.aead.AESGCM) 绑定用户、连接、用途和版本，每次写入使用同密钥下唯一的随机 nonce。读失败禁止回退宿主凭据。仅在授权后解密目标连接的最小材料，优先私有管道，CLI 必需文件放独占临时区，禁持久明文、命令行传密和崩溃转储。任务结束回收，异常退出下次启动清理。

@@ -2205,3 +2205,94 @@ async def test_unified_key_sources(tmp_path, monkeypatch):
         ][0]
         assert not disabled["enabled"] and not disabled["shareable"]
         assert host.secret["OPENAI_API_KEY"] == secret
+
+
+async def test_custom_api_key_discovery_and_fallback(tmp_path, monkeypatch):
+    from identity import policy
+    from isolation import egress
+
+    secret = token()
+    calls = []
+    base = "https://models.example.org"
+    data = [{"id": "vendor/chat"}, {"id": "foo:bar"}, {"id": "vendor/chat"}]
+    status = 200
+
+    @asynccontextmanager
+    async def exchange(ctx, service, method, msg):
+        ctx.authorize()
+        assert method == "GET" and service.upstream == ctx.profile.base_url
+        calls.append((service.upstream + msg.path, msg.headers))
+        if msg.path == "/v1/models":
+            yield httpx.Response(
+                status,
+                json={"data": data[:1], "last_id": "vendor/chat", "has_more": True},
+            )
+        else:
+            yield httpx.Response(status, json={"data": [*data, {}, {"id": secret}]})
+
+    async def public(host, port):
+        if host == "private.example.org":
+            raise Fault("ENDPOINT_NOT_PUBLIC", 422)
+        assert (host, port) == ("models.example.org", 443)
+        return ["93.184.216.34"]
+
+    monkeypatch.setattr(egress, "exchange", exchange)
+    monkeypatch.setattr(policy, "resolve_public", public)
+    async with site(tmp_path, "opencode", "dsh", members=0) as (driver, owner):
+
+        async def create(h, custom, expected=200, **kwargs):
+            return await owner.request(
+                "POST",
+                root(h) + "/api-key",
+                {"provider": "custom", "key": secret, "custom": custom, **kwargs},
+                headers=condition(vault(owner).list(h).revision),
+                status=expected,
+            )
+
+        chat = {"base_url": base + "/v1/", "protocol": "openai_chat"}
+        messages = {"base_url": base, "protocol": "anthropic_messages"}
+        await create("opencode", messages, 422)
+        await create("codex", chat, 422)
+        await create("dsh", {**chat, "base_url": "http://localhost"}, 422)
+        await create("dsh", {**chat, "base_url": "https://127.0.0.1"}, 422)
+        blocked = await create(
+            "dsh",
+            {**chat, "base_url": "https://private.example.org", "model_id": "manual"},
+            422,
+        )
+        assert blocked["code"] == "ENDPOINT_NOT_PUBLIC"
+        await create("dsh", chat, 422, provider="openai")
+        await create("dsh", chat, 422, key=None)
+        await create("dsh", chat, 422, replace_id=uid())
+        await create(
+            "dsh", chat, 422, source={"harness": "opencode", "id": uid(), "revision": 1}
+        )
+        assert not calls
+        oc = await create("opencode", chat)
+        assert secret not in str(oc)
+        assert await create("opencode", chat) == oc
+        assert calls == [(base + "/v1/models", {"authorization": "Bearer " + secret})]
+        (item,) = vault(owner).list("opencode").connections
+        assert item.direct_endpoint and item.base_url == base + "/v1"
+        assert [m.id for m in item.models] == ["vendor/chat", "foo:bar"]
+
+        dsh = await create("dsh", messages)
+        assert dsh["entries"][0]["group"] != oc["entries"][0]["group"]
+        assert calls[-2] == (
+            base + "/v1/models",
+            {"x-api-key": secret, "anthropic-version": "2023-06-01"},
+        )
+
+        assert calls[-1] == (base + "/v1/models?after_id=vendor%2Fchat", calls[-2][1])
+        assert len(vault(owner).list("dsh").connections[0].models) == 2
+        status = 404
+        failure = await create("dsh", chat, 422)
+        assert failure["code"] == "CUSTOM_MODELS_UNAVAILABLE"
+        assert secret not in str(failure)
+        assert len(vault(owner).list("dsh").connections) == 1
+        manual = await create("dsh", {**chat, "model_id": "manual"})
+        assert len(calls) == 4
+        assert manual["entries"][-1]["group"] == oc["entries"][0]["group"]
+        assert vault(owner).list("dsh").connections[-1].models == [Model(id="manual")]
+        assert not driver.verifications
+        check_live_files(tmp_path, secret)

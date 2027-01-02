@@ -5,16 +5,17 @@ import re
 
 from pydantic import SecretStr
 
-from db import require
+from db import Fault, require
 from personal_credentials import Model
 from personal_credentials.models import Identifier, ManagedKey, Positive, Tag
 
 from . import contracts as dto
-from . import profiles
+from . import custom_keys, profiles
 from .key_catalog import PRODUCTS, connection
 from .key_inventory import (
     Entry,
     group,
+    key_tag,
     native_source,
     provider_for,
     saved,
@@ -36,6 +37,7 @@ class Source(dto.Empty):
 
 class Change(dto.Empty):
     provider: Tag
+    custom: custom_keys.Custom | None = None
     key: dto.Key | None = None
     source: Source | None = None
     replace_id: Identifier | None = None
@@ -103,8 +105,36 @@ async def duplicate(action, grant, tag):
     return True
 
 
+def key_value(key) -> str:
+    value = profiles.require_key(key)
+    if not value or not re.fullmatch(r"[!-~]+", value):
+        raise Fault("VALIDATION_ERROR", 422)
+    return value
+
+
 async def change(actions, h, body, match):
     provider = body.provider
+    if custom := body.custom:
+        profiles.valid(
+            provider == "custom"
+            and body.key
+            and not (body.source or body.replace_id or body.remove_id)
+        )
+        action = actions(h)
+        value = key_value(body.key)
+        request = custom.connection(h, body.key, action.vault.list(h))
+        profile, secret = profiles.connect(
+            action.service.auth, h, request, discover=custom.model_id is None
+        )
+        grant = action.grant(match, profile=profile, execute=True, reauth=True)
+        if not await duplicate(action, grant, key_tag(action, profile, value)):
+            await action.service.connect(
+                grant,
+                secret,
+                initial_models=lambda ctx: custom_keys.initial_models(ctx, value),
+            )
+        return await state(action)
+
     if body.remove_id:
         action = actions(h)
         profiles.valid(not (body.key or body.source or body.replace_id))
@@ -114,7 +144,8 @@ async def change(actions, h, body, match):
         return await state(action)
 
     product = PRODUCTS.get(provider)
-    profiles.valid(product and h in product.targets)
+    if not product or h not in product.targets:
+        raise Fault("VALIDATION_ERROR", 422)
     action = actions(h)
     profiles.valid((body.key is None) != (body.source is None))
     source = None
@@ -134,18 +165,18 @@ async def change(actions, h, body, match):
             )
             profiles.valid(provider_for(ref.harness, source.existing) == provider)
             stored = unpack(ref.harness, source.reveal())
-        profiles.valid(stored)
+        if not stored:
+            raise Fault("VALIDATION_ERROR", 422)
         key = SecretStr(stored)
 
-    value = profiles.require_key(key)
-    profiles.valid(value and re.fullmatch(r"[!-~]+", value))
+    value = key_value(key)
     tag = group(action, provider, value)
     if ref and ref.group:
         profiles.valid(tag == ref.group)
     profile, secret = profiles.connect(
         action.service.auth, h, connection(h, provider, key)
     )
-    fields = {
+    fields: dict[str, object] = {
         "managed_key": ManagedKey(
             provider=provider, group=tag, suffix=value[-4:] if len(value) >= 12 else ""
         )

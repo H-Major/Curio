@@ -2,9 +2,11 @@ import { computed, ref, shallowRef, watch } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import { authFailure, authMessage } from '@/lib/authForms';
+import { DEFAULT_ERROR_MESSAGES } from '@/lib/errorMessages';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { pushToast } from '@/lib/toast';
-import type { KeyChange, KeyEntry, KeyPage } from '@/types/apiKeys';
+import { isPublicDomain } from '@/lib/publicDomains';
+import type { CustomService, KeyChange, KeyEntry, KeyPage } from '@/types/apiKeys';
 import { useAccountActions } from './accountActions';
 import { useNativeConnectionSnapshot, usePersonalConnectionSnapshot } from './connectionSnapshots';
 
@@ -63,7 +65,66 @@ export function useApiKeys() {
   const original = shallowRef<Group>();
   const progress = ref<Record<string, string>>({});
   const retry = shallowRef<Job[]>([]);
-  const choice = computed(() => page.value?.providers.find((p) => p.id === provider.value));
+  const protocol = ref<CustomService['protocol']>('openai_chat');
+  const address = ref('');
+  const modelId = ref('');
+  const manual = ref(false);
+  const modelError = ref('');
+  const custom = computed(() => provider.value === 'custom');
+  const base = computed(() =>
+    address.value
+      .trim()
+      .replace(/^https:/i, 'https:')
+      .replace(/\/+$/, ''),
+  );
+  const destination = computed(() => {
+    const url = base.value;
+    if (!/^https:\/\/[a-z0-9.-]+(?::[1-9]\d{0,4})?(?:\/[a-z0-9._~-]+)*$/i.test(url)) return '';
+    if (url.includes('..') || url.split('/').includes('.')) return '';
+    try {
+      const host = new URL(url).hostname;
+      if (!isPublicDomain(host) || /\.(local|lan|internal|home\.arpa)$/.test(host)) return '';
+    } catch {
+      return '';
+    }
+    return url + (protocol.value === 'openai_chat' ? '/chat/completions' : '/v1/messages');
+  });
+  // Only the settings form adds this option. Existing key actions require a real preset.
+  const providers = computed(() => [
+    ...(page.value?.providers ?? []),
+    {
+      id: 'custom',
+      name: '自定义服务',
+      url: '',
+      targets: protocol.value === 'openai_chat' ? ['opencode', 'dsh'] : ['dsh'],
+    },
+  ]);
+  const choice = computed(() => providers.value.find((p) => p.id === provider.value));
+  watch(
+    [base, protocol],
+    ([, format], [, previous]) => {
+      if (!custom.value) return;
+      key.value = '';
+      modelId.value = '';
+      manual.value = false;
+      progress.value = {};
+      if (format !== previous) choose('custom');
+    },
+    { flush: 'sync' },
+  );
+  watch(
+    [manual, base, protocol, provider],
+    () => {
+      modelError.value = '';
+    },
+    { flush: 'sync' },
+  );
+  function clearCustom() {
+    address.value = '';
+    protocol.value = 'openai_chat';
+    modelId.value = '';
+    manual.value = false;
+  }
   const groups = computed(() => {
     const result = new Map<string, Group>();
     for (const [h, state] of Object.entries(page.value?.harnesses ?? {})) {
@@ -116,6 +177,7 @@ export function useApiKeys() {
     original.value = undefined;
     selected.value = [];
     provider.value = '';
+    clearCustom();
     key.value = '';
     progress.value = {};
     retry.value = [];
@@ -127,8 +189,9 @@ export function useApiKeys() {
     progress.value = {};
   }
   function choose(id: string) {
-    if (provider.value && provider.value !== id) key.value = '';
+    if (provider.value !== id && (provider.value || id === 'custom')) key.value = '';
     provider.value = id;
+    if (!custom.value) clearCustom();
     selected.value = choice.value?.targets.filter((h) => !reason(h)) ?? [];
     progress.value = {};
   }
@@ -163,6 +226,8 @@ export function useApiKeys() {
     if (actions.busy || !actions.ready || !choice.value) return true;
     if (retry.value.length) return false;
     if (!selected.value.length) return true;
+    if (custom.value && (!destination.value || (manual.value && !modelId.value.trim())))
+      return true;
     if (mode.value === 'delete') return false;
     if (mode.value === 'scope')
       return (
@@ -185,6 +250,10 @@ export function useApiKeys() {
         body.source = { harness, id, revision, group, native: !!origin };
       } else {
         body.key = key.value;
+        if (custom.value) {
+          body.custom = { base_url: base.value, protocol: protocol.value };
+          if (manual.value) body.custom.model_id = modelId.value;
+        }
         if (old) body.replace_id = old.id;
       }
       jobs.push({ h, revision: old?.revision ?? page.value!.harnesses[h].revision, body });
@@ -194,6 +263,8 @@ export function useApiKeys() {
   async function run(jobs: Job[]) {
     detail.value = '';
     const failures: Job[] = [];
+    modelError.value = '';
+    const missingModels: string[] = [];
     const live = () => !signal.aborted && !auth.masked;
     // Native toggles share one revision. Advance only on acknowledged writes.
     let nativeRevision: number | undefined;
@@ -217,7 +288,17 @@ export function useApiKeys() {
       } catch (error) {
         failures.push(job);
         const { code } = authFailure(error);
-        if (code === 'OPENCODE_CHANGED')
+        if (
+          body.custom &&
+          !body.custom.model_id &&
+          (code === 'CUSTOM_MODELS_UNAVAILABLE' ||
+            code === 'MODEL_UNAVAILABLE' ||
+            code === 'DSH_NO_MODELS' ||
+            code === 'OPENCODE_EMPTY')
+        ) {
+          missingModels.push(h);
+          delete progress.value[h];
+        } else if (code === 'OPENCODE_CHANGED')
           progress.value[h] = '此服务已有连接，请在下方连接详情中查看或替换。';
         else if (code === 'REVISION_CONFLICT')
           progress.value[h] = '已有连接或配置已更新，请核对连接后再操作。';
@@ -230,7 +311,12 @@ export function useApiKeys() {
     if (failures.length) failures.push(...removals);
     else for (const job of removals) await apply(job);
     if (!live()) return;
-    retry.value = failures;
+    retry.value = missingModels.length ? [] : failures;
+    if (missingModels.length) {
+      manual.value = true;
+      selected.value = missingModels;
+      modelError.value = DEFAULT_ERROR_MESSAGES.CUSTOM_MODELS_UNAVAILABLE;
+    }
     if (!failures.length) {
       if (!jobs.some((j) => j.body.source?.native))
         pushToast(mode.value === 'delete' ? '已删除 API Key' : '配置已保存', {
@@ -277,6 +363,14 @@ export function useApiKeys() {
     standalone,
     pinned,
     provider,
+    providers,
+    custom,
+    address,
+    destination,
+    protocol,
+    manual,
+    modelId,
+    modelError,
     key,
     mode,
     selected,
