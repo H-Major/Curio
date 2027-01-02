@@ -6,6 +6,8 @@ from uuid import NAMESPACE_URL, uuid5
 
 import httpx
 
+from .network import DIRECT, ProxyInterrupted, update_transport
+
 REPO = "H-Major/Curio"
 API = f"https://api.github.com/repos/{REPO}/releases"
 PUBLIC = f"https://github.com/{REPO}/releases"
@@ -105,13 +107,22 @@ class GitHub:
             },
             timeout=30,
             follow_redirects=True,
+            transport=update_transport(),
         )
+
+    async def request(self, method, url, **options):
+        try:
+            return await self.client.request(method, url, **options)
+        except ProxyInterrupted:
+            return await self.client.request(
+                method, url, extensions={DIRECT: True}, **options
+            )
 
     async def get_api(self, path, etag=None):
         if time.time() < self.retry_api:
             return None
-        response = await self.client.get(
-            f"{API}/{path}", headers={"If-None-Match": etag} if etag else {}
+        response = await self.request(
+            "GET", f"{API}/{path}", headers={"If-None-Match": etag} if etag else {}
         )
         if response.status_code == 304 and etag:
             return response
@@ -125,7 +136,9 @@ class GitHub:
         return response
 
     async def inspect_asset(self, version):
-        response = await self.client.head(download_url({"version": version}, self.meta))
+        response = await self.request(
+            "HEAD", download_url({"version": version}, self.meta)
+        )
         if response.status_code == 404:
             return None
         status(response)
@@ -137,7 +150,7 @@ class GitHub:
         return str(uuid5(NAMESPACE_URL, identity)), size
 
     async def website_latest(self):
-        redirect = await self.client.head(f"{PUBLIC}/latest", follow_redirects=False)
+        redirect = await self.request("HEAD", f"{PUBLIC}/latest", follow_redirects=False)
         label = redirect.headers.get("location")
         if not redirect.is_redirect or not label:
             raise ValueError("latest redirect")
@@ -199,12 +212,14 @@ class GitHub:
             result = "available" if selected else "missing_asset"
         return result, selected, response.headers.get("etag")
 
-    async def chunks(self, candidate, start):
+    async def chunks(self, candidate, start, *, direct=False):
         size = candidate["size_bytes"]
         url = download_url(candidate, self.meta)
         for attempt in range(2):
             headers = {"Range": f"bytes={start}-"} if start else {}
-            async with self.client.stream("GET", url, headers=headers) as response:
+            async with self.client.stream(
+                "GET", url, headers=headers, extensions={DIRECT: direct}
+            ) as response:
                 if response.status_code == 416 and not attempt:
                     start = 0
                     continue
