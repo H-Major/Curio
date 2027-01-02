@@ -653,6 +653,10 @@ h1 {
   color: var(--color-zinc-200);
   font-weight: 500;
 }
+#models {
+  /* 14 icons at 2rem plus 13 gaps at 1.5rem. */
+  width: min(47.5rem, 90%);
+}
 .model-icons {
   display: flex;
   flex-wrap: wrap;
