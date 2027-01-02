@@ -102,6 +102,8 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 
 [HarnessIcon.vue](app/frontend/src/components/modals/HarnessIcon.vue) 与侧栏复用 [Harness 图标](app/frontend/src/assets/icons/harness)。[模型图标](app/frontend/src/assets/icons/models)独立保存，逐项来源和修改见 [sources.json](app/frontend/src/assets/icons/models/sources.json)，主要来自 [LobeHub Icons 1.107.0](https://github.com/lobehub/lobe-icons)（[MIT](license/assets/lobehub-icons.txt)）。部分标志取自 [Models.dev](https://github.com/anomalyco/models.dev)（[MIT](license/assets/models-dev.txt)）、OpenRouter 图标目录以及 QuiverAI、Paper Instruments、OpenBMB 官网。单色素材按主题适配前景色。默认方块由 Curio 绘制。下列代码仓库许可证仅供核对项目来源，不代表品牌方授权使用商标，也不表示合作或背书。
 
+[API Key 提供商图标](app/frontend/src/assets/icons/providers)单独保存，复用品牌时复制本地模型或 Harness 素材，新增图标来自官方站点、LobeHub Icons 或 Models.dev。自定义服务的插头来自 [Lucide](license/npm/lucide-vue-next.txt)。逐项来源、主题版本和修改见[提供商素材清单](app/frontend/src/assets/icons/providers/sources.json)。
+
 | 标识 | 来源或权利方 | 核对依据 |
 | --- | --- | --- |
 | Codex | [Devicons 彩色云形图标](https://devicons.io/devicons/icons/codex-icon.svg)，第三方整理。Curio 将深色版本的终端符号填充为白色 | [MIT](license/assets/devicons.txt) · [OpenAI 品牌指南](https://openai.com/brand/) |

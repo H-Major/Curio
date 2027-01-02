@@ -18,4 +18,6 @@
 
 ## 提供商图标
 
-`providers/` 保存提供商图标素材，文件名以提供商标识命名。[nuaa.svg](providers/nuaa.svg) 使用南航官方圆形蓝色校徽的矢量路径，搭配白色圆角底。来源见[品牌图标声明](../../../../../THIRD_PARTY_NOTICES.md#品牌图标)。
+`providers/` 保存 API Key 提供商图标。文件名用提供商品牌键，通用配色放在目录顶层，主题专用素材放在 `light/` 和 `dark/`。与模型或 Harness 共用标志时，将 SVG 复制到该目录，并在 [sources.json](providers/sources.json) 记录来源。
+
+[keyProviderIcon.ts](../../lib/keyProviderIcon.ts) 按 API Key 预设 ID 匹配图标，明确列出共用品牌的地区和套餐。新增预设时同步添加图标或映射。自定义及未知预设用插头，[南航域名规则](../../../../../docs/产品设计/APIKey管理PRD.md#自定义服务)匹配时显示 [nuaa.svg](providers/nuaa.svg)。设置页和首次接入的供应商选择器、已保存 Key 列表均通过 [BrandIcon](../../components/ui/BrandIcon.vue) 与模型列表共用 16 px 正方形显示区域，保留图形比例。来源见[品牌图标声明](../../../../../THIRD_PARTY_NOTICES.md#品牌图标)。

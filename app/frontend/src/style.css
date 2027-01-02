@@ -1839,12 +1839,12 @@ a[data-invalid-citation='true'] {
 /* Keep the hit area fixed and compose with existing icon rotations. */
 @media (prefers-reduced-motion: no-preference) {
   @layer base {
-    :where([data-mobile-layout]) :where(button, [role='button'], [role='menuitem']) :is(svg, [data-model-icon]) {
+    :where([data-mobile-layout]) :where(button, [role='button'], [role='menuitem']) :is(svg, [data-brand-icon]) {
       transition: scale 150ms ease-out;
     }
   }
 
-  [data-icon-pressed] :is(svg, [data-model-icon]) {
+  [data-icon-pressed] :is(svg, [data-brand-icon]) {
     scale: 0.85;
     transition-duration: 80ms;
   }

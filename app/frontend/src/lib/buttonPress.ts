@@ -18,7 +18,7 @@ export function installButtonPress() {
     if (!(event.target instanceof Element)) return;
     const button = event.target.closest<HTMLElement>('button, [role="button"], [role="menuitem"]');
     if (!button || button.matches(':disabled, [aria-disabled="true"], [data-disabled]')) return;
-    if (!button.querySelector('svg, [data-model-icon]')) return;
+    if (!button.querySelector('svg, [data-brand-icon]')) return;
 
     active = button;
     pointerId = event.pointerId;
