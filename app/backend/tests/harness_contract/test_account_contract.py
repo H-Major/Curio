@@ -36,7 +36,8 @@ async def test_versioned_preferences_and_old_tab(actor, monkeypatch):
     assert response.headers["x-harness-contract"] == "2"
     assert "X-Harness-Contract" in response.headers["vary"]
     caps = response.json()
-    assert set(caps) == {"harnesses"}
+    assert set(caps) == {"harnesses", "queue_prefer_steer"}
+    assert caps["queue_prefer_steer"] is True
     assert {x["harness_id"] for x in caps["harnesses"]} == {"fake", *BUILTINS.ids}
     current = await actor.get("/settings", headers=V2)
     assert current["preferences_version"] == 2 and not current["first_use_confirmed"]

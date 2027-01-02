@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { getApiClient } from '@/api/transport';
-import { recoverRead } from '@/lib/readRecovery';
+import { useTimelineStore } from '@/stores/timeline';
 import type { ImageBody } from '@/types/timeline';
 import { Image, X, ZoomIn } from 'lucide-vue-next';
 const props = defineProps<{ run: string; image: ImageBody }>();
-const api = getApiClient();
+const timelines = useTimelineStore();
 const thumbnail = ref('');
 const full = ref('');
 const failed = ref(false);
@@ -26,7 +25,7 @@ async function open() {
     return;
   }
   try {
-    const data = await api.executionMedia!(
+    const data = await timelines.readImage(
       props.run,
       props.image.media_id,
       'original',
@@ -55,13 +54,10 @@ watch(
     const run = props.run;
     const current = () => !controller.signal.aborted;
     const gif = image.mime === 'image/gif';
-    if (image.state === 'available' && (gif || image.has_thumbnail) && api.executionMedia) {
-      void recoverRead(
-        () => api.executionMedia!(run, image.media_id, gif ? 'original' : 'thumb', controller.signal),
-        current,
-      )
+    if (image.state === 'available' && (gif || image.has_thumbnail)) {
+      void timelines.previewImage(run, image.media_id, gif ? 'original' : 'thumb', controller.signal)
         .then((blob) => {
-          if (current()) thumbnail.value = URL.createObjectURL(blob);
+          if (current() && blob) thumbnail.value = URL.createObjectURL(blob);
         })
         .catch(() => {});
     }

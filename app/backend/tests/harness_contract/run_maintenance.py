@@ -46,6 +46,8 @@ def main(folder):
                 )
                 assert report.results[0].harness == SAMPLE.id
             else:
+                if operation == "managed":
+                    patch.setenv("CURIO_REQUIRE_HARNESS_ACCEPTANCE", "on")
                 with program_site(root, patch) as site:
                     if operation == "missing":
                         test_hp09_no_approved_package(SAMPLE, site, patch, root)

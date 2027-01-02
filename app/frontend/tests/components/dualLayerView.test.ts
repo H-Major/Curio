@@ -322,8 +322,7 @@ describe('single and dual-layer workspace view', () => {
   });
 
   it('in dual-layer view, clicking 返回上一层 moves parent to right without jumping it and auto-locates grandparent source once on left', async () => {
-    const scrollIntoViewSpy = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoViewSpy;
+    const scrollTo = vi.spyOn(Element.prototype, 'scrollTo');
 
     const settingsStore = useSettingsStore();
     const treeStore = useTreeStore();
@@ -390,7 +389,7 @@ describe('single and dual-layer workspace view', () => {
     const backButton = () =>
       wrapper.getComponent(WorkspaceHeader).get('[data-testid="jump-parent-button"]');
     expect(wrapper.findAll('[data-testid="jump-parent-button"]')).toHaveLength(1);
-    scrollIntoViewSpy.mockClear();
+    scrollTo.mockClear();
 
     // 第一次点击「返回上一层」：parentBranch 移到右侧不动，左侧切到 grandParent 并自动定位 parentBranch 的来源原文一次
     await backButton().trigger('click');
@@ -400,13 +399,16 @@ describe('single and dual-layer workspace view', () => {
     await waitFor(
       () =>
         wrapper.get('[data-testid="branch-pane-parent"]').attributes('data-branch-id') ===
-          grandParent.id && scrollIntoViewSpy.mock.calls.length === 1,
+          grandParent.id && scrollTo.mock.calls.length === 1,
     );
 
     expect(wrapper.get('[data-testid="branch-pane-current"]').attributes('data-branch-id')).toBe(
       parentBranch.id,
     );
     // 左侧再上一层（grandParent）自动定位并闪烁来源原文；右侧（parentBranch）不发生回跳闪烁
+    expect(scrollTo.mock.contexts).toEqual([
+      wrapper.get('[data-testid="branch-pane-parent"] [data-message-scroll]').element,
+    ]);
     expect(wrapper.find('[data-testid="branch-pane-parent"] .curio-anchor-flash').exists()).toBe(
       true,
     );
@@ -426,13 +428,16 @@ describe('single and dual-layer workspace view', () => {
         wrapper.get('[data-testid="branch-pane-current"]').attributes('data-branch-id') ===
         childBranch.id,
     );
-    scrollIntoViewSpy.mockClear();
+    scrollTo.mockClear();
 
     await backButton().trigger('click');
 
     await waitFor(() => router.currentRoute.value.params.branchId === parentBranch.id);
     await wrapper.setProps({ branchId: parentBranch.id });
-    await waitFor(() => scrollIntoViewSpy.mock.calls.length === 1);
+    await waitFor(() => scrollTo.mock.calls.length === 1);
+    expect(scrollTo.mock.contexts).toEqual([
+      wrapper.get('[data-testid="branch-pane-parent"] [data-message-scroll]').element,
+    ]);
     expect(wrapper.find('[data-testid="branch-pane-parent"] .curio-anchor-flash').exists()).toBe(
       true,
     );
@@ -443,13 +448,13 @@ describe('single and dual-layer workspace view', () => {
     // 切回单层视图后点击「返回上一层」：仍按单层子跳父行为在主面板定位来源原文一次
     settingsStore.setWorkspaceViewMode('single');
     await flushPromises();
-    scrollIntoViewSpy.mockClear();
+    scrollTo.mockClear();
 
     await backButton().trigger('click');
 
     await waitFor(() => router.currentRoute.value.params.branchId === grandParent.id);
     await wrapper.setProps({ branchId: grandParent.id });
-    await waitFor(() => scrollIntoViewSpy.mock.calls.length === 1);
+    await waitFor(() => scrollTo.mock.calls.length === 1);
     expect(wrapper.find('[data-testid="branch-pane-single"] .curio-anchor-flash').exists()).toBe(
       true,
     );
@@ -458,8 +463,7 @@ describe('single and dual-layer workspace view', () => {
   });
 
   it('auto-locates left parent source once when opening a node in dual view, or on first switch from single to dual without repeating on subsequent toggles', async () => {
-    const scrollIntoViewSpy = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoViewSpy;
+    const scrollTo = vi.spyOn(Element.prototype, 'scrollTo');
 
     const settingsStore = useSettingsStore();
     const treeStore = useTreeStore();
@@ -519,15 +523,18 @@ describe('single and dual-layer workspace view', () => {
     });
 
     await waitFor(() => Boolean(branchStore.branchesById[childBranch.id]));
-    expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+    expect(scrollTo).not.toHaveBeenCalled();
 
     // 2. 打开该节点后第一次切换为双层视图：左侧自动定位来源原文一次
     await wrapper.get('[data-testid="view-mode-toggle"]').trigger('click');
     await waitFor(
       () =>
         wrapper.find('[data-testid="branch-pane-parent"]').exists() &&
-        scrollIntoViewSpy.mock.calls.length === 1,
+        scrollTo.mock.calls.length === 1,
     );
+    expect(scrollTo.mock.contexts).toEqual([
+      wrapper.get('[data-testid="branch-pane-parent"] [data-message-scroll]').element,
+    ]);
     expect(wrapper.find('[data-testid="branch-pane-parent"] .curio-anchor-flash').exists()).toBe(
       true,
     );
@@ -536,7 +543,7 @@ describe('single and dual-layer workspace view', () => {
     );
 
     // 3. 停留在同一节点切回单层再切回双层：不再重复触发左侧自动定位
-    scrollIntoViewSpy.mockClear();
+    scrollTo.mockClear();
     await wrapper.get('[data-testid="view-mode-toggle"]').trigger('click');
     await flushPromises();
     expect(wrapper.find('[data-testid="branch-pane-parent"]').exists()).toBe(false);
@@ -544,10 +551,10 @@ describe('single and dual-layer workspace view', () => {
     await wrapper.get('[data-testid="view-mode-toggle"]').trigger('click');
     await waitFor(() => wrapper.find('[data-testid="branch-pane-parent"]').exists());
     await new Promise((r) => setTimeout(r, 80));
-    expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+    expect(scrollTo).not.toHaveBeenCalled();
 
     // 4. 在双层视图下打开另一个节点 grandChildBranch：左侧自动定位该新节点在父分支中的来源原文一次
-    scrollIntoViewSpy.mockClear();
+    scrollTo.mockClear();
     await router.push({
       name: 'branch',
       params: { treeId: treeDetail.id, branchId: grandChildBranch.id },
@@ -556,8 +563,11 @@ describe('single and dual-layer workspace view', () => {
     await waitFor(
       () =>
         wrapper.get('[data-testid="branch-pane-parent"]').attributes('data-branch-id') ===
-          childBranch.id && scrollIntoViewSpy.mock.calls.length === 1,
+          childBranch.id && scrollTo.mock.calls.length === 1,
     );
+    expect(scrollTo.mock.contexts).toEqual([
+      wrapper.get('[data-testid="branch-pane-parent"] [data-message-scroll]').element,
+    ]);
     expect(wrapper.find('[data-testid="branch-pane-parent"] .curio-anchor-flash').exists()).toBe(
       true,
     );

@@ -108,8 +108,7 @@ afterEach(() => {
 
 describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
   it('按声明装配设置页，当前连接无需额外读取旧端点或管理接口', async () => {
-    const { rows } = await setup([id]);
-    const { features } = rows[0];
+    await setup([id]);
     const { client } = useAuthStore();
     const page = { ...mockPage(id, true), key_supported: true, login_supported: true };
     const request = vi.fn();
@@ -127,7 +126,14 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
       'connection', 'models',
     ]);
     const add = panel.findAll('button').some((button) => button.text() === '添加连接');
-    expect(add).toBe(features.methods.length > 0);
+    expect(add).toBe(id !== fifth);
+    if (id === fifth) {
+      await panel.setProps({ keysOnly: true });
+      expect(panel.findAll('[data-section]').map((s) => s.attributes('data-section'))).toEqual([
+        'connection',
+      ]);
+      expect(panel.findAll('button').some((button) => button.text() === '添加连接')).toBe(true);
+    }
     expect(panel.text()).not.toMatch(/安装与版本|全局管理|全局启用|检测本机程序/);
     expect(endpoints).not.toHaveBeenCalled();
     expect(request).not.toHaveBeenCalled();
@@ -251,13 +257,20 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
       login_supported: true,
       providers: { one: '供应商' },
     };
-    const offered = choices(id, page, undefined, features);
-    expect(offered.length > 0).toBe(features.methods.length > 0);
-    expect(offered.every((item) => supportsMethod(features, item.kind))).toBe(true);
-    expect(choices(id, page, undefined, { ...features, methods: ['unknown'] })).toEqual([]);
-    expect(
-      choices(id, { ...page, key_supported: false, login_supported: false }, undefined, features),
-    ).toEqual([]);
+    const login = choices(id, page, undefined, features);
+    const keys = choices(id, page, undefined, features, true);
+    expect(login.length + keys.length).toBeGreaterThan(0);
+    expect([...login, ...keys].every((item) => supportsMethod(features, item.kind))).toBe(true);
+    if (id === fifth) {
+      expect(login).toEqual([]);
+      expect(keys.map((item) => item.kind)).toEqual(['api_key']);
+    }
+    for (const keysOnly of [false, true]) {
+      expect(choices(id, page, undefined, { ...features, methods: ['unknown'] }, keysOnly)).toEqual([]);
+      expect(
+        choices(id, { ...page, key_supported: false, login_supported: false }, undefined, features, keysOnly),
+      ).toEqual([]);
+    }
   });
 });
 
@@ -393,7 +406,7 @@ it('HP-05 上次工具已被移除时保留旧 ID，唯一可用项不会覆盖�
   const { settings } = await setup([fifth], 'gone');
   expect(settings.newSessionHarnessId).toBe('gone');
   const view = mount(Composer, { props: { branchId: '', homeProjectId: 'home' } });
-  expect(view.text()).toContain('gone 暂不可用');
+  expect(view.text()).toContain('原 Harness 暂不可用');
   expect(view.text()).toContain('换个 Harness');
 });
 it('HP-05 待选根明确提交 null，复用不覆盖选择或稿件', async () => {

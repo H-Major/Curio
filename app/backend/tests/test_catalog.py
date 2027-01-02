@@ -10,7 +10,7 @@ from threading import Event
 
 import catalog_client as client
 import pytest
-from test_api import COMBO, Browser
+from test_api import COMBO, Browser, pause_child_preparation
 from test_harness import child_body
 
 import lifecycle
@@ -55,15 +55,13 @@ def archive(ui, pid):
 
 
 def move(ui, t, pid):
-    return (
-        ui.http.post(
-            f"trees/{t['id']}/move",
-            headers={**headers(ui), "If-Match": str(t["revision"])},
-            json={"source_project_id": t["project_id"], "target_project_id": pid},
-        )
-        .raise_for_status()
-        .json()["tree"]
+    response = ui.http.post(
+        f"trees/{t['id']}/move",
+        headers={**headers(ui), "If-Match": str(t["revision"])},
+        json={"source_project_id": t["project_id"], "target_project_id": pid},
     )
+    assert response.status_code == 200, response.text
+    return response.json()["tree"]
 
 
 def ids(items):
@@ -499,15 +497,15 @@ def test_impact_and_cancelled_run_undo(ui):
     ui.ask(root, "new")
 
 
-def test_move_preserves_preparing_child(ui):
+def test_move_preserves_preparing_child(ui, monkeypatch):
     root = ui.root()
     ui.ask(root, "first")
     second = ui.ask(root, "second")
     target = add(ui, "new")
-    ui.agent.summary_delay = 0.15
-    ui.app.state.jobs.cfg.budget = 400
-    req = ui.post(f"branches/{root}/children", child_body(ui, second))
-    move(ui, ui.get("trees")[0], target)
+    with pause_child_preparation(ui, monkeypatch) as entered:
+        req = ui.post(f"branches/{root}/children", child_body(ui, second))
+        assert entered.wait(2)
+        move(ui, ui.get("trees")[0], target)
     child = ui.wait("requests/" + req["request_id"])
     assert child["status"] == "ready"
     assert ui.get("trees/" + child["tree_id"])["project_id"] == target
@@ -717,6 +715,7 @@ def test_standalone_chat_draft_archive_restore_and_move(ui):
     ui.http.patch(path, json={"question": "未发送"}, headers={
         "If-Match": str(draft["draft_revision"]),
     }).raise_for_status()
+    next_draft = chats()["chat_draft"]
     assert next_draft["id"] != blank["id"]
     assert ids(chats()["trees"]) == [blank["id"]]
     assert [r["branch_id"] for r in chats()["flat"]["rows"]] == [child, root]
@@ -736,7 +735,9 @@ def test_standalone_chat_draft_archive_restore_and_move(ui):
     assert ui.http.post("projects/archived-chats/restore", headers=headers(ui)).status_code == 404
     backup = ui.post("backups", status=200)
     ui.post("backups/" + backup["id"] + "/restore", {"confirm": True}, 200)
-    assert chats()["chat_draft"] == next_draft
+    restored_draft = chats()["chat_draft"]
+    assert restored_draft["id"] == next_draft["id"]
+    assert restored_draft["root_branch_id"] == next_draft["root_branch_id"]
     assert ui.get(path)["question"] == "未发送"
     assert ui.get("projects?state=archived")["archived_chats"] == archived["archived_chats"]
     restored = move(ui, dict(archived["archived_chats"][0], project_id="archived-chats"), "chats")

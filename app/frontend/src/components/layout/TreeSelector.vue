@@ -624,7 +624,7 @@ watch(
   pointer-events: none;
   inset-inline: 1.125rem;
   height: 2px;
-  background: #38bdf8;
+  background: var(--sidebar-drop-indicator);
   z-index: 1;
 }
 

@@ -1,28 +1,24 @@
 <script setup lang="ts">
 import { ref, onBeforeUnmount, watch } from 'vue';
-import { getApiClient } from '@/api/transport';
-import { generateUuid } from '@/lib/utils';
 import { recoverRead } from '@/lib/readRecovery';
 import { useTimelineStore } from '@/stores/timeline';
 import type { InteractionBody, InteractionDetail } from '@/types/timeline';
 import Button from '@/components/ui/Button.vue';
 
 const props = defineProps<{ run: string; request: InteractionBody }>();
-const api = getApiClient();
 const timelines = useTimelineStore();
 const detail = ref<InteractionDetail>();
 const answers = ref<Record<string, string | string[]>>({});
 const sending = ref(false);
 const issue = ref('');
 const ctrl = new AbortController();
-const path = 'interactions/' + encodeURIComponent(props.request.interaction_id);
 watch(
   () => props.request.state,
   async (state) => {
     if (state !== 'open') return;
     try {
       const data = await recoverRead(
-        () => api.execution!<InteractionDetail>(props.run, path, undefined, ctrl.signal),
+        () => timelines.readInteraction(props.run, props.request.interaction_id, ctrl.signal),
         () => !ctrl.signal.aborted,
       );
       for (const f of data.fields) if (f.kind === 'multiple') answers.value[f.id] = [];
@@ -38,10 +34,7 @@ async function send() {
   if (sending.value) return;
   sending.value = true;
   try {
-    await api.execution!(props.run, path + '/reply', {
-      operation_id: generateUuid(),
-      answers: answers.value,
-    });
+    await timelines.replyToInteraction(props.run, props.request.interaction_id, answers.value);
   } catch {
     issue.value = '正在核实应答状态';
   }

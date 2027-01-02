@@ -11,6 +11,7 @@
 
 :root {
   color-scheme: light;
+  --sidebar-drop-indicator: #38bdf8;
   --terminal-background: #10141c;
   --terminal-foreground: #e3e9f2;
   --terminal-cursor: #9ecbff;

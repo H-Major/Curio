@@ -1,4 +1,5 @@
 import type { PreviewImageMime } from '@/engine/attachmentRules';
+import type { TraceDiff } from '@/lib/development';
 
 // AC-58 · timeline_v1
 export type Id = string;
@@ -66,6 +67,14 @@ export type Key = {
   agent_id: Id | null;
 };
 export type TextBody = { channel: 'assistant' | 'summary'; text: string; closed: boolean };
+export type ToolDetail = {
+  revision: number;
+  text: string;
+  command?: string | null;
+  diffs: TraceDiff[];
+  next: number | null;
+  truncated: boolean;
+};
 export type ToolBody = {
   kind: 'read' | 'search' | 'fetch' | 'edit' | 'delete' | 'move' | 'execute' | 'other';
   label: string;

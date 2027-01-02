@@ -1,6 +1,7 @@
 import { mobileViewport } from '../mobileViewport';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { h, KeepAlive, ref } from 'vue';
+import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { responseError } from '@/api/errors';
 import Workbench from '@/components/development/Workbench.vue';
@@ -49,6 +50,15 @@ const project: Project = {
   updated_at: '',
   development: { id: 'd', path: '/work', environment: 'Linux' },
 };
+
+async function branchRouter() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/', name: 'branch', component: { render: () => null } }],
+  });
+  await router.push('/');
+  return router;
+}
 
 function mountEditor() {
   let drafts!: ReturnType<typeof provideSourceDrafts>;
@@ -364,7 +374,7 @@ it('DEV-12 colors Git folders and files by status and stays neutral outside Git 
   await view.get('textarea').setValue('v2');
   await view.get('textarea').trigger('keydown', { key: 's', ctrlKey: true });
   await flushPromises();
-  expect(row('clean.ts').classes()).toContain('bg-[var(--accent-primary-soft)]');
+  expect(row('clean.ts').classes()).toContain('bg-[var(--control-selected)]');
   expect(row('clean.ts').get('span').classes()).toContain('text-[var(--status-warning)]');
   expect(
     development.mock.calls.filter(([, body]) => body.action === 'tree_status').at(-1)![1].revision,
@@ -705,7 +715,7 @@ it('DEV-12 expands the historical changed files independently and opens a file i
     },
     template: '<ChangedFiles :files="files" />',
   };
-  const view = mount(Wrapper, { global: { plugins: [pinia] } });
+  const view = mount(Wrapper, { global: { plugins: [pinia, await branchRouter()] } });
   const changed = view.get('[data-testid="changed-files"]');
   const toggle = changed.get('[aria-expanded="false"]');
   expect(changed.findAll('li')).toHaveLength(3);
@@ -749,7 +759,7 @@ it('AC-52 follows external worktrees, keeps drafts separate and falls back only 
       return { project, files, tabs: sidebar.tabs, scope: sidebar.scope };
     },
     template: '<Workbench :tabs="tabs" :scope="scope" :project="project" active="files" /><ChangedFiles :files="files" />',
-  }, { global: { plugins: [pinia] } });
+  }, { global: { plugins: [pinia, await branchRouter()] } });
   await flushPromises();
   views = [a, b];
   sidebar.worktrees.schedule(0);

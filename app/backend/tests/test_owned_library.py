@@ -232,7 +232,7 @@ def test_icon_colors_upgrade_once_and_survive_backup(tmp_path):
     from alembic import command
     from alembic.config import Config
 
-    from chat_groups import GROUPS, ensure_group
+    from chat_groups import ARCHIVED_CHATS, GROUPS
     from db import ROOT
 
     owner = uid()
@@ -243,8 +243,21 @@ def test_icon_colors_upgrade_once_and_survive_backup(tmp_path):
     seed(path)
     with connection(path, write=True) as d:
         for pid in GROUPS:
-            ensure_group(d, pid)
+            archived = pid == ARCHIVED_CHATS
+            d.insert(
+                "projects",
+                id=pid,
+                title="已归档聊天" if archived else "聊天",
+                title_key=pid,
+                position=d.value("SELECT count(*) FROM projects"),
+                state="archived" if archived else "active",
+                archived_at="2026-12-10T00:00:00+00:00" if archived else None,
+                created_at="2026-12-10T00:00:00+00:00",
+                updated_at="2026-12-10T00:00:00+00:00",
+            )
         before = d.rows("SELECT * FROM projects ORDER BY position")
+        for row in before:
+            row.pop("title_key")
     assert prepare_library(path, owner)["source_version"] == "0019"
     with connection(path, write=True) as d:
         rows = d.rows("SELECT * FROM projects ORDER BY position")

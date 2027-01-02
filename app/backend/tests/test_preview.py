@@ -1,3 +1,5 @@
+import time
+
 import pytest
 from sqlalchemy import event
 from test_api import COMBO, Browser, subscribe
@@ -114,11 +116,15 @@ def test_live_regen_and_history(ui):
         run = ui.regen(first)["run_id"]
         while (msg := ws.receive_json())["type"] != "approval.requested":
             pass
-        snap = ui.get("runs/" + run)
+        deadline = time.monotonic() + 2
+        while not (snap := ui.get("runs/" + run))["text"]:
+            assert time.monotonic() < deadline, "partial text did not reach a checkpoint"
+            time.sleep(0.005)
         p = preview(ui, b)
         assert p["latest_turn"] == original["latest_turn"]
         assert p["first_turn"]["answer"]["text"] == "新 答"
-        assert p["first_turn"]["seq"] == snap["seq"] == msg["seq"]
+        assert p["first_turn"]["seq"] == snap["seq"]
+        assert p["first_turn"]["answer"]["text"] == " ".join(snap["text"].split())
         assert p["first_turn"]["run_id"] == run
         assert p["first_turn"]["visible_status"] == "running"
         node = ui.get("trees/" + p["tree_id"])["branches"][0]

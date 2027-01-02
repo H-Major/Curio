@@ -143,7 +143,7 @@ def test_relocated_read_only_installation_starts_and_shuts_down(
                 assert client.get(API + "/health/ready").status_code == 204
                 assert client.get("/").status_code == 200
                 assert client.get("/assets/ui.js").text == "void 0"
-                view = initialize(client, secrets.token_urlsafe())
+                view = ok(call(client, bootstrap(client), "POST", "/auth/local"))
                 assert "host.shutdown" in view["permissions"]
                 result = call(client, view, "POST", "/admin/shutdown")
                 assert ok(result, 202) == {"status": "stopping"}

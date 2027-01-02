@@ -5,12 +5,29 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from api import build
-from contracts import client_events, server_events
+from contracts import client_events, error_responses, server_events
 from db import Settings
 from identity.core import ACCESS, ANON, REFRESH, SessionCookies
 from remote.projection import manifest
-from route_access import SYSTEM, WORKSPACE, Audience
+from route_access import REMOTE_BUSINESS, REMOTE_CONTROL, SYSTEM, WORKSPACE, Audience
 from workspace import build as workspace_app
+
+
+def describe_remote_errors(operation):
+    boundary = {"$ref": "#/components/schemas/ApiErrorPayload"}
+    relay = {
+        "type": "object",
+        "required": ["code", "request_id"],
+        "properties": {"code": {"type": "string"}, "request_id": {"type": "string"}},
+    }
+    for status in error_responses(410, 507):
+        operation["responses"].setdefault(
+            str(status),
+            {
+                "description": "Boundary or remote request error",
+                "content": {"application/json": {"schema": {"oneOf": [boundary, relay]}}},
+            },
+        )
 
 
 def describe(schema: dict, cookies: SessionCookies):
@@ -22,6 +39,8 @@ def describe(schema: dict, cookies: SessionCookies):
             continue
         methods = schema["paths"].get(path, {})
         operation = methods[verb.lower()]
+        if (verb, path) in REMOTE_CONTROL or (verb, path) in REMOTE_BUSINESS:
+            describe_remote_errors(operation)
         operation["x-curio-audience"] = rule.audience.value
         operation["x-curio-remote"] = rule.remote
         operation["x-curio-demo"] = (

@@ -252,7 +252,9 @@ it('本机设置按常用顺序展示分类并可查看操作记录', async () =
   expect(navigation.findAll(':scope > div > button').map((button) => button.text())).toEqual([
     '外观与阅读',
     '模型与搜索',
+    'API Key 管理',
     'Harness 设置',
+    '导入项目',
     '输入与语音',
     '本地访问密码',
     '体验模式',

@@ -43,7 +43,7 @@ try {
             'app/backend/tests/test_site_recovery.py',
             'app/backend/tests/test_demo.py',
             'app/backend/tests/test_personal_chat.py',
-            'app/backend/tests/test_identity_api.py::test_setup_expiry_reissue_and_single_claim',
+            'app/backend/tests/test_identity_api.py::test_local_setup_and_single_claim',
             'app/backend/tests/test_identity_api.py::test_ordinary_access_and_sandbox_routes_are_retired',
             'app/backend/tests/test_identity_api.py::test_network_exact_site_membership_and_local_admin'
         )

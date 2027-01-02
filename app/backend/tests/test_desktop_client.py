@@ -164,7 +164,7 @@ def test_packaged_macos_default_does_not_open_a_browser(launch, monkeypatch):
     browser.assert_not_called()
 
     launcher.dispatch(*args, "browser")
-    browser.assert_called_once_with(launch.origin + "/")
+    browser.assert_called_once_with(launch.origin + "/app")
 
 
 def test_no_open_and_no_inherited_credentials(launch, monkeypatch):

@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from db import Settings, uid
-from route_access import SYSTEM, WORKSPACE, Audience, validate
+from route_access import REMOTE_BUSINESS, REMOTE_CONTROL, SYSTEM, WORKSPACE, Audience, validate
 
 READY = API + "/health/ready"
 
@@ -267,9 +267,13 @@ def test_exported_schema_documents_origin_and_session_proof(tmp_path):
                 statuses.update({410, 507})
             for status in statuses:
                 content = operation["responses"][str(status)]["content"]
-                assert content["application/json"]["schema"] == {
-                    "$ref": "#/components/schemas/ApiErrorPayload"
-                }
+                payload = content["application/json"]["schema"]
+                boundary = {"$ref": "#/components/schemas/ApiErrorPayload"}
+                if (verb, path) in REMOTE_CONTROL or (verb, path) in REMOTE_BUSINESS:
+                    assert boundary in payload["oneOf"]
+                    assert {"code", "request_id"} == set(payload["oneOf"][1]["required"])
+                else:
+                    assert payload == boundary
         required = {
             p["name"].lower()
             for p in operation["parameters"]

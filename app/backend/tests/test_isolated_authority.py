@@ -694,7 +694,7 @@ async def test_go_windows_bind_to_private_session_and_revision(monkeypatch, tmp_
             state = await a.get("/runs/" + run["run_id"])
             for peer in (one, two):
                 terminal = await peer.json()
-                while terminal["type"] == "capabilities.changed":
+                while terminal["type"] in {"capabilities.changed", "timeline.batch"}:
                     terminal = await peer.json()
                 assert terminal == {
                     "type": "run.status",
