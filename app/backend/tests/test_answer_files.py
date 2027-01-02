@@ -74,7 +74,7 @@ def test_delivery_and_private_fork(tmp_path, monkeypatch):
             steps.append(marker.read_text() if marker.exists() else "")
             marker.write_text(str(len(steps)))
             (ws.out / "示例.txt").write_text(str(len(steps)))
-            (ws.out / "other.txt").write_text("extra")
+            (ws.out / "effort.html").write_bytes(b"<script>test()</script>")
             invalid = ws.out / "invalid.txt"
             if os.name == "nt":
                 # Ordinary Windows accounts need no symbolic link privilege.
@@ -91,8 +91,15 @@ def test_delivery_and_private_fork(tmp_path, monkeypatch):
         r = ui.ask(b, "generate")
         v = ui.branch(b)["turns"][0]["answer_versions"][0]
         files = v["answer_files"]
-        assert [x["name"] for x in files] == ["示例.txt", "other.txt"]
+        assert [x["name"] for x in files] == ["示例.txt", "effort.html"]
         assert v["file_warnings"]
+        html = f"branches/{b}/attachments/{files[1]['attachment_id']}/content"
+        assert ui.http.get(html).json()["code"] == "PREVIEW_UNAVAILABLE"
+        download = ui.http.get(html + "?download=true")
+        assert download.content == b"<script>test()</script>"
+        assert download.headers["content-type"] == "application/octet-stream"
+        assert download.headers["content-disposition"].startswith("attachment;")
+        assert download.headers["x-content-type-options"] == "nosniff"
         file = files[0]["attachment_id"]
         url = f"branches/{b}/attachments/{file}/content"
         assert ui.http.get(url + "?download=true").content == b"1"

@@ -58,7 +58,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /**
  * 按最后一个后缀识别文件扩展名（忽略大小写，不带点）。
- * 拒绝仅前导点（如 `.gitignore`）或末尾点。
+ * 仅前导点（如 `.gitignore`）或末尾点视为无后缀。
  */
 export function extractFileExtension(filename: string): string {
   const base = filename.trim().split(/[\\/]/).pop() ?? '';
@@ -146,7 +146,7 @@ export interface CandidateFileLike {
 export interface RejectedCandidateFile {
   name: string;
   size: number;
-  code: 'EMPTY_FILE' | 'FILE_TOO_LARGE' | 'UNSUPPORTED_FILE_TYPE' | 'TOO_MANY_FILES' | 'INVALID_FILE';
+  code: 'EMPTY_FILE' | 'FILE_TOO_LARGE' | 'TOO_MANY_FILES' | 'INVALID_FILE';
   message: string;
 }
 
@@ -155,20 +155,25 @@ export interface FileValidationBatchResult<T extends CandidateFileLike> {
   rejected: RejectedCandidateFile[];
 }
 
-/**
- * 批量前置校验候选文件：
- * - 单份 1..max_file_bytes（默认 100 MiB），不设合计大小上限
- * - 单轮新增（排队 + 预留 + 上传 + 就绪）最多 max_new_files（默认 10）份
- * - 按服务端下发的 extensions 校验末后缀（忽略大小写）
- * - 超限项仅拦截对应文件，其余合法文件正常保留
- */
 function hasControlChars(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
-    if (value.charCodeAt(i) < 32) return true;
+    if (value.charCodeAt(i) < 32 || value.charCodeAt(i) === 127) return true;
   }
   return false;
 }
 
+export function isValidAttachmentName(name: string): boolean {
+  return !!name && !name.endsWith('.') && !/[\\/]/.test(name) && !hasControlChars(name)
+    && new TextEncoder().encode(name).length <= 255;
+}
+
+/**
+ * 批量前置校验候选文件：
+ * - 单份 1..max_file_bytes（默认 100 MiB），不设合计大小上限
+ * - 单轮新增（排队 + 预留 + 上传 + 就绪）最多 max_new_files（默认 10）份
+ * - 文件名不含路径或控制字符，允许任意格式及无后缀文件
+ * - 超限项仅拦截对应文件，其余合法文件正常保留
+ */
 export function validateCandidateFiles<T extends CandidateFileLike>(
   candidates: readonly T[],
   currentActiveSlotCount: number,
@@ -176,7 +181,6 @@ export function validateCandidateFiles<T extends CandidateFileLike>(
 ): FileValidationBatchResult<T> {
   const maxNewFiles = filesCap?.max_new_files ?? DEFAULT_MAX_NEW_FILES;
   const maxFileBytes = filesCap?.max_file_bytes ?? DEFAULT_MAX_FILE_BYTES;
-  const allowedExts = new Set((filesCap?.extensions ?? []).map((e) => e.toLowerCase()));
 
   const accepted: T[] = [];
   const rejected: RejectedCandidateFile[] = [];
@@ -184,7 +188,7 @@ export function validateCandidateFiles<T extends CandidateFileLike>(
 
   for (const file of candidates) {
     const cleanName = (file.name || '').trim();
-    if (!cleanName || hasControlChars(cleanName)) {
+    if (!isValidAttachmentName(cleanName)) {
       rejected.push({
         name: file.name || '未命名文件',
         size: file.size,
@@ -210,17 +214,6 @@ export function validateCandidateFiles<T extends CandidateFileLike>(
         size: file.size,
         code: 'FILE_TOO_LARGE',
         message: `「${cleanName}」超过单个 ${Math.round(maxFileBytes / (1024 * 1024))} MB 上限，已跳过。`,
-      });
-      continue;
-    }
-
-    const ext = extractFileExtension(cleanName);
-    if (!ext || (allowedExts.size > 0 && !allowedExts.has(ext))) {
-      rejected.push({
-        name: cleanName,
-        size: file.size,
-        code: 'UNSUPPORTED_FILE_TYPE',
-        message: `「${cleanName}」格式（${ext ? `.${ext}` : '无后缀'}）暂不支持上传。`,
       });
       continue;
     }
@@ -451,12 +444,4 @@ export function resolveEffectivePreviewKind(
     return mime === 'application/pdf' ? 'pdf' : 'none';
   }
   return 'none';
-}
-
-export function buildAcceptAttribute(extensions: readonly string[]): string {
-  return extensions
-    .map((e) => e.trim().toLowerCase().replace(/^\./, ''))
-    .filter(Boolean)
-    .map((e) => `.${e}`)
-    .join(',');
 }

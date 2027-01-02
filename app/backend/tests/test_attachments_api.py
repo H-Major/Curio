@@ -114,10 +114,10 @@ def test_attachment_routes_and_valid_upload(tmp_path):
         assert r_dup.status_code == 200
         assert r_dup.json()["draft_id"] == did
 
-        # Validation errors: empty, >100MiB, unsupported ext, bad name
+        # Validation errors: empty, >100MiB, bad names
         assert ui.http.put(f"drafts/{did}/uploads/{uid()}", json={"name": "a.txt", "size_bytes": 0}).json()["code"] == "EMPTY_FILE"
         assert ui.http.put(f"drafts/{did}/uploads/{uid()}", json={"name": "a.txt", "size_bytes": MAX_FILE_BYTES + 1}).status_code == 413
-        assert ui.http.put(f"drafts/{did}/uploads/{uid()}", json={"name": "a.exe", "size_bytes": 10}).status_code == 415
+        assert ui.http.put(f"drafts/{did}/uploads/{uid()}", json={"name": "..", "size_bytes": 10}).json()["code"] == "INVALID_FILE"
         assert ui.http.put(f"drafts/{did}/uploads/{uid()}", json={"name": "../a.txt", "size_bytes": 10}).json()["code"] == "INVALID_FILE"
 
         # Idempotent reserve & KEY_CONFLICT
@@ -140,8 +140,14 @@ def test_attachment_routes_and_valid_upload(tmp_path):
 
         # Upload 10 valid files -> 11th rejected with TOO_MANY_FILES
         uploaded_ids = []
-        for idx in range(10):
-            up, _ = ui.upload_file(did, f"f{idx}.txt", f"content {idx}".encode())
+        opaque = {"effort.HTML": "html", "a.exe": "exe", "README": "", ".gitignore": "", "a.svg": "svg"}
+        names = [*opaque, *(f"f{i}.txt" for i in range(5))]
+        for name in names:
+            up, _ = ui.upload_file(did, name, b"<html>\x00" if name in opaque else b"hello")
+            if name in opaque:
+                att = up["attachment"]
+                assert (att["name"], att["extension"]) == (name, opaque[name])
+                assert (att["media_type"], att["preview_kind"]) == ("application/octet-stream", "none")
             assert up["state"] == "ready"
             uploaded_ids.append(up["upload_id"])
         assert ui.http.put(f"drafts/{did}/uploads/{uid()}", json={"name": "f10.txt", "size_bytes": 5}).json()["code"] == "TOO_MANY_FILES"

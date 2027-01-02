@@ -14,7 +14,6 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from attachments import (
-    ALL_TARGET_EXTENSIONS,
     MAX_FILE_BYTES,
     MAX_NEW_FILES,
     compute_file_sha256,
@@ -220,17 +219,13 @@ def inspect_file(root, rel, dest, output):
     str(rel).encode("utf-8")
     info = copy_regular(root, rel, dest)
     if output:
-        name, ext = validate_filename(rel.name, [*ALL_TARGET_EXTENSIONS, "zip"])
+        name, ext = validate_filename(rel.name)
         require(
-            name == rel.name and not name.startswith(".") and len(name.encode()) <= 255,
+            name == rel.name and not name.startswith("."),
             "INVALID_FILE",
             422,
         )
-        if ext == "zip":
-            require(zipfile.is_zipfile(dest), "INVALID_FILE", 422)
-            mime, preview = "application/zip", "none"
-        else:
-            mime, preview = sniff_and_validate(dest, ext)
+        mime, preview = sniff_and_validate(dest, ext)
     else:
         name = rel.as_posix()
         ext = "exec" if info.st_mode & 0o111 else "data"
@@ -518,11 +513,12 @@ class Workspace:
                     zipfile.BadZipFile,
                 ) as exc:
                     if len(self.warnings) < 5:
-                        reason = (
-                            "容量不足"
-                            if isinstance(exc, Fault) and exc.code == "STORAGE_LIMIT"
-                            else "文件无效或超过限制"
-                        )
+                        reason = {
+                            "STORAGE_LIMIT": "容量不足",
+                            "EMPTY_FILE": "文件为空",
+                            "FILE_TOO_LARGE": f"单个文件超过 {MAX_FILE_BYTES // 1024**2} MiB",
+                            "ENCRYPTED_FILE": "文件已加密",
+                        }.get(exc.code if isinstance(exc, Fault) else None, "文件无效或无法读取")
                         name = (
                             rel.name.encode("utf8", "replace").decode()
                             if output

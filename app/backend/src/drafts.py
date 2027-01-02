@@ -839,7 +839,6 @@ def reserve_upload(
     upload_id: str,
     name: str,
     size_bytes: int,
-    allowed_extensions: list[str],
 ) -> tuple[dict[str, Any], int, bool]:
     row = d.get("drafts", draft_id)
     p = PathView(d, row["branch_id"])
@@ -863,7 +862,7 @@ def reserve_upload(
         raise Fault("EMPTY_FILE", 422)
     if size_bytes > MAX_FILE_BYTES:
         raise Fault("FILE_TOO_LARGE", 413)
-    clean_name, _ = validate_filename(name, allowed_extensions)
+    clean_name, _ = validate_filename(name)
 
     active_count = d.value(
         """SELECT COUNT(*) FROM draft_uploads
@@ -892,7 +891,7 @@ def reserve_upload(
 
 
 def begin_upload_content(
-    d: Any, draft_id: str, upload_id: str, allowed_extensions: list[str]
+    d: Any, draft_id: str, upload_id: str
 ) -> tuple[int, str, str]:
     row = d.get("drafts", draft_id)
     p = PathView(d, row["branch_id"])
@@ -916,7 +915,7 @@ def begin_upload_content(
             ),
             "UPLOAD_CONFLICT",
         )
-    clean_name, ext = validate_filename(up["name"], allowed_extensions)
+    clean_name, ext = validate_filename(up["name"])
     d.update("draft_uploads", upload_id, state="uploading", updated_at=now())
     return up["size_bytes"], ext, clean_name
 

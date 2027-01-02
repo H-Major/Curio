@@ -25,7 +25,7 @@ def reserve(d, chat, body):
 
     branch = d.get("side_chats", chat)["branch_id"]
     require_tree(d, d.get("branches", branch)["tree_id"])
-    name, _ = files.validate_filename(body.name, list(files.UPLOAD_EXTENSIONS))
+    name, _ = files.validate_filename(body.name)
     require(0 < body.size_bytes <= files.MAX_FILE_BYTES, "INVALID_FILE", 422)
     require(
         d.value(
@@ -74,7 +74,7 @@ def register(router, jobs):
                 "SELECT * FROM side_files WHERE chat_id=? AND id=?", id, file
             )
         )
-        name, ext = files.validate_filename(row["name"], list(files.UPLOAD_EXTENSIONS))
+        name, ext = files.validate_filename(row["name"])
         event = store.register_upload_cancel(file)
         tmp = None
         try:

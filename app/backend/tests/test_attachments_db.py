@@ -136,7 +136,7 @@ async def test_triggers_recovery_expiry_and_lease_gc(tmp_path, monkeypatch):
             dr, _ = drafts.create_or_get_draft(d, branch_id, "question", None)
             did = dr["draft_id"]
             up_id = uid()
-            drafts.reserve_upload(d, did, up_id, "wait.txt", 10, ["txt"])
+            drafts.reserve_upload(d, did, up_id, "wait.txt", 10)
             # Make an older upload to test expire_stale_uploads too
             old_ts = (datetime.now(UTC) - timedelta(minutes=10)).isoformat()
             d.update("draft_uploads", up_id, updated_at=old_ts)
@@ -151,7 +151,7 @@ async def test_triggers_recovery_expiry_and_lease_gc(tmp_path, monkeypatch):
 
         # Add another reserved upload and verify recover() marks it failed
         up2 = uid()
-        await db.call(drafts.reserve_upload, did, up2, "wait2.txt", 10, ["txt"])
+        await db.call(drafts.reserve_upload, did, up2, "wait2.txt", 10)
         await db.call(cmd.recover)
         dr_rec = await db.read(drafts.get_draft, did)
         u2 = next(u for u in dr_rec["uploads"] if u["upload_id"] == up2)

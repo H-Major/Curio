@@ -12,7 +12,6 @@ import ComposerOptions from './ComposerOptions.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useComposerQuota } from '@/composables/useComposerQuota';
 import { useVoiceInput } from '@/composables/useVoiceInput';
-import { buildAcceptAttribute } from '@/engine/attachmentRules';
 import AttachmentChip from '@/components/attachments/AttachmentChip.vue';
 import ComposerInput from './ComposerInput.vue';
 import ComposerTools from './ComposerTools.vue';
@@ -37,9 +36,6 @@ const verifying = computed(
 );
 const filesDisabled = computed(() => state.sending || !state.view || verifying.value);
 const files = computed(() => state.view?.files.filter((file) => !file.turn_id) ?? []);
-const accept = computed(() =>
-  buildAcceptAttribute(settings.harness(draft.harness_id)?.files?.extensions ?? []),
-);
 const model = computed(() =>
   settings.modelsFor(draft.harness_id).find((m) => m.id === draft.model),
 );
@@ -346,7 +342,6 @@ onBeforeUnmount(() => chat.save());
         :readonly="state.sending"
         :files-disabled="filesDisabled"
         drop-id="composer-drop-zone-side"
-        :accept="accept"
         :quotes="draft.quotes"
         :has-chips="!!files.length || !!state.uploads"
         :stop="running ? { label: '停止侧聊回答', disabled: verifying, busy: false } : undefined"

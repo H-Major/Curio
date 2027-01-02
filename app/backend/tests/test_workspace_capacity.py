@@ -460,7 +460,7 @@ async def test_simultaneous_reservations_global_floor_and_recovery(server, monke
 async def reserve(workspace, draft_id, size):
     up = uid()
     await workspace.db.call(
-        drafts.reserve_upload, draft_id, up, "item.txt", size, ["txt"]
+        drafts.reserve_upload, draft_id, up, "item.txt", size
     )
     return up, f"drafts/{draft_id}/uploads/{up}/content"
 
@@ -485,9 +485,9 @@ async def test_upload_rechecks_owner_and_size_and_cleans_aborted_streams(
             pytest.fail("smuggled Content-Length")
     async with limits.request(scope("PUT", route), a):
         await a.db.call(drafts.delete_upload, draft, up)
-        await a.db.call(drafts.reserve_upload, draft, up, "larger.txt", 12, ["txt"])
+        await a.db.call(drafts.reserve_upload, draft, up, "larger.txt", 12)
         with denied(409, "UPLOAD_CONFLICT"):
-            await a.db.call(drafts.begin_upload_content, draft, up, ["txt"])
+            await a.db.call(drafts.begin_upload_content, draft, up)
         with denied(409, "UPLOAD_CONFLICT"):
             async with limits.request(scope("PUT", route), a):
                 pytest.fail("reused upload ID still has an active transfer")

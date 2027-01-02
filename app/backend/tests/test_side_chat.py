@@ -86,7 +86,7 @@ def test_resume_files_stop_and_backup(tmp_path):
         assert (
             ui.http.patch(path, json={"draft": draft, "revision": 0}).status_code == 409
         )
-        item = ui.post(path + "/uploads", {"name": "side.txt", "size_bytes": 3}, 200)
+        item = ui.post(path + "/uploads", {"name": "side.html", "size_bytes": 3}, 200)
         ui.http.put(
             path + "/uploads/" + item["id"] + "/content",
             content=b"abc",
@@ -104,7 +104,8 @@ def test_resume_files_stop_and_backup(tmp_path):
         if not part["text"]:
             part = ui.get(url + "?after=" + part["after"] + "&offset=0")
         assert part["text"] and part["end"] == len(part["text"])
-        assert "side.txt" in ui.agent.calls[-1][3]
+        assert "side.html" in ui.agent.calls[-1][3]
+        assert "read_attachment" not in ui.agent.calls[-1][3]
         ui.http.post(url + "/stop", json={}).raise_for_status()
         ended = wait(ui, result)["turns"][-1]
         assert ended["status"] == "cancelled" and ended["answer"].startswith(

@@ -1,7 +1,7 @@
 import asyncio
 import time
 
-from attachments import VIDEO_EXTENSIONS
+from attachments import READER_EXTENSIONS, VIDEO_EXTENSIONS
 from db import Fault, require
 from selectable import normalize, selectable
 
@@ -125,7 +125,7 @@ def format_materials_block(
             )
         elif ext in VIDEO_EXTENSIONS:
             channel = "请使用本轮工作环境中的授权视频原件，按问题需要选择处理方式"
-        elif reader_ready:
+        elif reader_ready and ext in READER_EXTENSIONS:
             channel = "可调用 read_attachment 工具按需只读" + (
                 "（支持 ocr=true）"
                 if ocr_ready and ext in ("pdf", "png", "jpg", "jpeg", "webp")
@@ -133,8 +133,9 @@ def format_materials_block(
             )
         else:
             channel = "请使用本轮工作环境提供的授权副本或工具，无法读取时说明原因"
+        file_type = f".{_escape_name(ext)}" if ext else "无后缀"
         lines.append(
-            f"- id={aid} | name={name} | type=.{ext} | {origin}{focus_tag} | status={avail} | channel={channel}"
+            f"- id={aid} | name={name} | type={file_type} | {origin}{focus_tag} | status={avail} | channel={channel}"
         )
     return "\n".join(lines)
 
