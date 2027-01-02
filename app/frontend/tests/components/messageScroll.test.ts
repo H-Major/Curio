@@ -119,6 +119,7 @@ async function openPane(
   });
   const viewport = pane.get<HTMLElement>('.overflow-y-auto');
   const el = viewport.element;
+  const content = viewport.get<HTMLElement>('[data-message-content]').element;
   let height = initialHeight;
   Object.defineProperty(el, 'scrollHeight', { get: () => height, configurable: true });
   Object.defineProperty(el, 'clientHeight', { value: 400, configurable: true });
@@ -138,14 +139,14 @@ async function openPane(
   const layout = async (newHeight: number) => {
     height = newHeight;
     // jsdom 不排版。末轮包含卡片下方的操作图标，卡片与该轮的下沿相差 32 px。
-    const lastTurn = el.firstElementChild!.lastElementChild!;
+    const lastTurn = content.lastElementChild!;
     const padding = role === 'single' ? 228 : 208;
     const answer = lastTurn.querySelector('[data-answer-card]')!;
     answer.getBoundingClientRect = () =>
       new DOMRect(0, height - padding - el.scrollTop - 120, 600, 120);
     lastTurn.getBoundingClientRect = () =>
       new DOMRect(0, height - padding - el.scrollTop - 120, 600, 152);
-    resize.get(el.firstElementChild!)!();
+    resize.get(content)!();
     await nextTick();
   };
   const scroll = async (top: number) => {
@@ -160,7 +161,7 @@ async function openPane(
     await nextTick();
   };
   await layout(height);
-  return { pane, el, layout, scroll, send, expanded, resizeComposer };
+  return { pane, el, content, layout, scroll, send, expanded, resizeComposer };
 }
 
 async function addTurn() {
@@ -262,8 +263,7 @@ it('末轮刚好露出时隐藏回底按钮，输入框高度变化后按实际�
 });
 
 it('按实际输入区高度留白，贴底时随高度移动，离底时保持原位', async () => {
-  const { pane, el, resizeComposer, scroll } = await openPane();
-  const content = el.firstElementChild as HTMLElement;
+  const { pane, el, content, resizeComposer, scroll } = await openPane();
   const toggle = pane.get('[data-testid="composer-toggle"]');
   Object.defineProperty(el, 'scrollHeight', {
     get: () => 1444 + parseFloat(content.style.paddingBottom),
@@ -335,10 +335,10 @@ it('生成中手动离底后，回答末尾被遮住才显示三点，恢复可�
 it('consumes a parent jump once and follows a new question even when sent off the bottom', async () => {
   const store = useBranchStore();
   store.jumpHighlightTarget = { branchId: branch.id, versionId: 'v', anchor, timestamp: 1 };
-  const { pane, el, layout, scroll, send } = await openPane();
+  const { pane, el, content, layout, scroll, send } = await openPane();
   expect(store.jumpHighlightTarget).toBeNull();
   expect(pane.find('.curio-anchor-flash').exists()).toBe(true);
-  expect((el.firstElementChild as HTMLElement).style.paddingBottom).toBe('56px');
+  expect(content.style.paddingBottom).toBe('56px');
   await layout(1500);
   expect(el.scrollTop).toBe(0);
   await scroll(900);
@@ -473,6 +473,15 @@ it('returns from an earlier disconnected page on submit without loading the gap'
   expect(el.scrollTop).toBe(1450);
 });
 
+it.each([900, 1100])('新一轮直接开始时，只接续已回底的面板，原位置 %i', async (top) => {
+  const { el, scroll, layout } = await openPane();
+  await scroll(800);
+  await scroll(top);
+  await addTurn();
+  await layout(1760);
+  expect(el.scrollTop).toBe(top === 1100 ? 1360 : top);
+});
+
 it('resumes only after scrolling back to the bottom, including during submission', async () => {
   const { pane, el, scroll, layout } = await openPane();
   const composer = pane.getComponent(Composer);
@@ -527,10 +536,9 @@ it('animates toward a moving bottom and yields before the pending user scroll ev
 
 it('limits the speed and acceleration across a long return, streaming growth and composer resize', async () => {
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('no-preference') }));
-  const { pane, el, layout, resizeComposer, scroll, send } = await openPane();
+  const { pane, el, content, layout, resizeComposer, scroll, send } = await openPane();
   await layout(4200);
   await scroll(100);
-  const content = el.firstElementChild as HTMLElement;
   let bodyHeight = 4144;
   Object.defineProperty(el, 'scrollHeight', {
     get: () => bodyHeight + parseFloat(content.style.paddingBottom),
@@ -621,10 +629,49 @@ it('追赶中开键盘只同步补偿视口差，收键盘同帧追加不会从�
   }
 });
 
+it('手动回底后，执行预览收起和追加正文在同一帧内仍平滑跟随', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('no-preference') }));
+  const { el, content, send, scroll, layout } = await openPane();
+  let body = 1444;
+  Object.defineProperty(content, 'offsetHeight', {
+    get: () => body + parseFloat(content.style.paddingBottom),
+  });
+  Object.defineProperty(el, 'scrollHeight', {
+    get: () =>
+      Math.max(content.offsetHeight, parseFloat(content.parentElement!.style.minHeight) || 0),
+  });
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+  try {
+    await send();
+    await scroll(900);
+    await scroll(1100);
+    // 浏览器在两次提交之间做一次布局，按当时可滚范围裁剪，稍后才派发 scroll。
+    body -= 28;
+    el.scrollTop = Math.min(el.scrollTop, el.scrollHeight - el.clientHeight);
+    body += 140;
+    await layout(1612);
+    expect(el.scrollTop).toBe(1100);
+    vi.advanceTimersByTime(32);
+    expect(el.scrollTop).toBeGreaterThan(1100);
+    expect(el.scrollTop).toBeLessThan(1212);
+    vi.advanceTimersByTime(700);
+    expect(el.scrollTop).toBeGreaterThanOrEqual(1211);
+
+    // 同样的位移来自用户时，不能被后到的尺寸通知吞掉。
+    el.scrollTop -= 28;
+    const reading = el.scrollTop;
+    body += 120;
+    await layout(1732);
+    vi.advanceTimersByTime(700);
+    expect(el.scrollTop).toBe(reading);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('流式正文突然缩短时平滑收拢，后续增长先消化临时留白', async () => {
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('no-preference') }));
-  const { el, layout, send } = await openPane();
-  const content = el.firstElementChild as HTMLElement;
+  const { el, content, layout, send } = await openPane();
   let body = 1444;
   Object.defineProperty(el, 'scrollHeight', {
     get: () => body + parseFloat(content.style.paddingBottom),

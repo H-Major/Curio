@@ -146,6 +146,7 @@ const {
   scrollContainer,
   gutter,
   conversation,
+  contentFrame,
   composerArea,
   showBottomButton,
   handleScroll,
@@ -220,199 +221,201 @@ const showSource = computed(() => {
       @scroll="handleScroll"
       @click.capture="finishOnContentClick"
     >
-      <div
-        ref="conversation"
-        class="mx-auto w-full space-y-5 transition-none"
-        :class="{ 'pb-8': isHistorical }"
-        style="max-width: var(--reading-max-width)"
-      >
-        <!-- 历史视图可能从中间某轮开始，只有首问在场时才展示最初的引文。 -->
+      <div ref="contentFrame" class="mx-auto w-full" style="max-width: var(--reading-max-width)">
         <div
-          v-if="hasBefore"
-          :aria-busy="pagePending === 'before'"
-          role="status"
-          class="h-6 text-center text-xs text-[var(--text-muted)]"
+          ref="conversation"
+          data-message-content
+          class="space-y-5 transition-none"
+          :class="{ 'pb-8': isHistorical }"
         >
-          <ContentSkeleton v-if="pagePending === 'before'" shape="line" class="mx-auto w-1/3 pt-1" />
-          <template v-else-if="pageFailed.before">未能加载更早的对话</template>
-          <button
-            v-if="pageFailed.before"
-            data-page-retry
-            type="button"
-            class="ml-2 underline"
-            @mousedown.prevent
-            @click.stop="pages.load('before', true)"
-          >
-            重试
-          </button>
-        </div>
-        <template v-if="showSource && !firstQuestion && !isHistorical && branch.source?.origin === 'harness_switch'">
-          <template v-for="item in inherited?.items" :key="item.question_version_id">
-            <SwitchDivider v-if="item.source?.origin === 'harness_switch'" :source="item.source" :target="item.harness_id" />
-            <SourceQuote v-else-if="item.source" :anchor="item.source.anchor" />
-            <div class="flow-root">
-              <MessageBubble
-                :branch-id="item.branch_id"
-                :question-message-id="item.question_message_id"
-                :question-version-id="item.question_version_id"
-                :path-spans="item.path_spans"
-                :question-text="item.question_text"
-                :question-created-at="item.question_created_at"
-                :question-files="item.question_files"
-                :version="item.answer"
-                :all-versions="[item.answer]"
-                :is-historical-mode="true"
-                :compact="compact"
-                :pane-role="paneRole"
-              />
-              <button
-                type="button"
-                class="text-xs text-[var(--text-secondary)] hover:underline"
-                @click="emit('open-source', item.branch_id, item.answer.id)"
-              >
-                回到原对话
-              </button>
-            </div>
-          </template>
-          <button
-            v-if="inherited?.after"
-            type="button"
-            class="mx-auto block text-xs text-[var(--text-secondary)]"
-            @click="loadLaterHistory"
-          >
-            {{ laterFailure ? '加载失败，重试' : '下方还有对话' }}
-          </button>
-          <SwitchDivider :source="branch.source" :target="branch.harness_id" />
-        </template>
-        <SourceQuote
-          v-else-if="showSource && !firstQuestion"
-          :anchor="branch.source?.anchor"
-          class="mb-2!"
-        />
-
-        <!-- 1. 历史只读版本视图 -->
-        <template v-if="isHistorical && historicalView">
-          <MessageBubble
-            :branch-id="branch.id"
-            :question-message-id="historicalView.question_message_id || 'historical-q'"
-            :question-version-id="
-              historicalView.question_files?.question_version_id ?? historicalView.version.id
-            "
-            :path-spans="historicalView.path_spans"
-            :question-text="historicalView.question_text || '历史提问'"
-            :question-created-at="
-              historicalView.question_created_at || historicalView.version.created_at
-            "
-            :question-files="historicalView.question_files ?? null"
-            :version="historicalView.version.role === 'assistant' ? historicalView.version : null"
-            :all-versions="historicalTurnAllVersions"
-            :can-regenerate="false"
-            :is-last-turn="historicalView.subsequent_turns.length === 0"
-            :is-historical-mode="true"
-            :pane-role="paneRole"
-            :compact="compact"
-            @jump-child="emit('jump-child', $event)"
-            @open-anchor-popover="emit('open-anchor-popover', $event)"
-            @switch-version="emit('switch-version', $event)"
-          />
-
-          <MessageBubble
-            v-for="(sub, idx) in historicalView.subsequent_turns"
-            :key="sub.question_message_id"
-            :branch-id="branch.id"
-            :question-message-id="sub.question_message_id"
-            :question-version-id="
-              sub.question_files?.question_version_id ?? sub.answer_version?.id ?? null
-            "
-            :path-spans="sub.path_spans"
-            :question-text="sub.question_text"
-            :question-created-at="sub.question_created_at"
-            :question-files="sub.question_files ?? null"
-            :version="sub.answer_version"
-            :all-versions="sub.answer_version ? [sub.answer_version] : []"
-            :can-regenerate="false"
-            :is-last-turn="idx === historicalView.subsequent_turns.length - 1"
-            :is-historical-mode="true"
-            :pane-role="paneRole"
-            :compact="compact"
-            @jump-child="emit('jump-child', $event)"
-            @open-anchor-popover="emit('open-anchor-popover', $event)"
-            @switch-version="emit('switch-version', $event)"
-          />
-        </template>
-
-        <!-- 2. 当前续问路径视图 -->
-        <template v-else>
-          <MessageBubble
-            v-for="({ key, turn, pending }, idx) in rows"
-            :key="key"
-            :pending-session-message="pending?.sessionMessage"
-            :delivery="pending && !pending.receipt ? 'sending' : undefined"
-            :branch-id="branch.id"
-            :question-message-id="turn.question_message_id"
-            :question-version-id="turn.question_version_id || null"
-            :path-spans="turn.path_spans"
-            :question-text="turn.question_text"
-            :question-created-at="turn.question_created_at"
-            :question-files="turn.question_files ?? null"
-            :version="
-              turn.answer_versions.find((v) => v.id === turn.active_answer_version_id) ??
-              turn.answer_versions[turn.answer_versions.length - 1] ??
-              null
-            "
-            :all-versions="versionsOf(turn)"
-            :can-regenerate="
-              turn.can_regenerate && !branchStore.questionQueues[branch.id]?.items.length
-            "
-            :regenerate-disabled-reason="turn.regenerate_disabled_reason"
-            :is-last-turn="!!pending || (!outgoing && (turn.position ?? idx + 1) === turnCount(branch))"
-            :is-historical-mode="false"
-            :pane-role="paneRole"
-            :compact="compact"
-            :active-run="
-              pending?.receipt
-                ? runStore.runsById[pending.receipt.run_id]
-                : activeRun?.message_id === turn.question_message_id ? activeRun : null
-            "
-            @jump-child="emit('jump-child', $event)"
-            @open-anchor-popover="emit('open-anchor-popover', $event)"
-            @branch-source="emit('branch-source', $event)"
-            @switch-version="emit('switch-version', $event)"
-            @regenerate="
-              emit('regenerate', {
-                messageId: turn.question_message_id,
-                answerVersionId:
-                  turn.active_answer_version_id ??
-                  turn.answer_versions[turn.answer_versions.length - 1]?.id ??
-                  '',
-                model: $event.model,
-                effort: $event.effort,
-                responseVerbosity: $event.responseVerbosity,
-              })
-            "
-            @retry="(runId, edit) => emit('retry', runId, edit)"
-          />
+          <!-- 历史视图可能从中间某轮开始，只有首问在场时才展示最初的引文。 -->
           <div
-            v-if="hasAfter"
-            :aria-busy="pagePending === 'after'"
+            v-if="hasBefore"
+            :aria-busy="pagePending === 'before'"
             role="status"
             class="h-6 text-center text-xs text-[var(--text-muted)]"
           >
-            <ContentSkeleton v-if="pagePending === 'after'" shape="line" class="mx-auto w-1/3 pt-1" />
-            <template v-else>{{ pageFailed.after ? '未能加载后续对话' : '下方还有对话' }}</template>
+            <ContentSkeleton v-if="pagePending === 'before'" shape="line" class="mx-auto w-1/3 pt-1" />
+            <template v-else-if="pageFailed.before">未能加载更早的对话</template>
             <button
-              v-if="pageFailed.after"
+              v-if="pageFailed.before"
               data-page-retry
               type="button"
               class="ml-2 underline"
               @mousedown.prevent
-              @click.stop="pages.load('after', true)"
+              @click.stop="pages.load('before', true)"
             >
               重试
             </button>
           </div>
-          <QuestionQueue v-if="!hasAfter" :branch-id="branch.id" :compact="compact" />
-        </template>
+          <template v-if="showSource && !firstQuestion && !isHistorical && branch.source?.origin === 'harness_switch'">
+            <template v-for="item in inherited?.items" :key="item.question_version_id">
+              <SwitchDivider v-if="item.source?.origin === 'harness_switch'" :source="item.source" :target="item.harness_id" />
+              <SourceQuote v-else-if="item.source" :anchor="item.source.anchor" />
+              <div class="flow-root">
+                <MessageBubble
+                  :branch-id="item.branch_id"
+                  :question-message-id="item.question_message_id"
+                  :question-version-id="item.question_version_id"
+                  :path-spans="item.path_spans"
+                  :question-text="item.question_text"
+                  :question-created-at="item.question_created_at"
+                  :question-files="item.question_files"
+                  :version="item.answer"
+                  :all-versions="[item.answer]"
+                  :is-historical-mode="true"
+                  :compact="compact"
+                  :pane-role="paneRole"
+                />
+                <button
+                  type="button"
+                  class="text-xs text-[var(--text-secondary)] hover:underline"
+                  @click="emit('open-source', item.branch_id, item.answer.id)"
+                >
+                  回到原对话
+                </button>
+              </div>
+            </template>
+            <button
+              v-if="inherited?.after"
+              type="button"
+              class="mx-auto block text-xs text-[var(--text-secondary)]"
+              @click="loadLaterHistory"
+            >
+              {{ laterFailure ? '加载失败，重试' : '下方还有对话' }}
+            </button>
+            <SwitchDivider :source="branch.source" :target="branch.harness_id" />
+          </template>
+          <SourceQuote
+            v-else-if="showSource && !firstQuestion"
+            :anchor="branch.source?.anchor"
+            class="mb-2!"
+          />
+
+          <!-- 1. 历史只读版本视图 -->
+          <template v-if="isHistorical && historicalView">
+            <MessageBubble
+              :branch-id="branch.id"
+              :question-message-id="historicalView.question_message_id || 'historical-q'"
+              :question-version-id="
+                historicalView.question_files?.question_version_id ?? historicalView.version.id
+              "
+              :path-spans="historicalView.path_spans"
+              :question-text="historicalView.question_text || '历史提问'"
+              :question-created-at="
+                historicalView.question_created_at || historicalView.version.created_at
+              "
+              :question-files="historicalView.question_files ?? null"
+              :version="historicalView.version.role === 'assistant' ? historicalView.version : null"
+              :all-versions="historicalTurnAllVersions"
+              :can-regenerate="false"
+              :is-last-turn="historicalView.subsequent_turns.length === 0"
+              :is-historical-mode="true"
+              :pane-role="paneRole"
+              :compact="compact"
+              @jump-child="emit('jump-child', $event)"
+              @open-anchor-popover="emit('open-anchor-popover', $event)"
+              @switch-version="emit('switch-version', $event)"
+            />
+
+            <MessageBubble
+              v-for="(sub, idx) in historicalView.subsequent_turns"
+              :key="sub.question_message_id"
+              :branch-id="branch.id"
+              :question-message-id="sub.question_message_id"
+              :question-version-id="
+                sub.question_files?.question_version_id ?? sub.answer_version?.id ?? null
+              "
+              :path-spans="sub.path_spans"
+              :question-text="sub.question_text"
+              :question-created-at="sub.question_created_at"
+              :question-files="sub.question_files ?? null"
+              :version="sub.answer_version"
+              :all-versions="sub.answer_version ? [sub.answer_version] : []"
+              :can-regenerate="false"
+              :is-last-turn="idx === historicalView.subsequent_turns.length - 1"
+              :is-historical-mode="true"
+              :pane-role="paneRole"
+              :compact="compact"
+              @jump-child="emit('jump-child', $event)"
+              @open-anchor-popover="emit('open-anchor-popover', $event)"
+              @switch-version="emit('switch-version', $event)"
+            />
+          </template>
+
+          <!-- 2. 当前续问路径视图 -->
+          <template v-else>
+            <MessageBubble
+              v-for="({ key, turn, pending }, idx) in rows"
+              :key="key"
+              :pending-session-message="pending?.sessionMessage"
+              :delivery="pending && !pending.receipt ? 'sending' : undefined"
+              :branch-id="branch.id"
+              :question-message-id="turn.question_message_id"
+              :question-version-id="turn.question_version_id || null"
+              :path-spans="turn.path_spans"
+              :question-text="turn.question_text"
+              :question-created-at="turn.question_created_at"
+              :question-files="turn.question_files ?? null"
+              :version="
+                turn.answer_versions.find((v) => v.id === turn.active_answer_version_id) ??
+                turn.answer_versions[turn.answer_versions.length - 1] ??
+                null
+              "
+              :all-versions="versionsOf(turn)"
+              :can-regenerate="
+                turn.can_regenerate && !branchStore.questionQueues[branch.id]?.items.length
+              "
+              :regenerate-disabled-reason="turn.regenerate_disabled_reason"
+              :is-last-turn="!!pending || (!outgoing && (turn.position ?? idx + 1) === turnCount(branch))"
+              :is-historical-mode="false"
+              :pane-role="paneRole"
+              :compact="compact"
+              :active-run="
+                pending?.receipt
+                  ? runStore.runsById[pending.receipt.run_id]
+                  : activeRun?.message_id === turn.question_message_id ? activeRun : null
+              "
+              @jump-child="emit('jump-child', $event)"
+              @open-anchor-popover="emit('open-anchor-popover', $event)"
+              @branch-source="emit('branch-source', $event)"
+              @switch-version="emit('switch-version', $event)"
+              @regenerate="
+                emit('regenerate', {
+                  messageId: turn.question_message_id,
+                  answerVersionId:
+                    turn.active_answer_version_id ??
+                    turn.answer_versions[turn.answer_versions.length - 1]?.id ??
+                    '',
+                  model: $event.model,
+                  effort: $event.effort,
+                  responseVerbosity: $event.responseVerbosity,
+                })
+              "
+              @retry="(runId, edit) => emit('retry', runId, edit)"
+            />
+            <div
+              v-if="hasAfter"
+              :aria-busy="pagePending === 'after'"
+              role="status"
+              class="h-6 text-center text-xs text-[var(--text-muted)]"
+            >
+              <ContentSkeleton v-if="pagePending === 'after'" shape="line" class="mx-auto w-1/3 pt-1" />
+              <template v-else>{{ pageFailed.after ? '未能加载后续对话' : '下方还有对话' }}</template>
+              <button
+                v-if="pageFailed.after"
+                data-page-retry
+                type="button"
+                class="ml-2 underline"
+                @mousedown.prevent
+                @click.stop="pages.load('after', true)"
+              >
+                重试
+              </button>
+            </div>
+            <QuestionQueue v-if="!hasAfter" :branch-id="branch.id" :compact="compact" />
+          </template>
+        </div>
       </div>
     </div>
 

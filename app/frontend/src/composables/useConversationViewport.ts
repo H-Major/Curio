@@ -41,6 +41,7 @@ export function useConversationViewport(
 ) {
   const store = useBranchStore();
   const { scrollContainer, gutter } = useReadingGutter();
+  const contentFrame = ref<HTMLElement | null>(null);
   const conversation = ref<HTMLElement | null>(null);
   const composerArea = ref<HTMLElement | null>(null);
   const showBottomButton = ref(false);
@@ -51,6 +52,7 @@ export function useConversationViewport(
   let lastFrame: number | undefined;
   let detailsMotion: Animation | undefined;
   let backgroundPosition: MessagePosition | undefined;
+  let reservedHeight = 0;
   let recovery = 0;
   let inset = 0;
 
@@ -67,9 +69,19 @@ export function useConversationViewport(
     if (content.style.paddingBottom !== value) content.style.paddingBottom = value;
   }
 
+  // 执行预览收起、状态行和新正文可能在同一帧分次提交。外层保住上次高度，
+  // 内层仍按自然高度排版并触发 ResizeObserver，避免浏览器先裁剪再误判为上滑。
+  function reserveHeight(height: number) {
+    const outer = contentFrame.value;
+    if (!outer || reservedHeight === height) return;
+    reservedHeight = height;
+    outer.style.minHeight = height ? `${height}px` : '';
+  }
+
   function stop(next: Stationary) {
     if (frame !== undefined) cancelAnimationFrame(frame);
     frame = lastFrame = undefined;
+    reserveHeight(0);
     if (recovery) setPadding(0);
     mode = next;
   }
@@ -97,9 +109,12 @@ export function useConversationViewport(
 
   function resumeAtBottom() {
     const el = scrollContainer.value;
+    if (!el || !awaitingAnswer.value || hasAfter.value || locating.value) return;
     const position = pages.pinned();
-    if (!el || !position?.bottom || !awaitingAnswer.value || hasAfter.value) return;
-    follow(false, Math.max(position.top, el.scrollTop));
+    if (position?.bottom) follow(false, Math.max(position.top, el.scrollTop));
+    // 上一轮已停稳，下一轮可能没有本栏的发送事件。按新内容出现前的位置判断。
+    else if (!position && mode === 'rest' && previous && bottomOf(previous) - previous.top <= 1)
+      follow(false);
   }
 
   // 支持未挂载排版引擎的宿主。浏览器中只移动当前面板，避免页面与另一栏一起滚。
@@ -249,6 +264,8 @@ export function useConversationViewport(
     const el = scrollContainer.value;
     const content = conversation.value;
     if (!el || !content || firstQuestion.value || !el.clientHeight) return;
+    // 确实缩短时，先释放高度限制，再由原有收缩动画处理实际差额。
+    if (reservedHeight && content.offsetHeight < reservedHeight) reserveHeight(0);
     const layout = measure(el, content);
     const bottom = bottomOf(layout);
     const pinned = pages.pinned();
@@ -271,6 +288,7 @@ export function useConversationViewport(
       const wasAtEnd = previous && bottomOf(previous) - previous.top <= 1;
       if (following() || (mode === 'rest' && wasAtEnd && !moved)) move(el, layout, elapsed);
     }
+    if (following() && !recovery && !detailsMotion) reserveHeight(content.offsetHeight);
     previous = layout;
     showBottomButton.value = buttonVisible(bottom - layout.top <= 1);
   }
@@ -440,6 +458,7 @@ export function useConversationViewport(
     scrollContainer,
     gutter,
     conversation,
+    contentFrame,
     composerArea,
     showBottomButton,
     handleScroll,
