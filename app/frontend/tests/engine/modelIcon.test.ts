@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { modelIconUrl, resolveModelIcon } from '@/lib/modelIcon';
+import { modelInitial, modelIconUrl, resolveModelIcon } from '@/lib/modelIcon';
 import sources from '@/assets/icons/models/sources.json';
 
 describe('model icons', () => {
+  it('uses the display initial or M when no model name is available', () => {
+    expect(modelInitial({ label: ' nova', native_id: 'other' })).toBe('N');
+    expect(modelInitial({ native_id: 'provider/星河' })).toBe('星');
+    for (const model of [null, undefined, '  ', {}, 'oc:123:provider/name', '---']) {
+      expect(modelInitial(model)).toBe('M');
+    }
+  });
+
   it.each([
     ['OpenRouter/Google/Gemini-4-Argon:batch', 'gemini'],
     ['global.anthropic.claude-sonnet-5-6', 'claude'],

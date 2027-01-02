@@ -109,7 +109,8 @@ describe('ComposerOptions', () => {
       },
     });
     try {
-      expect(wrapper.get('[data-testid="composer-harness"] [data-model-icon]').attributes('data-model-icon')).toBe('default');
+      const icon = wrapper.get('[data-testid="composer-harness"] [data-model-icon]');
+      expect(icon.attributes('data-initial')).toBe('M');
       await wrapper.get('[data-testid="composer-harness"]').trigger('click');
       await flushPromises();
       const menu = new DOMWrapper(document.body).get('[data-testid="composer-options"]');

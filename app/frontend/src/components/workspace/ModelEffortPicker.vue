@@ -219,7 +219,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
                 : 'text-[var(--text-secondary)]'),
           ]"
         >
-          <ModelIcon v-if="!compact" :model="activeModelCap" :size="15" />
+          <ModelIcon v-if="!compact" :model="activeModelCap ?? model" :size="15" />
         </PickerTrigger>
       </template>
 
@@ -238,7 +238,8 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             "
             @click="selectModel('', close)"
           >
-            <span class="truncate">未设置</span>
+            <ModelIcon :model="null" :size="15" />
+            <span class="flex-1 truncate text-left">未设置</span>
             <Check v-if="!model" :size="13" :stroke-width="2" class="shrink-0" />
           </button>
 
@@ -250,7 +251,8 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             class="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] bg-[var(--control-selected)] px-2.5 py-1.5 text-left text-xs font-medium text-[var(--text-primary)]"
             @click="close()"
           >
-            <span class="truncate">默认模型</span>
+            <ModelIcon :model="null" :size="15" />
+            <span class="flex-1 truncate text-left">默认模型</span>
             <Check :size="13" :stroke-width="2" class="shrink-0" />
           </button>
 

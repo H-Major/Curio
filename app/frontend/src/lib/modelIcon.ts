@@ -7,9 +7,22 @@ type CatalogModel = Partial<
 >;
 export type ModelInput = string | CatalogModel | null | undefined;
 
+const connectionId = /^(?:oc:|agy:|dsh-)/i;
+
+export function modelInitial(model: ModelInput): string {
+  const label = typeof model === 'string' ? model : model?.label;
+  const name = (label?.trim() || (typeof model === 'object' && model?.native_id) || '')
+    .normalize('NFKC')
+    .trim();
+  if (connectionId.test(name)) return 'M';
+  const leaf = name.slice(name.lastIndexOf('/') + 1);
+  const first = leaf.match(/[\p{L}\p{N}]/u)?.[0];
+  return first ? Array.from(first.toUpperCase())[0] : 'M';
+}
+
 function normalize(value: string) {
   const lower = value.normalize('NFKC').trim().toLowerCase();
-  if (/^(?:oc:|agy:|dsh-)/.test(lower)) return '';
+  if (connectionId.test(lower)) return '';
   // Remove display annotations before finding the model in a nested provider path.
   const path = lower.split(/[[(·|]/u, 1)[0].trim();
   const leaf = path.slice(path.lastIndexOf('/') + 1);
