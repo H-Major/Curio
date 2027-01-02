@@ -4,14 +4,14 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 
 | 依赖清单 | 收录记录 | 分类 |
 | --- | ---: | --- |
-| [前端 pnpm](app/frontend/pnpm-lock.yaml) | 572 | [直接依赖](#前端直接依赖) · [开发工具](#前端开发工具) · [间接及平台依赖](#前端间接及平台依赖) |
+| [前端 pnpm](app/frontend/pnpm-lock.yaml) | 573 | [直接依赖](#前端直接依赖) · [开发工具](#前端开发工具) · [间接及平台依赖](#前端间接及平台依赖) |
 | [后端 uv](app/backend/uv.lock) | 69 + 1 项可选恢复工具 | [直接依赖](#后端直接依赖) · [可选恢复工具](#可选恢复工具) · [开发工具](#后端开发工具) · [间接依赖](#后端间接依赖) |
 | [桌面 uv](app/desktop/uv.lock) | 21（含共用项） | [桌面客户端及打包工具](#桌面客户端及打包工具) |
 | [启动壳 Go](packaging/launcher/go.mod) | 2 | [安装包启动壳](#安装包启动壳) |
 | [远程连接 Go](app/remote/go.mod) | 32 | [远程连接与中转站](#远程连接与中转站) |
 | [实验 npm](experiments/acp-verify/package-lock.json) | 30 | [ACP 验证实验](#acp-验证实验) |
 
-统计日期为 2026-12-20，语音依赖更新于 2027-01-01。按各锁文件的第三方包和版本计数，另列可选恢复工具 pyrage，排除 Curio 本身。开发、测试、实验和平台专用包也在表内，实际交付内容取决于构建与安装方式。另见[字体与高亮资源](#字体与高亮资源)、[品牌图标](#品牌图标)和[收录方法](#收录方法)。
+统计日期为 2026-12-20，语音依赖更新于 2027-01-01，二维码组件更新于 2027-01-02。按各锁文件的第三方包和版本计数，另列可选恢复工具 pyrage，排除 Curio 本身。开发、测试、实验和平台专用包也在表内，实际交付内容取决于构建与安装方式。另见[字体与高亮资源](#字体与高亮资源)、[品牌图标](#品牌图标)和[收录方法](#收录方法)。
 
 ## 桌面客户端及打包工具
 
@@ -153,6 +153,7 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | [markdown-it](https://www.npmjs.com/package/markdown-it/v/14.3.3) | 14.3.3 | 2014 Vitaly Puzrin, Alex Kocharin | [MIT](license/npm/markdown-it.txt) |
 | [mermaid](https://www.npmjs.com/package/mermaid/v/11.17.2) | 11.17.2 | 2014 - 2022 Knut Sveidqvist | [MIT](license/npm/mermaid.txt) |
 | [pinia](https://www.npmjs.com/package/pinia/v/3.0.4) | 3.0.4 | 2019-present Eduardo San Martin Morote | [MIT](license/shared/MIT-91a2845c4d.txt) |
+| [qrcode.vue](https://www.npmjs.com/package/qrcode.vue/v/3.6.0) | 3.6.0 | scope.wu、Project Nayuki、Microsoft Corporation | [MIT 与附带声明](license/npm/qrcode.vue.txt) |
 | [reka-ui](https://www.npmjs.com/package/reka-ui/v/2.12.0) | 2.12.0 | 2023 UnoVue · 含 vercel-labs/ui 声明 | [MIT / Apache-2.0](license/npm/reka-ui.txt) |
 | [shiki](https://www.npmjs.com/package/shiki/v/3.23.0) | 3.23.0 | 2021 Pine Wu / 2023 Anthony Fu | [MIT](license/shared/MIT-7a9d8d0103.txt) |
 | [tailwind-merge](https://www.npmjs.com/package/tailwind-merge/v/3.7.3) | 3.7.3 | 2021 Dany Castillo | [MIT](license/npm/tailwind-merge.txt) |

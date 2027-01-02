@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onMounted, ref, useId } from 'vue';
+import { computed, onMounted, ref, useId, watch } from 'vue';
 import { Check, Copy, X } from 'lucide-vue-next';
+import { QrcodeSvg } from 'qrcode.vue';
 import Button from '@/components/ui/Button.vue';
 import { copyToClipboard } from '@/lib/utils';
 import { defaultRelayConnectUrl } from '@/lib/projectLinks';
-import connectQr from '@/assets/relay-connect-qr.svg';
+import { useControls } from './controller';
 
 defineEmits<{ close: [] }>();
 const titleId = useId();
@@ -12,11 +13,83 @@ const descriptionId = useId();
 const dialog = ref<HTMLDialogElement>();
 const link = ref<HTMLElement>();
 const copyStatus = ref<'copied' | 'failed'>();
+const node = useControls()?.node;
+const state = node?.state;
+const connectUrl = computed(() =>
+  state?.value?.origin ? state.value.origin + '/connect' : defaultRelayConnectUrl,
+);
+const loginId = computed(() => {
+  const current = state?.value;
+  if (current?.enabled && current.allow_inbound && current.policy?.relay)
+    return current.account?.login_id;
+});
+const code = ref('');
+const seconds = ref(0);
+const failed = ref(false);
 
 onMounted(() => dialog.value?.showModal());
 
+watch(
+  [loginId, connectUrl],
+  ([login, url], _, cleanup) => {
+    code.value = '';
+    failed.value = false;
+    copyStatus.value = undefined;
+    const request = node?.request;
+    if (!login || !request) return;
+
+    let disposed = false;
+    let timer: number;
+    let deadline = 0;
+    function tick() {
+      clearTimeout(timer);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        code.value = '';
+        void issue();
+        return;
+      }
+      seconds.value = Math.ceil(remaining / 1000);
+      timer = window.setTimeout(tick, remaining - (seconds.value - 1) * 1000);
+    }
+    const issue = async () => {
+      try {
+        const result = await request<{ code: string; expires_at: string }>(
+          '/browser-code',
+          'POST',
+          { login_id: login, origin: new URL(url).origin },
+        );
+        if (disposed) return;
+        deadline = Math.min(Date.parse(result.expires_at), Date.now() + 60_000);
+        if (!/^[A-Za-z0-9_-]{43}$/.test(result.code) || !(deadline > Date.now()))
+          throw new Error('登录码无效');
+        code.value = result.code;
+        failed.value = false;
+        tick();
+      } catch {
+        if (disposed) return;
+        failed.value = true;
+        timer = window.setTimeout(issue, 60_000);
+      }
+    };
+    function resume() {
+      if (!document.hidden && code.value) tick();
+    }
+    document.addEventListener('visibilitychange', resume);
+    cleanup(() => {
+      disposed = true;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', resume);
+    });
+    void issue();
+  },
+  { immediate: true },
+);
+
 async function copy() {
-  const copied = await copyToClipboard(defaultRelayConnectUrl, dialog.value).catch(() => false);
+  const url = connectUrl.value;
+  const copied = await copyToClipboard(url, dialog.value).catch(() => false);
+  if (url !== connectUrl.value) return;
   copyStatus.value = copied ? 'copied' : 'failed';
   if (!copied && link.value) {
     link.value.focus();
@@ -46,16 +119,38 @@ async function copy() {
           </Button>
         </header>
         <div class="flex flex-col items-center gap-4 px-5 py-5">
-          <img
-            :src="connectQr"
-            alt="Curio 远程连接网址二维码"
-            width="185"
-            height="185"
-            class="rounded-xl bg-white"
-          />
-          <p :id="descriptionId" class="text-center text-sm text-[var(--text-secondary)]">
-            用手机扫码，或复制网址到其他浏览器打开。
-          </p>
+          <div
+            v-if="code || !loginId || failed"
+            role="img"
+            :aria-label="code ? '一次性免密登录二维码' : 'Curio 远程连接网址二维码'"
+            class="relative grid size-[216px] place-items-center overflow-hidden rounded-xl bg-white"
+          >
+            <QrcodeSvg
+              :value="code ? connectUrl + '#handoff=' + code : connectUrl"
+              :size="216"
+              :margin="4"
+              level="H"
+              aria-hidden="true"
+            />
+            <img src="/favicon.svg" alt="" class="absolute size-10 rounded-[10px] bg-white p-[3px]" />
+          </div>
+          <div
+            v-else
+            class="grid size-[216px] place-items-center rounded-xl bg-[var(--bg-subtle)] text-sm"
+            role="status"
+          >
+            正在生成登录码…
+          </div>
+          <div :id="descriptionId" class="text-center text-sm text-[var(--text-secondary)]">
+            <template v-if="loginId && !failed">
+              <p class="text-[var(--text-primary)]">扫码即可登录并连接本机，请勿分享二维码。</p>
+              <p class="mt-1 text-xs tabular-nums">
+                一次有效 · {{ code ? seconds + ' 秒后自动刷新' : '有效期 60 秒' }}
+              </p>
+            </template>
+            <p v-else-if="failed" role="status">暂时无法生成免密登录码，请扫码用账号密码登录。</p>
+            <p v-else>用手机扫码，或复制网址到其他浏览器打开。</p>
+          </div>
           <div
             class="flex w-full items-stretch overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)]"
           >
@@ -63,7 +158,7 @@ async function copy() {
               ref="link"
               tabindex="-1"
               class="min-w-0 flex-1 self-center px-3 py-2 text-sm break-all select-text"
-              >{{ defaultRelayConnectUrl }}</span
+              >{{ connectUrl }}</span
             >
             <Button
               variant="ghost"

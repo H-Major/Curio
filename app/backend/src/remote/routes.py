@@ -90,6 +90,22 @@ async def control(owner: Supervisor, req: Request):
             require(owner.config.enabled or owner.account, "INBOUND_DISABLED", 403)
             await owner.revoke_login()
             return Response(status_code=204)
+        if path == "/browser-code":
+            require(
+                owner.account
+                and owner.config.allow_inbound
+                and owner.config.policy.relay,
+                "INBOUND_DISABLED",
+                403,
+            )
+            require(
+                body
+                == {
+                    "login_id": owner.account["login_id"],
+                    "origin": owner.config.origin,
+                },
+                "REVISION_CONFLICT",
+            )
         agent = await owner.ensure()
         link = req.path_params.get("link_id")
         view = req.headers.get("x-curio-view")
@@ -150,6 +166,9 @@ async def control(owner: Supervisor, req: Request):
                 # Let a racing Go registration proceed on the next event-loop tick.
                 owner.opening.pop(view).set()
         if 200 <= status < 300:
+            if path == "/browser-code":
+                owner.auth.check_live(actor)
+                return JSONResponse(info, headers={"Cache-Control": "no-store"})
             if (
                 link
                 and path.endswith("/workspace")

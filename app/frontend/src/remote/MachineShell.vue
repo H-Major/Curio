@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   computed,
+  defineAsyncComponent,
   nextTick,
   onBeforeUnmount,
   onMounted,
@@ -15,7 +16,6 @@ import { useWorkspaceViewport } from '@/composables/useSidebarLayout';
 import { platformName } from '@/lib/platformName';
 import { Monitor, Plus, X, Check, Ellipsis, LogOut, ArrowRight, QrCode } from 'lucide-vue-next';
 import MachineChoices from './MachineChoices.vue';
-import BrowserConnectDialog from './BrowserConnectDialog.vue';
 import { deviceDirectory } from './deviceDirectory';
 import MachineStrip from './MachineStrip.vue';
 import { useRunStore } from '@/stores/run';
@@ -30,6 +30,7 @@ import { useRouter } from 'vue-router';
 import { useProjectStore } from '@/stores/project';
 import { APP_VERSION } from '@/lib/appVersion';
 
+const BrowserConnectDialog = defineAsyncComponent(() => import('./BrowserConnectDialog.vue'));
 const props = defineProps<{ portal?: { base: string; login: Login } }>();
 const emit = defineEmits<{ exit: [] }>();
 const viewport = useWorkspaceViewport();

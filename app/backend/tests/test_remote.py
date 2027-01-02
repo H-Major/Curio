@@ -367,6 +367,62 @@ async def configure(device, **kwargs):
 @pytest.mark.skipif(
     not os.getenv("CURIO_TEST_RELAY"), reason="requires isolated Go binaries"
 )
+async def test_browser_code(tmp_path, monkeypatch):
+    import ssl
+    import time
+    from datetime import datetime
+
+    import httpx
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "keys"))
+    async with relay(tmp_path / "site") as target, accounts(tmp_path / "host") as (a,):
+        await configure(a, **target, enabled=True, policy={"lan": False, "p2p": False})
+        state = await register(a)
+        origin = target["origin"]
+        path = "/remote/browser-code"
+        body = {"origin": origin, "login_id": state["account"]["login_id"]}
+        await a.request("POST", path, body | {"login_id": uid()}, status=409)
+        await a.request("POST", path, body | {"target_machine_id": uid()}, status=409)
+        response = await a.send("POST", path, body)
+        assert response.status_code == 200
+        assert "no-store" in response.headers["cache-control"]
+        result = response.json()
+        assert set(result) == {"code", "expires_at"}
+        assert (
+            58
+            < datetime.fromisoformat(result["expires_at"]).timestamp() - time.time()
+            <= 60
+        )
+        tls = ssl.create_default_context(cafile=tmp_path / "site/data/https.pem")
+        async with httpx.AsyncClient(
+            verify=tls, headers={"origin": origin}, trust_env=False
+        ) as client:
+            url = origin + "/relay/v1/sessions"
+            data = {
+                "kind": "browser_code",
+                "client": "web",
+                "credential": result["code"],
+            }
+            logged_in = await client.post(url, json=data)
+            assert logged_in.status_code == 201
+            assert logged_in.json()["target_machine_id"] == state["machine_id"]
+            assert (
+                logged_in.json()["relay_account_id"]
+                == state["account"]["relay_account_id"]
+            )
+            assert len(logged_in.cookies) == 1
+            assert not next(iter(logged_in.cookies.jar)).discard
+            client.cookies.clear()
+            assert (await client.post(url, json=data)).status_code == 410
+        await configure(a, policy={"relay": False})
+        await a.request("POST", path, body, status=403)
+        await configure(a, policy={"relay": True}, allow_inbound=False)
+        await a.request("POST", path, body, status=403)
+
+
+@pytest.mark.skipif(
+    not os.getenv("CURIO_TEST_RELAY"), reason="requires isolated Go binaries"
+)
 async def test_pause_resume_logout(tmp_path, monkeypatch):
     import ssl
 

@@ -509,6 +509,51 @@ it('waits for gateway auth before resolving the bridge socket, delivering frames
   }
 });
 
+it('扫码登录按到期时间换码，收回入站或关闭弹窗后停止刷新', async () => {
+  const { mount } = await import('@vue/test-utils');
+  const { controlsKey } = await import('@/remote/controller');
+  const { default: BrowserConnectDialog } = await import('@/remote/BrowserConnectDialog.vue');
+  const state = ref({
+    origin: 'https://relay.example.org',
+    enabled: true,
+    allow_inbound: true,
+    policy: { relay: true },
+    account: { login_id: 'current' },
+  });
+  const request = vi.fn(async () => ({
+    code: 'a'.repeat(43),
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+  }));
+  const original = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+    HTMLDialogElement.prototype.showModal = original;
+  });
+  const dialog = mount(BrowserConnectDialog, {
+    global: { provide: { [controlsKey]: { node: { state, request } } }, stubs: { teleport: true } },
+  });
+  await vi.advanceTimersByTimeAsync(59_000);
+  expect(request).toHaveBeenCalledOnce();
+  expect(dialog.text()).toContain('1 秒后自动刷新');
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(dialog.text()).toContain('60 秒后自动刷新');
+  state.value.allow_inbound = false;
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(dialog.text()).not.toContain('秒后自动刷新');
+  state.value.allow_inbound = true;
+  await vi.advanceTimersByTimeAsync(0);
+  expect(request).toHaveBeenCalledTimes(3);
+  dialog.unmount();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
 it('远程连接预填默认站点，保留草稿并在登录时绑定所选站点', async () => {
   const { mount, flushPromises } = await import('@vue/test-utils');
   const { controlsKey } = await import('@/remote/controller');

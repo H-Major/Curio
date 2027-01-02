@@ -474,6 +474,7 @@ declare(
     "GET /remote/meta",
     "POST /remote/enroll",
     "POST /remote/login",
+    "POST /remote/browser-code",
     "GET /remote/sessions",
     "DELETE /remote/sessions/{id}",
     "DELETE /remote/session",

@@ -266,6 +266,17 @@ func (a *agent) request(d M) (int, any) {
 	if s == nil {
 		return 401, Failure("LOGIN_INVALID")
 	}
+	if m == "POST" && p == "/browser-code" {
+		if cfg["allow_inbound"] != true || Map(cfg["policy"])["relay"] != true ||
+			S(b, "login_id") != S(Map(cfg["account"]), "login_id") || S(b, "origin") != S(cfg, "origin") {
+			return 403, Failure("ADMISSION_DENIED")
+		}
+		status, res := api(s.ctx, cfg, "POST", "/browser-codes", M{"target_machine_id": cfg["machine_id"]}, true)
+		if status != 201 {
+			return status, res
+		}
+		return 200, M{"code": res["code"], "expires_at": res["expires_at"]}
+	}
 	if p == "/sessions" || strings.HasPrefix(p, "/sessions/") {
 		return api(a.ctx, cfg, m, p, nil, true)
 	}
