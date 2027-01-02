@@ -1,3 +1,4 @@
+import { isPreviewImageMime } from '@/engine/attachmentRules';
 import type { Batch, Head, Item, Snapshot, ToolBody } from '@/types/timeline';
 
 const kinds = [
@@ -121,7 +122,7 @@ function validate(item: Item) {
       item.body.width &&
         item.body.height &&
         item.body.bytes &&
-        ['image/jpeg', 'image/webp', 'image/png'].includes(item.body.mime ?? ''),
+        isPreviewImageMime(item.body.mime),
     );
   if (item.kind === 'text')
     check(

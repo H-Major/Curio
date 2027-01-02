@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, onBeforeUnmount } from 'vue';
+import { ref, watch } from 'vue';
 import { getApiClient } from '@/api/transport';
 import { recoverRead } from '@/lib/readRecovery';
 import type { ImageBody } from '@/types/timeline';
@@ -14,13 +14,17 @@ let control: AbortController | undefined;
 function close() {
   control?.abort();
   if (dialog.value?.open) dialog.value.close();
-  if (full.value) URL.revokeObjectURL(full.value);
+  if (full.value && full.value !== thumbnail.value) URL.revokeObjectURL(full.value);
   full.value = '';
 }
 async function open() {
   close();
   const controller = (control = new AbortController());
   dialog.value?.showModal();
+  if (props.image.mime === 'image/gif' && thumbnail.value) {
+    full.value = thumbnail.value;
+    return;
+  }
   try {
     const data = await api.executionMedia!(
       props.run,
@@ -37,15 +41,23 @@ async function open() {
   }
 }
 watch(
-  () => props.image,
-  (image, _, cleanup) => {
+  [
+    () => props.run,
+    () => props.image.media_id,
+    () => props.image.state,
+    () => props.image.has_thumbnail,
+    () => props.image.mime,
+  ],
+  (_, __, cleanup) => {
+    const image = props.image;
     failed.value = false;
     const controller = new AbortController();
     const run = props.run;
     const current = () => !controller.signal.aborted;
-    if (image.state === 'available' && image.has_thumbnail && api.executionMedia) {
+    const gif = image.mime === 'image/gif';
+    if (image.state === 'available' && (gif || image.has_thumbnail) && api.executionMedia) {
       void recoverRead(
-        () => api.executionMedia!(run, image.media_id, 'thumb', controller.signal),
+        () => api.executionMedia!(run, image.media_id, gif ? 'original' : 'thumb', controller.signal),
         current,
       )
         .then((blob) => {
@@ -54,6 +66,7 @@ watch(
         .catch(() => {});
     }
     cleanup(() => {
+      close();
       controller.abort();
       if (thumbnail.value) URL.revokeObjectURL(thumbnail.value);
       thumbnail.value = '';
@@ -61,7 +74,6 @@ watch(
   },
   { immediate: true },
 );
-onBeforeUnmount(close);
 </script>
 
 <template>

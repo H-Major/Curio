@@ -159,7 +159,7 @@ class Image(Strict):
     origin: Literal["tool", "assistant", "generated"]
     slot: Nat
     state: Literal["pending", "available", "missing", "expired", "rejected"]
-    mime: Literal["image/png", "image/jpeg", "image/webp"] | None
+    mime: Literal["image/png", "image/jpeg", "image/webp", "image/gif"] | None
     width: Pos | None
     height: Pos | None
     bytes: Pos | None

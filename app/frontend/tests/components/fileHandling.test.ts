@@ -138,20 +138,20 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     }
   });
 
-  it('shows repeated output images from the current answer with a single preview read', async () => {
+  it.each(['png', 'gif'])('shares repeated %s output images and opens both preview sizes', async (ext) => {
     const tree = useTreeStore();
     const [entry] = await tree.fetchTrees();
     const id = entry.root_branch_id;
     const last = mock.state.branches[id].turns.at(-1)!;
     const version = mock.state.versions[last.active_answer_version_id!];
     const file = {
-      attachment_id: 'output-image', name: '图.png', extension: 'png',
-      media_type: 'image/png', availability: 'available' as const, size_bytes: 8, preview_kind: 'image' as const,
+      attachment_id: 'output-image', name: `图.${ext}`, extension: ext,
+      media_type: `image/${ext}`, availability: 'available' as const, size_bytes: 8, preview_kind: 'image' as const,
     };
     mock.state.attachments[file.attachment_id] = { ...file, blob_id: 'pic', created_at: version.created_at };
-    mock.state.blobs.pic = { id: 'pic', size_bytes: 8, availability: 'available', media_type: 'image/png' };
+    mock.state.blobs.pic = { id: 'pic', size_bytes: 8, availability: 'available', media_type: `image/${ext}` };
     version.answer_files = [file];
-    version.raw_text = '![一](outputs/图.png) ![二](outputs/图.png) ![缺失](outputs/other.png)';
+    version.raw_text = `![一](outputs/${file.name}) ![二](outputs/${file.name}) ![缺失](outputs/other.png)`;
     await tree.loadTree(entry.id);
     const read = vi.spyOn(mock.api, 'getAttachmentContent');
     const original = URL.createObjectURL;
@@ -164,6 +164,12 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
       expect(read).toHaveBeenCalledExactlyOnceWith(
         id, file.attachment_id, { version_id: version.id }, expect.anything(), false,
       );
+      await wrapper.get(`[title="${file.name}"]`).trigger('click');
+      const body = new DOMWrapper(document.body);
+      const popover = body.get('[data-testid="attachment-preview-popover"]');
+      await waitUntil(() => popover.find('img[src="blob:output-image"]').exists());
+      await popover.get('[data-testid="preview-open-viewer"]').trigger('click');
+      await waitUntil(() => body.find('[data-testid="attachment-viewer-modal"] img[src="blob:output-image"]').exists());
       unmountWorkspace?.();
       unmountWorkspace = undefined;
       await flushPromises();

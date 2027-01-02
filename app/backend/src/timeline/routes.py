@@ -202,7 +202,7 @@ def register(router, runtime):
 
         blob = await runtime.jobs.db.read(lookup)
         require(
-            blob["media_type"] in ("image/jpeg", "image/png", "image/webp"),
+            blob["media_type"] in ("image/jpeg", "image/png", "image/webp", "image/gif"),
             "INVALID_FILE",
             422,
         )

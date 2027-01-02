@@ -32,6 +32,7 @@ export function resolveMediaAndPreview(ext: string): {
   const lower = ext.toLowerCase();
   if (lower === 'png') return { media_type: 'image/png', preview_kind: 'image' };
   if (lower === 'jpg' || lower === 'jpeg') return { media_type: 'image/jpeg', preview_kind: 'image' };
+  if (lower === 'gif') return { media_type: 'image/gif', preview_kind: 'image' };
   if (lower === 'webp') return { media_type: 'image/webp', preview_kind: 'image' };
   if (lower === 'zip') return { media_type: 'application/zip', preview_kind: 'none' };
   if (lower === 'mp4') return { media_type: 'video/mp4', preview_kind: 'none' };

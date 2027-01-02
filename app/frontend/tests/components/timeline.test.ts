@@ -573,12 +573,13 @@ it('US-04/US-05 places retry outside single-block collapse, appends background c
   expect(legacyRow.find('button').exists()).toBe(false);
 });
 
-it('recovers a process thumbnail when the first read is interrupted during reconnect', async () => {
+it.each(['png', 'gif'] as const)('recovers an inline %s preview after reconnect', async (ext) => {
+  const mime = `image/${ext}` as const;
   vi.useFakeTimers();
   const read = vi
     .fn()
     .mockRejectedValueOnce(new DOMException('Interrupted', 'AbortError'))
-    .mockResolvedValueOnce(new Blob(['picture'], { type: 'image/png' }));
+    .mockResolvedValueOnce(new Blob(['picture'], { type: mime }));
   vi.stubGlobal(
     'URL',
     class extends URL {
@@ -595,11 +596,11 @@ it('recovers a process thumbnail when the first read is interrupted during recon
         origin: 'tool',
         slot: 0,
         state: 'available',
-        mime: 'image/png',
+        mime,
         width: 30,
         height: 30,
         bytes: 7,
-        has_thumbnail: true,
+        has_thumbnail: ext !== 'gif',
       },
     },
   });
@@ -608,6 +609,9 @@ it('recovers a process thumbnail when the first read is interrupted during recon
     expect(read).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(400);
     expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenLastCalledWith(
+      'run', 'preview', ext === 'gif' ? 'original' : 'thumb', expect.anything(),
+    );
     expect(wrapper.get('img').attributes('src')).toBe('blob:preview');
   } finally {
     wrapper.unmount();

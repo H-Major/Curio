@@ -41,6 +41,17 @@ def make_png_bytes() -> bytes:
     return buf.getvalue()
 
 
+def make_gif_bytes() -> bytes:
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (16, 16), "red").save(
+        buf, "GIF", save_all=True, append_images=[Image.new("RGB", (16, 16), "blue")],
+        duration=100, loop=0,
+    )
+    return buf.getvalue()
+
+
 def make_pdf_bytes(encrypted: bool = False) -> bytes:
     enc = b"/Encrypt 9 0 R " if encrypted else b""
     return (
@@ -158,6 +169,33 @@ def test_attachment_routes_and_valid_upload(tmp_path):
         assert "X-Draft-Revision" in del_r.headers
         assert ui.http.delete(f"drafts/{did}/uploads/{uploaded_ids[0]}").status_code == 404
         assert ui.http.put(f"drafts/{did}/uploads/{uid()}", json={"name": "f10.txt", "size_bytes": 5}).status_code == 201
+
+
+def test_gif_preview_keeps_animation_and_bounds_decoding(tmp_path, monkeypatch):
+    with ClientHelper(tmp_path) as ui:
+        _, branch = ui.create_root()
+        draft = ui.http.post(f"branches/{branch}/drafts", json={"kind": "question"}).json()
+        did = draft["draft_id"]
+        raw = make_gif_bytes()
+        upload, _ = ui.upload_file(did, "loop.GIF", raw)
+        att = upload["attachment"]
+        assert (att["media_type"], att["preview_kind"]) == ("image/gif", "image")
+        path = f"branches/{branch}/attachments/{att['attachment_id']}/content"
+        response = ui.http.get(path, params={"draft_id": did})
+        assert response.headers["content-type"] == "image/gif"
+        assert response.content == raw
+
+        monkeypatch.setattr("attachments.MAX_GIF_TOTAL_PIXELS", 16 * 16)
+        large, _ = ui.upload_file(did, "large.gif", raw)
+        assert large["attachment"]["preview_kind"] == "none"
+
+        path = f"drafts/{did}/uploads/{uid()}"
+        bad = b"GIF89a" + bytes(10)
+        ui.http.put(path, json={"name": "bad.gif", "size_bytes": len(bad)}).raise_for_status()
+        response = ui.http.put(
+            path + "/content", content=bad, headers={"Content-Type": "application/octet-stream"}
+        )
+        assert response.json()["code"] == "INVALID_FILE"
 
 
 @pytest.mark.parametrize(

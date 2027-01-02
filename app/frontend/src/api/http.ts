@@ -1,3 +1,4 @@
+import { isPreviewImageMime } from '@/engine/attachmentRules';
 import { getActivePinia } from 'pinia';
 import type {
   CatalogCommand,
@@ -467,7 +468,7 @@ export class RealHttpClient implements CurioApiClient {
         '?variant=' +
         variant,
       async (response, type) => {
-        if (!['image/jpeg', 'image/png', 'image/webp'].includes(type)) throw responseError(415);
+        if (!isPreviewImageMime(type)) throw responseError(415);
         return response.blob();
       },
       signal,
@@ -1060,7 +1061,11 @@ export class RealHttpClient implements CurioApiClient {
       async (response, contentType) => {
         if (download) {
           if (contentType !== 'application/octet-stream') throw responseError(415);
-        } else if (!/^(text\/plain|application\/pdf|image\/(png|jpeg|webp))$/.test(contentType))
+        } else if (
+          contentType !== 'text/plain' &&
+          contentType !== 'application/pdf' &&
+          !isPreviewImageMime(contentType)
+        )
           throw responseError(415);
         const blob = await response.blob();
         if (!blob.size) throw responseError(503);

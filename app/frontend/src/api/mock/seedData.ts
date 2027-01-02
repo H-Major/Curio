@@ -310,7 +310,7 @@ export function createDefaultCapabilities(): CapabilitiesResponse {
       reader_ready: true,
       ocr_ready: true,
       read_events: false,
-      extensions: [...ALL_TARGET_FILE_EXTENSIONS, 'mp4', 'mov', 'zip'],
+      extensions: [...ALL_TARGET_FILE_EXTENSIONS, 'gif', 'mp4', 'mov', 'zip'],
       source_extensions: ['py', 'ts'],
     },
     checked_at: '2026-12-14T00:00:00.000Z',

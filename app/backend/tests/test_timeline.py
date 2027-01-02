@@ -10,6 +10,7 @@ import pytest
 from PIL import Image
 from pydantic import ValidationError
 from test_api import ui as browser_fixture
+from test_attachments_api import make_gif_bytes
 
 from db import uid
 from harness_plugins.codex.development import CodexTraceAdapter
@@ -19,13 +20,18 @@ from timeline.contracts import Batch
 ui = browser_fixture
 
 
-def test_inline_image_and_reconnect(ui, monkeypatch):
-    pixels = io.BytesIO()
-    Image.new("RGB", (640, 320), "#137870").save(pixels, "PNG")
+@pytest.mark.parametrize("mime", ["image/png", "image/gif"], ids=["png", "gif"])
+def test_inline_image_and_reconnect(ui, monkeypatch, mime):
+    if mime == "image/gif":
+        raw = make_gif_bytes()
+    else:
+        pixels = io.BytesIO()
+        Image.new("RGB", (640, 320), "#137870").save(pixels, "PNG")
+        raw = pixels.getvalue()
     image = {
         "type": "image",
-        "data": base64.b64encode(pixels.getvalue()).decode(),
-        "mimeType": "image/png",
+        "data": base64.b64encode(raw).decode(),
+        "mimeType": mime,
     }
 
     async def stream(prompt, delta, usage, sid, approve):
@@ -73,8 +79,12 @@ def test_inline_image_and_reconnect(ui, monkeypatch):
     assert preview["body"]["state"] == "available", preview
     assert snap["head"]["status"] == "completed" and not snap["head"]["ticking"]
     path = url + "/media/" + preview["body"]["media_id"]
-    assert ui.http.get(path + "?variant=original").content == pixels.getvalue()
-    assert Image.open(io.BytesIO(ui.http.get(path).content)).size == (480, 240)
+    assert ui.http.get(path + "?variant=original").content == raw
+    assert preview["body"]["mime"] == mime
+    if mime == "image/gif":
+        assert not preview["body"]["has_thumbnail"]
+    else:
+        assert Image.open(io.BytesIO(ui.http.get(path).content)).size == (480, 240)
     assert ui.http.get(path.replace(run, uid())).status_code == 404
     delta = ui.get(url + "/timeline?epoch=" + snap["epoch"] + "&after=0")
     assert delta["through"] == snap["cursor"]
@@ -119,7 +129,7 @@ def test_inline_image_and_reconnect(ui, monkeypatch):
     ui.post(f"backups/{backup['id']}/restore", {"confirm": True}, status=200)
     restored = ui.get(url + "/timeline")
     assert restored["items"] == snap["items"] and restored["epoch"] != snap["epoch"]
-    assert ui.http.get(path + "?variant=original").content == pixels.getvalue()
+    assert ui.http.get(path + "?variant=original").content == raw
 
 
 def test_protocol_examples():

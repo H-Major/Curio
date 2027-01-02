@@ -23,7 +23,7 @@ export type AttachmentCategory =
   | 'text'
   | 'other';
 
-const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp']);
+const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif']);
 const PDF_EXTS = new Set(['pdf']);
 const DOC_EXTS = new Set(['docx', 'doc']);
 const SHEET_EXTS = new Set(['xlsx', 'xls', 'csv', 'tsv']);
@@ -52,7 +52,13 @@ const COMMON_CODE_EXTS = new Set([
   'vue',
 ]);
 
-const SAFE_NATIVE_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+const PREVIEW_IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const;
+export type PreviewImageMime = (typeof PREVIEW_IMAGE_MIMES)[number];
+
+export function isPreviewImageMime(type: unknown): type is PreviewImageMime {
+  return PREVIEW_IMAGE_MIMES.some((mime) => mime === type);
+}
+
 const ALLOWED_CITATION_KEYS = new Set(['page', 'sheet', 'line_start', 'line_end', 'chapter']);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -129,6 +135,7 @@ export function generateClipboardImageName(mimeType: string, now = new Date()): 
   let ext = 'png';
   if (lower.includes('jpeg') || lower.includes('jpg')) ext = 'jpg';
   else if (lower.includes('webp')) ext = 'webp';
+  else if (lower.includes('gif')) ext = 'gif';
   return `screenshot-${stamp}.${ext}`;
 }
 
@@ -434,7 +441,7 @@ export function resolveEffectivePreviewKind(
 ): AttachmentPreviewKind {
   const mime = (mediaType || '').split(';')[0].trim().toLowerCase();
   if (previewKind === 'image') {
-    return SAFE_NATIVE_IMAGE_MIMES.has(mime) ? 'image' : 'none';
+    return isPreviewImageMime(mime) ? 'image' : 'none';
   }
   if (previewKind === 'text') {
     return 'text';

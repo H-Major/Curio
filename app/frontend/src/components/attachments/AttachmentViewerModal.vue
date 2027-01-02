@@ -115,8 +115,10 @@ async function loadViewerContent() {
     );
     if (!current()) return;
     const type = res.contentType.split(';')[0].trim().toLowerCase();
-    if ((kind === 'image' && (!/^image\/(png|jpeg|webp)$/.test(type) ||
-        type !== v.attachment.media_type)) || (kind === 'text' && type !== 'text/plain')) {
+    if (
+      (kind === 'image' && type !== v.attachment.media_type) ||
+      (kind === 'text' && type !== 'text/plain')
+    ) {
       degradedPreview.value = true;
       return;
     }

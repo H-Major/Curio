@@ -217,7 +217,7 @@ flowchart TD
 
 1. 识别标准工具图片、助手图片、明确的读图或生成图结果。参考 [ORCA ACP 图片存储](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/acp/timeline/acp-tool-images.ts)、[Codex 图片映射](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/codex/structured/items/codex-image-item-translation.ts)和 [OpenCode 工具内容](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/cli/src/acp/tool.ts#L100-L156)。输入支持声明不能用来过滤输出图片。
 2. 优先复用已授权副本。仅给路径时，在执行设备核实来源、目录身份、文件归属和访问权限，尽早捕获当时版本。正文中的路径或 URL 不触发主机读盘、下载或访问其他设备。不能核实就保留文字说明。
-3. 复用[文件读取与校验](../../../app/backend/src/answer_files.py)及[格式识别](../../../app/backend/src/attachments.py)，约束单帧、单图、像素、总量与存储。只渲染校验通过的位图。重复内容复用对象，展示位置独立。缩略图按需加载，网络只传引用和尺寸，点击后通过当前权限取原图。
+3. 复用[文件读取与校验](../../../app/backend/src/answer_files.py)及[格式识别](../../../app/backend/src/attachments.py)，约束单帧、单图、像素、总量与存储。只渲染校验通过的位图。重复内容复用对象，展示位置独立。时间线只传引用和尺寸。静态图按需加载缩略图，点击后通过当前权限取原图。GIF 在内嵌展示时按当前权限取原件，放大时复用已加载的动图。
 4. 过程图和成品独立判定。预览失败不使正文失败，不能把一张过程图算作必需成品。失效、过期、已删除和无法读取有局部状态。历史图片不能重新读取可能已变更的同名路径来冒充原图。
 
 ### 前端拆分

@@ -1,3 +1,5 @@
+import type { PreviewImageMime } from '@/engine/attachmentRules';
+
 // AC-58 · timeline_v1
 export type Id = string;
 export type At = string;
@@ -108,7 +110,7 @@ export type ImageBody = {
   origin: 'tool' | 'assistant' | 'generated';
   slot: Nat;
   state: 'pending' | 'available' | 'missing' | 'expired' | 'rejected';
-  mime: 'image/png' | 'image/jpeg' | 'image/webp' | null;
+  mime: PreviewImageMime | null;
   width: Pos | null;
   height: Pos | null;
   bytes: Pos | null;

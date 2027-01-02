@@ -11,12 +11,13 @@ from pathlib import Path
 
 from PIL import Image
 
+from attachments import gif_preview_allowed
 from db import file_io, now, require, uid
 
 from . import store
 
 MAX = 8 * 1024**2
-FORMATS = {"PNG": "png", "JPEG": "jpeg", "WEBP": "webp"}
+FORMATS = {"PNG": "png", "JPEG": "jpeg", "WEBP": "webp", "GIF": "gif"}
 
 
 def decode(block, directory):
@@ -51,6 +52,10 @@ def decode(block, directory):
         mime = "image/" + FORMATS[image.format or ""]
         require(not block.get("mimeType") or block["mimeType"] == mime, "INVALID_FILE")
         width, height = image.size
+        if image.format == "GIF":
+            require(gif_preview_allowed(image), "INVALID_FILE")
+            # The inline player uses the original, never a static PNG thumbnail.
+            return raw, mime, width, height, None
         require(
             0 < width * height <= 40_000_000
             and not getattr(image, "is_animated", False),

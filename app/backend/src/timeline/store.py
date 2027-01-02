@@ -64,7 +64,7 @@ def validate(d):
         OR m.media_id!=json_extract(i.body_json,'$.media_id')
         UNION ALL SELECT 1 FROM timeline_media m JOIN attachments a ON a.id IN (m.original_id,m.thumb_id)
         JOIN attachment_blobs b ON b.id=a.blob_id WHERE a.upload_id IS NOT NULL OR a.preview_kind!='image'
-        OR a.media_type NOT IN ('image/jpeg','image/webp','image/png') OR b.size_bytes>8388608 LIMIT 1"""),
+        OR a.media_type NOT IN ('image/jpeg','image/webp','image/png','image/gif') OR b.size_bytes>8388608 LIMIT 1"""),
         "INVALID_BACKUP",
         422,
     )

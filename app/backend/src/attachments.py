@@ -31,6 +31,9 @@ STREAM_CHUNK_BYTES = 65_536
 MAX_ZIP_UNCOMPRESSED = 512 * 1024 * 1024
 MAX_ZIP_RATIO = 120
 MAX_IMAGE_PIXELS = 40_000_000
+MAX_GIF_PREVIEW_BYTES = 20 * 1024**2
+MAX_GIF_FRAMES = 500
+MAX_GIF_TOTAL_PIXELS = 200_000_000
 
 TEXT_EXTENSIONS: tuple[str, ...] = (
     "txt",
@@ -75,6 +78,7 @@ MIME_BY_EXT: dict[str, str] = {
     "jpg": "image/jpeg",
     "jpeg": "image/jpeg",
     "webp": "image/webp",
+    "gif": "image/gif",
     "mp4": "video/mp4",
     "mov": "video/quicktime",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -333,6 +337,24 @@ def _has_video_header(head: bytes, size: int, ext: str) -> bool:
     return False
 
 
+def gif_preview_allowed(image) -> bool:
+    """Bound decoding work without scanning all frames up front or flattening the GIF."""
+    from PIL import ImageSequence
+
+    pixels = 0
+    for index, frame in enumerate(ImageSequence.Iterator(image)):
+        area = frame.width * frame.height
+        pixels += area
+        if (
+            index >= MAX_GIF_FRAMES
+            or not 0 < area <= MAX_IMAGE_PIXELS
+            or pixels > MAX_GIF_TOTAL_PIXELS
+        ):
+            return False
+        frame.load()
+    return True
+
+
 def sniff_and_validate(path: Path, ext: str) -> tuple[str, str]:
     """Validate file header/container and encryption flags without extracting learning text.
 
@@ -373,6 +395,21 @@ def sniff_and_validate(path: Path, ext: str) -> tuple[str, str]:
             except UnicodeDecodeError:
                 raise Fault("INVALID_FILE", 422) from None
         return media_type, "text"
+
+    # GIF preview is independent of native model input and reader support.
+    if ext == "gif":
+        from PIL import Image
+
+        require(head.startswith((b"GIF87a", b"GIF89a")), "INVALID_FILE", 422)
+        if st.st_size > MAX_GIF_PREVIEW_BYTES:
+            return media_type, "none"
+        try:
+            with Image.open(path, formats=["GIF"]) as image:
+                return media_type, "image" if gif_preview_allowed(image) else "none"
+        except Image.DecompressionBombError:
+            return media_type, "none"
+        except (OSError, ValueError, SyntaxError, IndexError, EOFError, struct.error):
+            raise Fault("INVALID_FILE", 422) from None
 
     if ext in IMAGE_EXTENSIONS:
         if ext == "png" and not head.startswith(PNG_MAGIC):

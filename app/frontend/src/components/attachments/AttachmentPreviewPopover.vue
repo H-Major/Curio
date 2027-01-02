@@ -124,8 +124,7 @@ async function loadLightweightPreview() {
     if (!current()) return;
     const type = res.contentType.split(';')[0].trim().toLowerCase();
     if (
-      (kind === 'image' &&
-        (!/^image\/(png|jpeg|webp)$/.test(type) || type !== p.attachment.media_type)) ||
+      (kind === 'image' && type !== p.attachment.media_type) ||
       (kind === 'text' && type !== 'text/plain')
     ) {
       degradedToNonPreview.value = true;
