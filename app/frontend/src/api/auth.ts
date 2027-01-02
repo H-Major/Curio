@@ -83,15 +83,13 @@ export interface BrowserSession {
   unknown(): void;
 }
 
-export const opusType = 'application/vnd.curio.opus-v1';
-
 export interface Transcript {
   text: string;
-  timing?: { read_ms: number; decode_ms: number; queue_ms: number; worker_ms: number };
+  timing?: { read_ms: number; queue_ms: number; worker_ms: number };
 }
 
 export interface SpeechModel {
-  transport?: 'segments-v2';
+  transport?: 'pcm-segments' | 'segments-v2';
   state: 'missing' | 'downloading' | 'ready' | 'failed';
   received: number;
   total: number;
@@ -100,7 +98,6 @@ export type SpeechAction = 'download' | 'cancel' | 'delete';
 
 interface Options {
   audio?: ArrayBuffer;
-  opus?: boolean;
   signal?: AbortSignal;
   library?: string;
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT';
@@ -425,7 +422,7 @@ export class IdentityClient {
       headers.set('X-Harness-Contract', '2');
     if (path.startsWith('/connection/')) headers.set('X-Model-Catalog', 'paged');
     if (options.audio)
-      headers.set('Content-Type', options.opus ? opusType : 'application/octet-stream');
+      headers.set('Content-Type', 'application/octet-stream');
     else if (body !== undefined) headers.set('Content-Type', 'application/json');
     if (options.operation) headers.set('Idempotency-Key', options.operation);
     if (revision !== undefined) {
@@ -700,9 +697,9 @@ export class IdentityClient {
     return this.request<SpeechModel>('/speech/model/' + action, { method: 'POST', body: {} });
   }
 
-  async transcribe(audio: ArrayBuffer, signal: AbortSignal, opus = false) {
+  async transcribe(audio: ArrayBuffer, signal: AbortSignal) {
     this.requireLocalSpeech();
-    return this.request<Transcript>('/speech/transcribe', { method: 'POST', audio, signal, opus });
+    return this.request<Transcript>('/speech/transcribe', { method: 'POST', audio, signal });
   }
 
   async sessions() {

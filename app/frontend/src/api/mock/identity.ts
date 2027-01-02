@@ -2,7 +2,7 @@ import type { KeyPage } from '@/types/apiKeys';
 import { passwordError, passwordMinimum } from '@/lib/authForms';
 import { mockAdminDemo } from './experience';
 import { mockHarnessIds } from './accountHarness';
-import { opusType, type IdentityFetch } from '../auth';
+import type { IdentityFetch } from '../auth';
 import { mockPage, MockConnections } from './personal';
 import type { ApiErrorCode, PersonalPage } from '@/types/api';
 import type {
@@ -181,7 +181,7 @@ export class MockIdentityServer {
       const audio =
         route === '/speech/transcribe' &&
         method === 'POST' &&
-        ['application/octet-stream', opusType].includes(headers.get('Content-Type') ?? '') &&
+        headers.get('Content-Type') === 'application/octet-stream' &&
         init.body instanceof ArrayBuffer;
       const payload = audio ? {} : JSON.parse(String(init.body ?? '{}'));
       const pwd = payload.password && (await fixtureTag(payload.password));
@@ -295,7 +295,7 @@ export class MockIdentityServer {
           return absent();
         const total = 241877259;
         return ok({
-          transport: 'segments-v2',
+          transport: 'pcm-segments',
           state: this.speechInstalled ? 'ready' : 'missing',
           total,
           received: this.speechInstalled ? total : 0,

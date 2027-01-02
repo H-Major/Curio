@@ -8,10 +8,7 @@ from db import Fault, require
 from identity.contracts import Empty
 
 from .models import ModelStatus
-from .opus import decode_opus
 from .service import Speech, SpeechTiming, elapsed_ms
-
-OPUS = "application/vnd.curio.opus-v1"
 
 
 class Transcript(Contract):
@@ -23,7 +20,7 @@ async def read_audio(request: Request, timing: SpeechTiming):
     start = perf_counter()
     content_type = request.headers.get("content-type")
     require(
-        content_type in ("application/octet-stream", OPUS)
+        content_type == "application/octet-stream"
         and "content-encoding" not in request.headers,
         "VALIDATION_ERROR",
         415,
@@ -49,11 +46,6 @@ async def read_audio(request: Request, timing: SpeechTiming):
         422,
     )
     timing.read_ms = elapsed_ms(start)
-    if content_type == OPUS:
-        start = perf_counter()
-        pcm = await asyncio.to_thread(decode_opus, bytes(data))
-        timing.decode_ms = elapsed_ms(start)
-        return pcm
     require(not len(data) % 2, "VALIDATION_ERROR", 422)
     return bytes(data)
 

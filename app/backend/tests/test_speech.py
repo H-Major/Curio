@@ -16,7 +16,7 @@ def test_audio_boundary_and_revocation(admin, monkeypatch):  # noqa: F811
     reader = admin
     status = reader.get("/speech/model")
     assert status["state"] == "missing"
-    assert status["transport"] == "segments-v2"
+    assert status["transport"] == "pcm-segments"
     headers = {
         "Origin": LOCAL,
         "X-CSRF-Token": reader.view["csrf_token"],
@@ -54,26 +54,16 @@ def test_audio_boundary_and_revocation(admin, monkeypatch):  # noqa: F811
     response = send(b"ok")
     body = ok(response)
     assert body["text"] == "草稿"
-    assert body["timing"].keys() == {"read_ms", "decode_ms", "queue_ms", "worker_ms"}
+    assert body["timing"].keys() == {"read_ms", "queue_ms", "worker_ms"}
     assert response.headers["cache-control"] == "no-store"
-    # A 20 ms Opus silence packet with encoder delay and end padding.
-    opus = {"Content-Type": "application/vnd.curio.opus-v1"}
-    packet = b"\x03\x00\xf8\xff\xfe"
-    segment = (200).to_bytes(4, "little") + packet
+    denied(send(b"xx", **{"Content-Type": "application/vnd.curio.opus-v1"}), 415, "VALIDATION_ERROR")
     speech.active[user] = 1
-    assert ok(send(segment, **opus))["text"] == "草稿"
+    assert ok(send(bytes(400)))["text"] == "草稿"
     assert received == [b"ok", bytes(400)]
     assert speech.active[user] == 1
     speech.active["other"] = 3
-    denied(send(segment, **opus), 429, "RATE_LIMITED")
+    denied(send(b"ok"), 429, "RATE_LIMITED")
     speech.active.clear()
-    for bad in (
-        segment[:-1],
-        segment + packet,
-        (320001).to_bytes(4, "little") + packet,
-        segment[:4] + b"\x01\x00\x03",
-    ):
-        denied(send(bad, **opus), 422, "VALIDATION_ERROR")
     assert len(received) == 2
     denied(send(b"xx"), 401, "ACCESS_EXPIRED")
     assert not speech.active
