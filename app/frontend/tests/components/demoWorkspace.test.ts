@@ -280,7 +280,7 @@ it.each([
   }
 });
 
-it('中转站页眉和七个下载入口共用服务端确认的正式版，切换语言保留链接和展开状态', async () => {
+it('中转站页眉和十一个下载入口共用服务端确认的正式版，切换语言保留链接和展开状态', async () => {
   const title = document.createElement('title');
   title.dataset.curioRelease = '8.1.10';
   document.head.append(title);
@@ -300,9 +300,12 @@ it('中转站页眉和七个下载入口共用服务端确认的正式版，切�
     expect(page.get('.masthead').text()).toContain('v8.1.10');
     expect(page.get('#download .subtitle').text()).toMatch(/v8\.1\.10\s*Stable/);
     const links = page.findAll('#download a');
-    expect(links).toHaveLength(7);
-    const arm = links.find((link) => link.text().includes('ARM64'));
-    expect(arm?.attributes('href')).toMatch(/-linux-arm64\.tar\.gz$/);
+    expect(links).toHaveLength(11);
+    const arm = links.filter((link) => link.text().includes('ARM64'));
+    expect(arm.map((link) => link.attributes('href')?.split('Curio-8.1.10-')[1])).toEqual([
+      'windows-arm64-setup.exe', 'windows-arm64-portable.zip',
+      'linux-aarch64.AppImage', 'linux-arm64.deb', 'linux-arm64.tar.gz',
+    ]);
     for (const link of links) {
       expect(link.attributes('href')).toContain('/releases/download/v8.1.10/Curio-8.1.10-');
     }
@@ -343,10 +346,10 @@ it('介绍页默认使用中文，在普通与体验模式下均独立渲染且�
     const { version, prerelease } = downloadRelease;
     const hasArm = version.localeCompare('0.5.13', 'en', { numeric: true }) > 0;
     expect(platforms.map((row) => row.findAll('a').map((link) => link.text()))).toEqual([
-      [expect.stringMatching(/\.exe.*推荐/), expect.stringContaining('ZIP')],
+      hasArm ? ['EXE x64', 'ZIP x64', 'EXE ARM64', 'ZIP ARM64'] : [expect.stringMatching(/\.exe.*推荐/), expect.stringContaining('ZIP')],
       ['.dmg'],
       hasArm
-        ? ['AppImage x86_64', '.deb x86_64', 'tar.gz x86_64', 'tar.gz ARM64']
+        ? ['AppImage x86_64', '.deb x86_64', 'tar.gz x86_64', 'AppImage ARM64', '.deb ARM64', 'tar.gz ARM64']
         : ['AppImage', '.deb', 'tar.gz'],
     ]);
     expect(download.text()).toContain(`v${version}`);
@@ -355,11 +358,12 @@ it('介绍页默认使用中文，在普通与体验模式下均独立渲染且�
     expect(download.findAll('a').map((link) => link.attributes('href'))).toEqual([
       `${base}-windows-x64-setup.exe`,
       `${base}-windows-x64-portable.zip`,
+      ...(hasArm ? [`${base}-windows-arm64-setup.exe`, `${base}-windows-arm64-portable.zip`] : []),
       `${base}-macos-arm64.dmg`,
       `${base}-linux-x86_64.AppImage`,
       `${base}-linux-amd64.deb`,
       `${base}-linux-x86_64.tar.gz`,
-      ...(hasArm ? [`${base}-linux-arm64.tar.gz`] : []),
+      ...(hasArm ? [`${base}-linux-aarch64.AppImage`, `${base}-linux-arm64.deb`, `${base}-linux-arm64.tar.gz`] : []),
     ]);
     expect(download.text()).toMatch(/Windows.*更多信息.*仍要运行/);
     expect(download.text()).toMatch(/macOS.*DMG.*应用程序/);

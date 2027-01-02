@@ -10,6 +10,10 @@ REPO = "H-Major/Curio"
 API = f"https://api.github.com/repos/{REPO}/releases"
 PUBLIC = f"https://github.com/{REPO}/releases"
 PACKAGES = {
+    ("windows-arm64", "inno"): "windows-arm64-setup.exe",
+    ("windows-arm64", "portable-zip"): "windows-arm64-portable.zip",
+    ("linux-arm64", "appimage"): "linux-aarch64.AppImage",
+    ("linux-arm64", "deb"): "linux-arm64.deb",
     ("windows-x64", "inno"): "windows-x64-setup.exe",
     ("windows-x64", "portable-zip"): "windows-x64-portable.zip",
     ("macos-arm64", "dmg"): "macos-arm64.dmg",

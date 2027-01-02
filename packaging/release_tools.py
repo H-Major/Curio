@@ -79,7 +79,9 @@ def package_names(version):
         (f"Curio-{version}-linux-x86_64.AppImage", f"Curio-{version}-linux-amd64.deb",
          f"Curio-{version}-linux-x86_64.tar.gz"),
         (f"Curio-{version}-macos-arm64.dmg",),
-        (f"Curio-{version}-linux-arm64.tar.gz",),
+        (f"Curio-{version}-linux-aarch64.AppImage", f"Curio-{version}-linux-arm64.deb",
+         f"Curio-{version}-linux-arm64.tar.gz"),
+        (f"Curio-{version}-windows-arm64-setup.exe", f"Curio-{version}-windows-arm64-portable.zip"),
     )
 
 
@@ -99,7 +101,7 @@ def release_notes(version, section, windows_signed, macos_notarized, macos_relea
     def tr(zh, en):
         return en if english else zh
 
-    windows, linux, macos, linux_arm = package_names(version)
+    windows, linux, macos, linux_arm, windows_arm = package_names(version)
     repository = os.environ.get("GITHUB_REPOSITORY", "H-Major/Curio")
     base = f"https://github.com/{repository}/releases/download/v{version}"
 
@@ -115,11 +117,15 @@ def release_notes(version, section, windows_signed, macos_notarized, macos_relea
         "| --- | --- | --- |",
         f"| Windows x64 | {button(tr('安装版 EXE', 'Setup EXE'), windows[0], '2563EB')} "
         f"| {button(tr('便携版 ZIP', 'Portable ZIP'), windows[1], '475569')} |",
+        f"| Windows ARM64 | {button(tr('安装版 EXE', 'Setup EXE'), windows_arm[0], '2563EB')} "
+        f"| {button(tr('便携版 ZIP', 'Portable ZIP'), windows_arm[1], '475569')} |",
         f"| macOS 14+ · Apple Silicon | {button('DMG', macos[0], '2563EB')} | |",
         f"| Linux x86_64 | {button('AppImage', linux[0], '2563EB')} "
         f"| {button('Debian · Ubuntu DEB', linux[1], '475569')} "
         f"{button('tar.gz', linux[2], '475569')} |",
-        f"| Linux ARM64 | {button('tar.gz', linux_arm[0], '2563EB')} | |",
+        f"| Linux ARM64 | {button('AppImage', linux_arm[0], '2563EB')} "
+        f"| {button('Debian · Ubuntu DEB', linux_arm[1], '475569')} "
+        f"{button('tar.gz', linux_arm[2], '475569')} |",
         "",
         tr("发布后可直接下载上表中的文件。macOS 打开 DMG 后，将 Curio 拖入 Applications。",
            "Once published, the files above are available for direct download. On macOS, open the DMG and drag Curio to Applications."),
@@ -176,8 +182,8 @@ def main(argv=None):
     meta.add_argument("--github-output", type=Path)
     merge = sub.add_parser("assemble")
     merge.add_argument("--version", required=True)
-    merge.add_argument("--inputs", type=Path, nargs=4, required=True,
-                       metavar=("WINDOWS", "LINUX", "MACOS", "LINUX_ARM64"))
+    merge.add_argument("--inputs", type=Path, nargs=5, required=True,
+                       metavar=("WINDOWS", "LINUX", "MACOS", "LINUX_ARM64", "WINDOWS_ARM64"))
     merge.add_argument("--changelog", type=Path, default=CHANGELOG)
     merge.add_argument("--out", type=Path, required=True)
     for flag in ("windows-signed", "macos-notarized", "macos-released"):

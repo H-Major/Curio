@@ -6,15 +6,17 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 for version in "$@"; do
   printf '%s\n' "$version" | grep -Exq '[0-9]+\.[0-9]+\.[0-9]+' || exit 2
 done
+arch=$(dpkg --print-architecture)
+case "$arch" in amd64|arm64) ;; *) exit 2 ;; esac
 dpkg --compare-versions "$1" lt "$2"
-[ "$(dpkg-query -W -f='${Status} ${Architecture} ${Version}' curio)" = "install ok installed amd64 $1" ]
+[ "$(dpkg-query -W -f='${Status} ${Architecture} ${Version}' curio)" = "install ok installed $arch $1" ]
 [ "$(dpkg --get-selections curio | awk '{print $2}')" = install ]
 umask 077
 dir=$(mktemp -d /var/tmp/curio-update.XXXXXXXX)
 trap 'rm -f "$dir/curio.deb"; rmdir "$dir"' EXIT
 cat > "$dir/curio.deb"
 [ "$(dpkg-deb -f "$dir/curio.deb" Package)" = curio ]
-[ "$(dpkg-deb -f "$dir/curio.deb" Architecture)" = amd64 ]
+[ "$(dpkg-deb -f "$dir/curio.deb" Architecture)" = "$arch" ]
 [ "$(dpkg-deb -f "$dir/curio.deb" Version)" = "$2" ]
 dpkg --no-act --install "$dir/curio.deb"
 dpkg --install "$dir/curio.deb"

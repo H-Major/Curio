@@ -19,7 +19,9 @@ var introVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 
 var introPackages = [...]string{
 	"windows-x64-setup.exe", "windows-x64-portable.zip", "macos-arm64.dmg",
-	"linux-amd64.deb", "linux-x86_64.AppImage", "linux-x86_64.tar.gz", "linux-arm64.tar.gz",
+	"linux-amd64.deb", "linux-x86_64.AppImage", "linux-x86_64.tar.gz",
+	"linux-arm64.tar.gz", "linux-arm64.deb", "linux-aarch64.AppImage",
+	"windows-arm64-setup.exe", "windows-arm64-portable.zip",
 }
 
 type githubRelease struct {
@@ -42,10 +44,11 @@ func (r githubRelease) completeVersion() string {
 		r.Prerelease == nil || *r.Prerelease || r.PublishedAt.IsZero() {
 		return ""
 	}
-	for _, suffix := range introPackages {
-		if suffix == "linux-arm64.tar.gz" && compareRelease(version, "0.5.13") <= 0 {
-			continue
-		}
+	packages := introPackages[:]
+	if compareRelease(version, "0.5.13") <= 0 {
+		packages = packages[:6]
+	}
+	for _, suffix := range packages {
 		name := "Curio-" + version + "-" + suffix
 		url := "https://github.com/H-Major/Curio/releases/download/" + r.Tag + "/" + name
 		found := false

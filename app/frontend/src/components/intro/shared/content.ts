@@ -62,7 +62,7 @@ export function introRelease(portal: boolean) {
 
   // Through 0.5.13 Linux releases only contained x86_64 packages.
   const [major, minor, patch] = downloadRelease.version.split('.').map(Number);
-  const linuxArm = major > 0 || minor > 5 || (minor === 5 && patch > 13);
+  const armPackages = major > 0 || minor > 5 || (minor === 5 && patch > 13);
   const downloads: {
     name: string;
     icon: string;
@@ -72,8 +72,13 @@ export function introRelease(portal: boolean) {
     {
       name: 'Windows',
       icon: windows,
-      architecture: 'x64',
-      packages: [
+      architecture: armPackages ? 'x64 · ARM64' : 'x64',
+      packages: armPackages ? [
+        { label: 'EXE x64', href: asset('windows-x64-setup.exe') },
+        { label: 'ZIP x64', href: asset('windows-x64-portable.zip') },
+        { label: 'EXE ARM64', href: asset('windows-arm64-setup.exe') },
+        { label: 'ZIP ARM64', href: asset('windows-arm64-portable.zip') },
+      ] : [
         { label: '.exe 安装版', href: asset('windows-x64-setup.exe'), recommended: true },
         { label: 'ZIP 便携版', href: asset('windows-x64-portable.zip') },
       ],
@@ -87,12 +92,16 @@ export function introRelease(portal: boolean) {
     {
       name: 'Linux',
       icon: linux,
-      architecture: linuxArm ? 'x86_64 · ARM64' : 'x86_64',
+      architecture: armPackages ? 'x86_64 · ARM64' : 'x86_64',
       packages: [
-        { label: linuxArm ? 'AppImage x86_64' : 'AppImage', href: asset('linux-x86_64.AppImage') },
-        { label: linuxArm ? '.deb x86_64' : '.deb', href: asset('linux-amd64.deb') },
-        { label: linuxArm ? 'tar.gz x86_64' : 'tar.gz', href: asset('linux-x86_64.tar.gz') },
-        ...(linuxArm ? [{ label: 'tar.gz ARM64', href: asset('linux-arm64.tar.gz') }] : []),
+        { label: armPackages ? 'AppImage x86_64' : 'AppImage', href: asset('linux-x86_64.AppImage') },
+        { label: armPackages ? '.deb x86_64' : '.deb', href: asset('linux-amd64.deb') },
+        { label: armPackages ? 'tar.gz x86_64' : 'tar.gz', href: asset('linux-x86_64.tar.gz') },
+        ...(armPackages ? [
+          { label: 'AppImage ARM64', href: asset('linux-aarch64.AppImage') },
+          { label: '.deb ARM64', href: asset('linux-arm64.deb') },
+          { label: 'tar.gz ARM64', href: asset('linux-arm64.tar.gz') },
+        ] : []),
       ],
     },
   ];

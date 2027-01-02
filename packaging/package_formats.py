@@ -17,9 +17,9 @@ HERE = Path(__file__).resolve().parent
 MAC_DESKTOP_APP = Path("Contents/Helpers/Curio.app")
 FORMATS = {
     "windows-x64": ("inno", "portable-zip"),
-    "windows-arm64": ("portable-zip",),
+    "windows-arm64": ("inno", "portable-zip"),
     "linux-x64": ("appimage", "deb", "tar-gz"),
-    "linux-arm64": ("tar-gz",),
+    "linux-arm64": ("appimage", "deb", "tar-gz"),
     "macos-arm64": ("dmg",),
 }
 REQUIRED = {
@@ -75,7 +75,8 @@ def make_package(fmt, stage, output, work, version, tools, webview, env, *, targ
         with tarfile.open(product, "x:gz", compresslevel=6) as archive:
             archive.add(stage, arcname=base)
     elif fmt == "appimage":
-        product = output / f"Curio-{version}-linux-x86_64.AppImage"
+        arch = "aarch64" if target == "linux-arm64" else "x86_64"
+        product = output / f"Curio-{version}-linux-{arch}.AppImage"
         appdir = work / "Curio.AppDir"
         shutil.copytree(stage, appdir, symlinks=True)
         for name in ("AppRun", "curio.desktop"):
@@ -87,14 +88,15 @@ def make_package(fmt, stage, output, work, version, tools, webview, env, *, targ
         if runtime := env.get("APPIMAGETOOL_RUNTIME_FILE"):
             command.extend(("--runtime-file", runtime))
         subprocess.run([*command, appdir, product], cwd=work,
-                       env=env | {"ARCH": "x86_64", "APPIMAGE_EXTRACT_AND_RUN": "1"}, check=True)
+                       env=env | {"ARCH": arch, "APPIMAGE_EXTRACT_AND_RUN": "1"}, check=True)
     elif fmt == "deb":
-        product = output / f"Curio-{version}-linux-amd64.deb"
+        arch = "arm64" if target == "linux-arm64" else "amd64"
+        product = output / f"Curio-{version}-linux-{arch}.deb"
         desktop = work / "curio.desktop"
         template = (HERE / "linux/curio.desktop").read_text(encoding="utf-8")
         desktop.write_text(template.replace("Exec=curio\n", "Exec=/usr/bin/curio\n"), encoding="utf-8")
         config = work / "nfpm.yaml"
-        values = {"version": version, "stage": str(stage) + "/", "desktop": str(desktop),
+        values = {"arch": arch, "version": version, "stage": str(stage) + "/", "desktop": str(desktop),
                   "icon": str(stage / "assets/curio.png")}
         template = Template((HERE / "linux/nfpm.yaml").read_text(encoding="utf-8"))
         config.write_text(template.substitute({key: json.dumps(value) for key, value in values.items()}),
@@ -104,9 +106,10 @@ def make_package(fmt, stage, output, work, version, tools, webview, env, *, targ
     elif fmt == "inno":
         if webview is None:
             raise BuildError("安装器缺少已校验的 WebView2 Bootstrapper。")
-        base = f"Curio-{version}-windows-x64-setup"
+        base = f"Curio-{version}-{target}-setup"
+        arch = "arm64" if target == "windows-arm64" else "x64compatible"
         product = output / (base + ".exe")
-        subprocess.run([tools["iscc"], "/Q", f"/DCurioVersion={version}", f"/DStageDir={stage}",
+        subprocess.run([tools["iscc"], "/Q", f"/DCurioArch={arch}", f"/DCurioVersion={version}", f"/DStageDir={stage}",
                         f"/DWebViewPath={webview}", f"/O{output}", f"/F{base}", HERE / "windows/curio.iss"],
                        cwd=work, env=env, check=True)
     elif fmt == "dmg":

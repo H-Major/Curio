@@ -4,7 +4,7 @@
 
 ## 平台执行接口
 
-- [平台选择](platforms/__init__.py)分别判断机器和发布资格。Linux 覆盖 x86_64 与 ARM64，WSL2 和 Windows 为 x86_64，macOS 为 ARM64。Linux ARM64 使用独立的 `linux-arm64` 身份和 Node 运行时，执行记录按架构区分。Windows 不检查系统代际或版本类型。Windows x64 与 macOS ARM64 的原生问答和开发项目均已启用，不改变程序核准及任务授权。新平台只需补充主机身份、进程组、IPC 与程序包信息，业务规则继续使用公共插件与 ACP。
+- [平台选择](platforms/__init__.py)分别判断机器和发布资格。Linux 与 Windows 覆盖 x86_64 与 ARM64，WSL2 为 x86_64，macOS 为 ARM64。Linux ARM64 使用独立的 `linux-arm64` 身份和 Node 运行时，执行记录按架构区分。Windows 不检查系统代际或版本类型。Windows x64 与 macOS ARM64 的原生问答和开发项目均已启用，不改变程序核准及任务授权。新平台只需补充主机身份、进程组、IPC 与程序包信息，业务规则继续使用公共插件与 ACP。
 - [Windows ARM64 预演](../../../../.github/workflows/windows-arm64.yml)使用独立身份和运行时，仅接受原生 ARM64 进程，模拟执行的 x64 与 x86 进程不进入原生路径。
 - [原生进程](platforms/native/)共用启动、输出上限、进程树回收和临时配置。管理、登录、验收与体验使用按调用创建的 HOME。工作目录由服务端准备。运行环境不默认继承个人授权变量。
 - macOS 的[进程回收](platforms/native/processes.py)按子进程对象记录成功发出组终止信号或组已消失的结果。取消、关闭和最终回收共用此记录，仍须排空管道并等待退出。首次发送失败时保留异常及重试机会。

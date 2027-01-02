@@ -13,9 +13,9 @@ uv run --python 3.12 packaging/build.py
 | 目标 | 默认格式 | 额外工具 |
 | --- | --- | --- |
 | Windows x64 | `inno,portable-zip` | `inno` 需要 Inno Setup 6（完整品牌样式使用 6.7.1 或更新的 6.x 版，6.3 起可用基础样式，`iscc`）及 Windows PowerShell |
-| Windows ARM64 验证 | `portable-zip` | [预演](../.github/workflows/windows-arm64.yml)检查原生程序、语音识别依赖和 CLI 启动，仅测试便携包 |
+| Windows ARM64 | `inno,portable-zip` | [预演](../.github/workflows/windows-arm64.yml)检查原生程序、语音识别依赖和 CLI 启动，仅测试便携包 |
 | Linux x86_64 | `appimage,deb,tar-gz` | `appimage` 需要 `appimagetool`，`deb` 需要 `nfpm`；发行基线 Ubuntu 22.04 |
-| Linux ARM64 | `tar-gz` | Ubuntu 22.04 ARM64，见[独立预演](../.github/workflows/linux-arm64.yml) |
+| Linux ARM64 | `appimage,deb,tar-gz` | Ubuntu 22.04 ARM64，见[独立预演](../.github/workflows/linux-arm64.yml) |
 | macOS ARM64 | `dmg` | Xcode 命令行工具（含 `SetFile`）、`codesign`、`hdiutil`、`tiffutil`。未配置 Apple 证书时使用 ad-hoc 签名 |
 
 `--formats` 可选逗号分隔的子集，例如 `--formats tar-gz` 或 `--formats portable-zip`。`--target` 默认按本机检测，原生模块不支持跨平台组包。`--cn` 优先镜像，失败回退官方源。`--cache-dir` 默认 `.local/packaging-cache`，归档每次按锁定 SHA-256 复验；Windows Bootstrapper 由系统校验 Microsoft Authenticode 签名。安装包默认写入 `dist/packaging/<target>`，可用 `--out` 覆盖。
@@ -35,16 +35,16 @@ uv run --python 3.12 packaging/build.py
 | 目的 | 手动选项 | 结果 |
 | --- | --- | --- |
 | 只验证打包 | 勾选 `dry_run`，其余选项忽略 | 三端构建、冒烟、汇总和单文件下载复验。跳过正式签名、公证和 Release 写入，已发布版本也能预演 |
-| 生成草稿 | 保持默认 | 先检查版本冲突，再构建和上传七个安装包。推送匹配版本的 `v<版本>` 标签也走此路径 |
+| 生成草稿 | 保持默认 | 先检查版本冲突，再构建和上传十一个安装包。推送匹配版本的 `v<版本>` 标签也走此路径 |
 | 直接公开 | 保持 `dry_run` 关闭，取消 `draft` | 远端附件复验通过后公开，再检查标签指向和发布状态 |
 
 `prerelease` 可将草稿或公开版本标为预发行。已验收草稿请直接在 GitHub 点击 **Publish release**，保留验收过的附件。重新运行工作流会重新构建。
 
-工作流共享一次生产前端构建，四个原生构建各自运行六项包内冒烟。通过后上传 Windows EXE 与 ZIP、Linux x86_64 AppImage / DEB / tar.gz、Linux ARM64 tar.gz、macOS ARM64 DMG。在 Actions 摘要中可下载保留 7 天的 `Curio-v<版本>` 汇总包，包含七个安装包和 `RELEASE_NOTES.md`。只有发布任务申请仓库写权限，发布说明用作正文，不另作附件。草稿可以重跑续传，未打标签的草稿可在附件复验后更新目标提交。公开前按[发版规程](../docs/Agent协作/git推送规范.md#三端安装包发布)复核三端冒烟结果、七个安装包、签名状态及双语发布说明。真机安装检查可按需执行。
+工作流共享一次生产前端构建，五个原生构建各自运行六项包内冒烟。通过后上传 Windows x64 与 ARM64 各两包（EXE 和 ZIP）、Linux x86_64 与 ARM64 各三包（AppImage、DEB、tar.gz）、macOS ARM64 DMG。在 Actions 摘要中可下载保留 7 天的 `Curio-v<版本>` 汇总包，包含十一个安装包和 `RELEASE_NOTES.md`。只有发布任务申请仓库写权限，发布说明用作正文，不另作附件。草稿可以重跑续传，未打标签的草稿可在附件复验后更新目标提交。公开前按[发版规程](../docs/Agent协作/git推送规范.md#三端安装包发布)复核三端冒烟结果、十一个安装包、签名状态及双语发布说明。真机安装检查可按需执行。
 
-预演成功后，登录 GitHub，在运行摘要「单文件下载」中直接获取任一安装包，保留 7 天。工作流在汇总包上传后统一下载七个安装包，关闭自动解压，按原文件名逐字节比对。Windows 便携 ZIP 和 Linux tar.gz 保留原归档格式。
+预演成功后，登录 GitHub，在运行摘要「单文件下载」中直接获取任一安装包，保留 7 天。工作流在汇总包上传后统一下载十一个安装包，关闭自动解压，按原文件名逐字节比对。Windows 便携 ZIP 和 Linux tar.gz 保留原归档格式。
 
-公开发布后，Release 正文、介绍页和中英文 README 中的按钮直接下载对应版本附件。每次发包按[同步介绍页与下载信息](../docs/Agent协作/git推送规范.md#同步介绍页与下载信息)更新版本、预发行标记和平台说明，核对标签与七个文件名。按[安装包分发要求](../AGENTS.md#按改动验证)直接提供安装包。
+公开发布后，Release 正文、介绍页和中英文 README 中的按钮直接下载对应版本附件。每次发包按[同步介绍页与下载信息](../docs/Agent协作/git推送规范.md#同步介绍页与下载信息)更新版本、预发行标记和平台说明，核对标签与十一个文件名。按[安装包分发要求](../AGENTS.md#按改动验证)直接提供安装包。
 
 | 平台 | 可选 Actions Secrets |
 | --- | --- |
@@ -70,7 +70,7 @@ uv run --python 3.12 packaging/build.py
 ```sh
 uv run --python 3.12 python -B packaging/release_tools.py check-meta
 uv run --python 3.12 python -B packaging/release_tools.py assemble --version 0.4.3 --macos-released \
-  --inputs dist/windows-x64 dist/linux-x64 dist/macos-arm64 dist/linux-arm64 --out dist/release-review
+  --inputs dist/windows-x64 dist/linux-x64 dist/macos-arm64 dist/linux-arm64 dist/windows-arm64 --out dist/release-review
 uv run scripts/check.py --group packaging
 ```
 

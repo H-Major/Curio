@@ -20,6 +20,7 @@ RUNNERS = {
     "linux-x64-musl": "ubuntu-24.04",  # metadata checks only
     "darwin-arm64": "macos-15",
     "windows-x64": "windows-2025",
+    "windows-arm64": "windows-11-arm",
 }
 PLATFORMS = tuple(RUNNERS)
 

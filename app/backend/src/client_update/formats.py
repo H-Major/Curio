@@ -38,8 +38,8 @@ def metadata(entry, fmt):
 
 
 def verify(entry, fmt, version, env):
+    meta = {} if fmt == "appimage" else metadata(entry, fmt)
     if fmt != "appimage":
-        meta = metadata(entry, fmt)
         check(
             meta.get("version") == version
             and meta.get("format") == fmt
@@ -56,7 +56,8 @@ def verify(entry, fmt, version, env):
             ],
             text=True,
         )
-        check(status == "install ok installed amd64 " + version)
+        arch = {"linux-x64": "amd64", "linux-arm64": "arm64"}.get(meta.get("target", ""))
+        check(arch and status == f"install ok installed {arch} {version}")
     actual = subprocess.check_output(
         [launcher(entry, fmt), "--version"],
         env=env,
@@ -200,7 +201,7 @@ def stage_files(op, entry, asset, stage, env):
     else:
         installed = metadata(entry, fmt).get("target")
         if fmt == "portable-zip":
-            check(installed == "windows-x64")
+            check(installed in ("windows-x64", "windows-arm64"))
             target = installed
         else:
             check(installed in ("linux-x64", "linux-arm64"))

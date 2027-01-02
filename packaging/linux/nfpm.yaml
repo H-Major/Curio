@@ -1,5 +1,5 @@
 name: curio
-arch: amd64
+arch: ${arch}
 platform: linux
 version: ${version}
 maintainer: Curio

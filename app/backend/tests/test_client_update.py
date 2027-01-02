@@ -4,6 +4,7 @@ import asyncio
 import json
 import tarfile
 import time
+import zipfile
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -53,12 +54,23 @@ def test_all_installation_types_and_duplicate_assets():
         assert releases.asset(item, meta) is None
 
 
-@pytest.mark.parametrize("target,arch", [("linux-arm64", "arm64"), ("linux-x64", "x86_64")])
-def test_linux_tar_update_matches_installed_architecture(tmp_path, monkeypatch, target, arch):
-    meta = {"format": "tar-gz", "target": target, "distribution": "github-release"}
+@pytest.mark.parametrize(
+    "target,folder,other",
+    [
+        ("linux-arm64", "linux-arm64", "linux-x64"),
+        ("linux-x64", "linux-x86_64", "linux-arm64"),
+        ("windows-arm64", "windows-arm64", "windows-x64"),
+        ("windows-x64", "windows-x64", "windows-arm64"),
+    ],
+)
+def test_archive_matches_installed_architecture(tmp_path, monkeypatch, target, folder, other):
+    windows = target.startswith("windows-")
+    fmt = "portable-zip" if windows else "tar-gz"
+    meta = {"format": fmt, "target": target, "distribution": "github-release"}
     version = "1.2.3"
-    base = f"Curio-{version}-linux-{arch}"
-    assert releases.download_url({"version": version}, meta).endswith(f"/{base}.tar.gz")
+    base = f"Curio-{version}-{folder}"
+    suffix = "-portable.zip" if windows else ".tar.gz"
+    assert releases.download_url({"version": version}, meta).endswith(f"/{base}{suffix}")
     entry, stage = tmp_path / "installed", tmp_path / "staged"
     entry.mkdir()
     marker = "curio-package.json"
@@ -66,15 +78,18 @@ def test_linux_tar_update_matches_installed_architecture(tmp_path, monkeypatch, 
     (entry / "curio-files.json").write_text(json.dumps([marker, "curio-files.json"]))
     (entry / "notes").write_text("keep")
     asset = tmp_path / "download"
-    op = {"format": "tar-gz", "to_version": version}
+    op = {"format": fmt, "to_version": version}
 
     def prepare(candidate):
         (tmp_path / marker).write_text(json.dumps(candidate | {"version": version}))
-        with tarfile.open(asset, "w:gz") as archive:
-            archive.add(tmp_path / marker, arcname=f"{base}/{marker}")
+        if windows:
+            with zipfile.ZipFile(asset, "w") as bundle:
+                bundle.write(tmp_path / marker, arcname=f"{base}/{marker}")
+        else:
+            with tarfile.open(asset, "w:gz") as archive:
+                archive.add(tmp_path / marker, arcname=f"{base}/{marker}")
         formats.stage_files(op, entry, asset, stage, {})
 
-    other = "linux-x64" if target == "linux-arm64" else "linux-arm64"
     with pytest.raises(ValueError):
         prepare(meta | {"target": other})
     monkeypatch.setattr(formats.subprocess, "check_output", lambda *a, **kw: version.encode())

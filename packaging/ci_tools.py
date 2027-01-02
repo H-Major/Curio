@@ -30,8 +30,10 @@ def load_tools(target, path=MANIFEST):
         version = rows["nfpm"]["version"]
         if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
             raise BuildError("nFPM 版本无效。")
-        filenames = {"appimagetool": "appimagetool-x86_64.AppImage",
-                     "appimage-runtime": "runtime-x86_64", "nfpm": f"nfpm_{version}_Linux_x86_64.tar.gz"}
+        arch = "aarch64" if target == "linux-arm64" else "x86_64"
+        nfpm_arch = "arm64" if target == "linux-arm64" else "x86_64"
+        filenames = {"appimagetool": f"appimagetool-{arch}.AppImage",
+                     "appimage-runtime": f"runtime-{arch}", "nfpm": f"nfpm_{version}_Linux_{nfpm_arch}.tar.gz"}
     if rows.keys() != filenames.keys():
         raise BuildError(f"{target} 的 CI 工具清单不完整。")
     return {name: sources(rows[name], filename, mirror=False, limit=64 * MIB)
@@ -97,7 +99,7 @@ def setup_linux(tools, out):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", required=True, choices=("windows-x64", "linux-x64"))
+    parser.add_argument("--target", required=True, choices=("windows-x64", "linux-x64", "linux-arm64"))
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--github-path", type=Path)
     args = parser.parse_args()

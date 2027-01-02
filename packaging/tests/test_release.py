@@ -34,7 +34,7 @@ class ReleaseFixture(unittest.TestCase):
         self.log.write_bytes(("# Curio\r\n" + CHANGE + "## [1.2.2]\r\n- 旧版\r\n").encode())
         self.english = self.root / "CHANGELOG.en.md"
         self.english.write_text("## [1.2.3] - 2026-12-28\n\nEnglish changes.\n")
-        self.inputs = tuple(self.root / name for name in ("windows", "linux", "macos", "linux-arm64"))
+        self.inputs = tuple(self.root / name for name in ("windows", "linux", "macos", "linux-arm64", "windows-arm64"))
         for folder, names in zip(self.inputs, package_names(VERSION), strict=True):
             folder.mkdir()
             for name in names:
@@ -73,7 +73,7 @@ class ReleaseFixture(unittest.TestCase):
             with self.assertRaises(BuildError):
                 check_meta(version, self.log, None)
 
-    def test_assemble_checks_seven_packages_and_preserves_changelog(self):
+    def test_assemble_checks_eleven_packages_and_preserves_changelog(self):
         with patch.dict("os.environ", GITHUB_REPOSITORY="example/Curio"):
             out = self.assemble()
         names = [name for group in package_names(VERSION) for name in group]
@@ -111,7 +111,7 @@ class ReleaseFixture(unittest.TestCase):
             self.assemble()
 
     def test_assemble_rejects_wrong_platform_extra_file_empty_file_and_link(self):
-        windows, linux, _, arm = self.inputs
+        windows, linux, _, arm, _ = self.inputs
         archive = arm / f"Curio-{VERSION}-linux-arm64.tar.gz"
         archive.rename(linux / archive.name)
         with self.assertRaises(BuildError):
@@ -203,7 +203,7 @@ class ReleaseFixture(unittest.TestCase):
         release = upload_release(api, VERSION, COMMIT, out, draft=False, prerelease=True)
         self.assertFalse(release["draft"])
         self.assertTrue(release["prerelease"])
-        self.assertEqual(len(api.assets), 7)
+        self.assertEqual(len(api.assets), 11)
         self.assertTrue(all(asset["size"] for asset in api.assets))
         self.assertIn(retained, api.assets)
         self.assertEqual(api.mutations[-1], ("PATCH", "releases/1"))
@@ -258,7 +258,7 @@ class MemoryGitHub:
             self.next_id += 1
             return asset.copy()
         if method == "PATCH":
-            assert len(self.assets) == 7
+            assert len(self.assets) == 11
             self.release.update(fields)
             if not self.release["draft"]:
                 self.commit = self.published_commit or self.commit or self.release["target_commitish"]
@@ -349,7 +349,7 @@ class SigningAndToolsTests(unittest.TestCase):
         self.assertEqual(detach, ["hdiutil", "detach", attach[attach.index("-mountpoint") + 1]])
 
     def test_tool_manifest_rejects_unverified_or_insecure_sources_and_old_inno(self):
-        for target in ("linux-x64", "windows-x64"):
+        for target in ("linux-x64", "linux-arm64", "windows-x64"):
             self.assertTrue(load_tools(target))
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "tools.json"
