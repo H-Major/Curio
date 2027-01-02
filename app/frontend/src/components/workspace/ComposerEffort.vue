@@ -122,7 +122,7 @@ function position(event: Event) {
     <slot name="model" />
   </div>
   <div v-if="last > 0 && !useList && !invalid" class="flex h-[2.625rem] items-center px-1.5">
-    <div class="slider" :style="{ '--position': progress * 100 + '%' }" :title="tr(label)">
+    <div class="slider" :style="{ '--progress': progress }" :title="tr(label)">
       <div class="scale" aria-hidden="true">
         <span
           v-for="mark in marks"
@@ -198,10 +198,10 @@ function position(event: Event) {
   background: var(--accent-primary);
 }
 .handle {
-  left: var(--position);
-  width: 9px;
-  height: 26px;
-  border-radius: 3px;
+  left: calc(100% * var(--progress));
+  width: calc(7px + 3px * var(--progress));
+  height: calc(14px + 15px * var(--progress));
+  border-radius: 999px;
   background: var(--effort-thumb);
   box-shadow: 0 1px 4px rgb(0 0 0 / 16%);
 }
@@ -219,6 +219,8 @@ function position(event: Event) {
   .handle {
     transition:
       left 140ms var(--ease-standard),
+      width 140ms var(--ease-standard),
+      height 140ms var(--ease-standard),
       box-shadow 140ms;
   }
   .scale span {
