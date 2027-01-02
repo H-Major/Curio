@@ -89,6 +89,7 @@ def button_command(button: int, maximized: bool) -> int:
 
 def paint_button(graphics, button, rect, hovered, dark, maximized, scale):
     from System.Drawing import Color, Pen, SolidBrush
+    from System.Drawing.Drawing2D import GraphicsPath
 
     x, y = rect.X + rect.Width // 2, rect.Height // 2
     shade = 232 if dark else 38
@@ -97,12 +98,26 @@ def paint_button(graphics, button, rect, hovered, dark, maximized, scale):
         fill = Color.FromArgb(28, ink)
         if button == HTCLOSE:
             fill, ink = Color.FromArgb(196, 43, 28), Color.White
-        brush = SolidBrush(fill)
+        width, height = round(38 * scale), round(28 * scale)
+        diameter = round(12 * scale)
+        left = rect.X + (rect.Width - width) // 2
+        top = rect.Y + (rect.Height - height) // 2
+        right_arc = left + width - diameter
+        bottom_arc = top + height - diameter
+        path = GraphicsPath()
         try:
-            radius = round(14 * scale)
-            graphics.FillEllipse(brush, x - radius, y - radius, 2 * radius, 2 * radius)
+            path.AddArc(left, top, diameter, diameter, 180, 90)
+            path.AddArc(right_arc, top, diameter, diameter, 270, 90)
+            path.AddArc(right_arc, bottom_arc, diameter, diameter, 0, 90)
+            path.AddArc(left, bottom_arc, diameter, diameter, 90, 90)
+            path.CloseFigure()
+            brush = SolidBrush(fill)
+            try:
+                graphics.FillPath(brush, path)
+            finally:
+                brush.Dispose()
         finally:
-            brush.Dispose()
+            path.Dispose()
 
     r = round(5 * scale)
     pen = Pen(ink, 1.25 * scale)
